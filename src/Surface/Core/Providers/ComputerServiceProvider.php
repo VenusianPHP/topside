@@ -4,6 +4,9 @@ namespace Surface\Core\Providers;
 
 use Voyager\NutsAndBolts\ServiceProvider;
 use Surface\Core\Console\SharpCacheCommand;
+use Surface\Core\Console\ControllerMakeCommand;
+use Surface\Core\Console\MiddlewareMakeCommand;
+use Surface\Core\Console\TopsideInstallCommand;
 
 /**
  * The computer commands that come with venusian/topside, rather than with any one of its components.
@@ -17,6 +20,9 @@ class ComputerServiceProvider extends ServiceProvider
      */
     protected array $commands = [
         'SharpCache' => SharpCacheCommand::class,
+        'ControllerMake' => ControllerMakeCommand::class,
+        'MiddlewareMake' => MiddlewareMakeCommand::class,
+        'TopsideInstall' => TopsideInstallCommand::class,
     ];
 
     public function register(): void

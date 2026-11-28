@@ -5,7 +5,7 @@ description: Components that describe a window's content from their state, and t
 resource: src/Surface/Toolkits/Views/
 tags: [topside, toolkits, views, components]
 status: draft
-generated: { by: claude-opus/5.5, at: 2026-11-27T00:10:00Z }
+generated: { by: claude-opus/5.5, at: 2026-11-28T00:00:00Z }
 sources:
   - id: component
     resource: src/Surface/Toolkits/Views/Component.php
@@ -25,6 +25,9 @@ sources:
   - id: lazy
     resource: src/Surface/Toolkits/Views/Components/LazyColumn.php
     title: LazyColumn
+  - id: computer
+    resource: src/Surface/Core/Console/
+    title: Topside's computer commands
 ---
 
 # From a route to the screen
@@ -51,6 +54,10 @@ Route::middleware([EnsureSignedIn::class])->group(function () {
 `middleware()` on a route adds to its own; called on the route class it starts a `ToolkitPageRouteGroup`, whose `group()` gives its middleware to every route declared inside, groups nested outermost first, before the route's own (`ToolkitPageRoute::__call()` and `__callStatic()`: a method of a route and of its class may not share a name). `middlewareGiven()` lists a route's middleware in the order it runs. A group ends when its closure does, a throwing one too.[^navigation]
 
 A middleware that does not call `$next` puts on screen what the route shows instead (`View::render()`, as a controller does). The route is the current one all the same, so a link lit on it stays lit and the history is what it would be; `go()` to that route again, with the same arguments, runs its middleware again and adds no history.[^navigation]
+
+`php computer make:controller ReportsController` writes a controller to `app/Main/Controllers`, with an empty `index(): void` for a route to name; `php computer make:middleware EnsureSignedIn` writes a middleware to `app/Main/Middleware` whose `handle(Visit $visit, Closure $next): mixed` passes the visit on. Both are framework `GeneratorCommand`s (`ControllerMakeCommand`, `MiddlewareMakeCommand`) registered by `ComputerServiceProvider`, with `--force` to write over a class that exists; an app's own `stubs/controller.stub` or `stubs/middleware.stub` takes the place of Topside's.[^computer]
+
+`php computer install:topside` sets up a fresh venusian/venusian app for toolkit windows. It copies Topside's `routes/navigation.php` into the app, makes `resources`, `app/Main/Controllers` and `app/Main/Middleware`, and publishes the `surface-config` tag (`config/toolkits.php`, `config/main.presentation.php`, whose `mode` is `toolkit`). It then asks what the entry script (`main`) and the main application (`MainApplication`) are called and whether the application extends `ApplicationKernel` or `ToolkitApplication`, and renames the script, the class, its file and `bootstrap/main.php`'s reference. Choosing `ToolkitApplication` takes out the skeleton's empty `activate()`, which would stand in for the one that opens the window. Last, it adds `'toolkit' => new ToolkitShell()` to the shell match in `app/Providers/AppShellServiceProvider.php`. It checks every skeleton file it changes before it writes any; when a step fails, it puts back every file and takes away every directory it made. `TopsideInstallCommand::isEnabled()` lists the command only while that provider has the skeleton's match and no `ToolkitShell`: once it has run, the console does not know it. `--entry`, `--application` and `--kernel` (`ApplicationKernel` or `ToolkitApplication`, `TopsideInstallCommand::kernels()`) answer the questions, which it then does not ask; an option it cannot take stops it before it writes anything. An answer neither given nor typed at a terminal is the default.[^computer]
 
 # A component
 
@@ -109,3 +116,4 @@ The page keeps which rows it shows (`first`, `last`) and renders exactly those, 
 [^driver]: PresentationTreeDriver
 [^lazy]: LazyColumn
 [^navigation]: Navigation
+[^computer]: Topside's computer commands

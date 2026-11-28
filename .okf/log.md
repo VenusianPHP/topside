@@ -1,5 +1,13 @@
 # Log
 
+## 2026-11-28
+
+* **Version**: 0.11.4 in composer.json; nothing else changed.
+* **Rename**: [Views](/architecture/views.md): `install:surface` is `install:topside`, `SurfaceInstallCommand` is `TopsideInstallCommand`, as serve's `install:web` is `WebInstallCommand`.
+* **Update**: [Views](/architecture/views.md): `install:surface` (`SurfaceInstallCommand`) sets up the venusian/venusian skeleton for toolkit windows: navigation routes, `resources`, the topside config, `app/Main/Controllers` and `Middleware`, the entry script and main application named as asked, `ApplicationKernel` or `ToolkitApplication`, and the `toolkit` shell mode. It rolls back on a failed step and is listed only until it has run.
+* **Update**: [Views](/architecture/views.md): `install:surface --entry --application --kernel`, the answers to its questions for a run with no terminal (venusian/installer's); each is checked as its prompt checks it, before anything is written.
+* **Update**: [Views](/architecture/views.md): `make:controller` and `make:middleware`, generators for `app/Main/Controllers` and `app/Main/Middleware` (`ControllerMakeCommand`, `MiddlewareMakeCommand`, their stubs in `src/Surface/Core/Console/stubs`), registered by `ComputerServiceProvider`. The middleware stub has the route middleware signature, `handle(Visit $visit, Closure $next): mixed`.
+
 ## 2026-11-27
 
 * **Update**: [Primitives](/architecture/primitives.md), [Mail](/architecture/mail.md), [Sharp](/architecture/sharp.md), [Adapters](/architecture/adapters.md): video. `TKPrimitiveGroup::video()`, `TKVideo` (a source by absolute path or URL, play, pause, seek, mute, loop, the toolkit's own controls, `supported()`) and its abstract hooks; `VideoPlaying`, `VideoPaused`, `VideoEnded`, `VideoFailed`; `<Video>` with `@playing`, `@paused`, `@ended`, `@failed`, coloured as a built-in. `ToolkitAdapters::primitive()` and `ToolkitAdapterDriver::registerPrimitive()`: a package gives a toolkit a primitive class. 780 tests on NTS and ZTS.
