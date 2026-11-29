@@ -96,6 +96,7 @@ describe('the primitives', function (): void {
         'segment out of range' => [fn ($in) => $in->segmentedControl('bad', ['A'], 3)],
         'segments not strings' => [fn ($in) => $in->segmentedControl('bad', [1, 2])],
         'image not there' => [fn ($in) => $in->image('bad', '/no/such/picture.png')],
+        'image inside the phar' => [fn ($in) => $in->image('bad', 'phar:///Apps/Example.phar/assets/picture.png')],
     ]);
 });
 
@@ -186,7 +187,7 @@ describe('in a view', function (): void {
         expect(simple()->value())->toBe(80.0)->and(test()->loop->posted)->toBe([]);
     });
 
-    it('finds an image under resources/, or by its whole path', function (): void {
+    it('finds an image under assets/, or by its whole path', function (): void {
         $file = test()->root.'/resources/logo.png';
         file_put_contents($file, 'png');
 
@@ -194,7 +195,12 @@ describe('in a view', function (): void {
         expect(simple()->file())->toBe($file);
 
         expect(fn () => sharp('<Column><Image src="images/none.png" /></Column>'))
-            ->toThrow(ToolkitException::class, app()->basePath('resources/images/none.png'));
+            ->toThrow(ToolkitException::class, app()->assetPath('images/none.png'));
+    });
+
+    it('refuses an image inside the app\'s phar, which no toolkit opens', function (): void {
+        expect(fn () => sharp('<Column><Image :src="$file" /></Column>', 'public string $file = \'\';', ['file' => 'phar:///Apps/Example.phar/assets/logo.png']))
+            ->toThrow(ToolkitException::class, "inside the app's phar");
     });
 
     it('says what the value should be, at compile time', function (): void {

@@ -61,7 +61,7 @@ interface TKButton extends TKPrimitive
     public function setAlignment(TextAlignment $alignment): static;
 
     /**
-     * An image beside the label (setIconPosition() says which side): a file, absolute or under resources/. Null removes it.
+     * An image beside the label (setIconPosition() says which side): a file, absolute; a view's relative path is under assets/. Null removes it.
      * @param string|null $file
      * @return $this
      */

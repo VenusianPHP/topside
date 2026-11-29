@@ -243,7 +243,7 @@ describe('the elements', function (): void {
         $menu = at('dropdown1');
 
         expect($menu->isIconOnly())->toBeTrue()
-            ->and($menu->icons())->toBe([['file' => null, 'symbol' => 'magnifyingglass'], ['file' => app()->basePath('resources/media/image.png'), 'symbol' => null]]);
+            ->and($menu->icons())->toBe([['file' => null, 'symbol' => 'magnifyingglass'], ['file' => app()->assetPath('media/image.png'), 'symbol' => null]]);
 
         $view->state['icons'] = false;
         rerender();

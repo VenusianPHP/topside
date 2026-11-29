@@ -2,6 +2,8 @@
 
 ## 2026-11-28
 
+* **Version**: 0.11.5 in composer.json. `conflict` `venusian/framework: <0.11.2` in composer.json and `src/Surface/Toolkits/composer.json` (venusian-surface/toolkits): a view's relative image path resolves through the framework's `assetPath()`, which framework 0.11.2 added; topside requires only split framework packages, so an app on framework 0.11.1 would install it and fail on the first image.
+* **Update**: [Views](/architecture/views.md): a view's relative image path (`Image` src, `Button` icon, `Dropdown` icon files, `ListView` and `CollectionView` images and icons) is under assets/, the framework's `asset_path()`, not resources/; a packaged app ships assets/ as real files beside its phar. `Image::path()` and `TKImage` refuse a `phar://` path with a message naming `asset_path()`: AppKit, GTK, Qt and Raven image loaders cannot open one.
 * **Version**: 0.11.4 in composer.json; nothing else changed.
 * **Rename**: [Views](/architecture/views.md): `install:surface` is `install:topside`, `SurfaceInstallCommand` is `TopsideInstallCommand`, as serve's `install:web` is `WebInstallCommand`.
 * **Update**: [Views](/architecture/views.md): `install:surface` (`SurfaceInstallCommand`) sets up the venusian/venusian skeleton for toolkit windows: navigation routes, `resources`, the topside config, `app/Main/Controllers` and `Middleware`, the entry script and main application named as asked, `ApplicationKernel` or `ToolkitApplication`, and the `toolkit` shell mode. It rolls back on a failed step and is listed only until it has run.

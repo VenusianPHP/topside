@@ -2,15 +2,20 @@
 
 namespace Surface\Toolkits\Views\Elements;
 
+use Surface\Toolkits\ToolkitException;
+use Surface\Toolkits\UI\TKImage as TKImageBase;
 use Surface\Contracts\Toolkits\UI\TKImage;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\ImageScaling;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
 
 /**
- * A picture from a file: an absolute path, or one under resources/.
+ * A picture from a file: an absolute path, or one under assets/ (asset_path()).
  *
  *     <Image src="images/logo.png" scaling="fill" />
+ *
+ * A path inside the app's phar is refused: a toolkit's image loader cannot open phar://, so a
+ * packaged app's pictures are real files under assets/.
  */
 class Image extends Element
 {
@@ -19,7 +24,7 @@ class Image extends Element
     ) {}
 
     /**
-     * @param string|null $src a path, absolute or under resources/; null or '': no picture
+     * @param string|null $src a path, absolute or under assets/; null or '': no picture
      */
     public static function make(?string $src = null): static
     {
@@ -63,7 +68,9 @@ class Image extends Element
     }
 
     /**
-     * @internal An image's path as the lists take it too.
+     * @internal An image's path as the lists, buttons and dropdowns take it too.
+     *
+     * @throws ToolkitException When the path is inside the app's phar.
      */
     public static function path(?string $src): ?string
     {
@@ -71,6 +78,10 @@ class Image extends Element
             return null;
         }
 
-        return preg_match('~^(/|[A-Za-z]:[\\\\/])~', $src) === 1 ? $src : app()->basePath('resources/'.$src);
+        if (str_starts_with($src, 'phar://')) {
+            throw new ToolkitException(TKImageBase::inPhar($src));
+        }
+
+        return preg_match('~^(/|[A-Za-z]:[\\\\/])~', $src) === 1 ? $src : app()->assetPath($src);
     }
 }

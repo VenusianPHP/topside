@@ -3,10 +3,10 @@
 
 require __DIR__.'/vendor/autoload.php';
 
-function main(): int
+function main(array $argv): int
 {
     $app = require_once __DIR__.'/bootstrap/main.php';
-    return 0;
+    return $app->handleApplication($argv);
 }
 
-main();
+main($argv);

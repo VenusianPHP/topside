@@ -77,7 +77,7 @@ class Button extends Element
     }
 
     /**
-     * An image file before the label, absolute or under resources/.
+     * An image file before the label, absolute or under assets/.
      */
     public function icon(?string $src): static
     {

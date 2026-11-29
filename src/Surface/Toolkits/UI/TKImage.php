@@ -9,8 +9,9 @@ use Surface\Contracts\Toolkits\ToolkitPoweredWindow;
 use Surface\Contracts\Toolkits\UI\TKImage as PrimitiveContract;
 
 /**
- * A picture from a file. A file that is not there is refused here, before the toolkit sees
- * it: some throw for one and some show nothing.
+ * A picture from a file. A file that is not there, or one inside the app's phar, is refused
+ * here, before the toolkit sees it: some throw for one and some show nothing, and none opens
+ * a phar:// path.
  */
 abstract class TKImage extends TKPrimitive implements PrimitiveContract
 {
@@ -73,11 +74,23 @@ abstract class TKImage extends TKPrimitive implements PrimitiveContract
      */
     private static function guardFile(?string $file, string $where): ?string
     {
+        if (! is_null($file) && str_starts_with($file, 'phar://')) {
+            throw new ToolkitException(self::inPhar($file));
+        }
+
         if (! is_null($file) && (! is_file($file) || ! is_readable($file))) {
             throw new ToolkitException("There is no image to read at '{$file}', for '{$where}'.");
         }
 
         return $file;
+    }
+
+    /**
+     * @internal What a phar:// image path is told, here and by the view elements.
+     */
+    public static function inPhar(string $file): string
+    {
+        return "'{$file}' is inside the app's phar, where a toolkit cannot open it: keep the file under assets/ and pass asset_path() or a path relative to assets/.";
     }
 
     /**

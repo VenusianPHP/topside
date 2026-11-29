@@ -55,7 +55,7 @@ class Dropdown extends Element
 
     /**
      * An icon for each option, by index: ['file' => ..., 'symbol' => ...], or null for none. The
-     * file shows when there is one (a path under resources/ as an Image's src, or absolute), else
+     * file shows when there is one (a path under assets/ as an Image's src, or absolute), else
      * the symbol, by the toolkit's own name for it:
      *
      *     <Dropdown :options="['All', 'Images']" :icons="[['symbol' => 'magnifyingglass'], ['symbol' => 'photo']]" />
