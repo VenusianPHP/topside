@@ -3,6 +3,7 @@
 namespace Surface\NutsAndBolts;
 
 use InvalidArgumentException;
+use LogicException;
 
 /**
  * A path: subpaths of straight lines and quadratic and cubic Bézier curves, built the way SVG path data, the
@@ -11,66 +12,74 @@ use InvalidArgumentException;
  * (Canvas 2D's rule). The engine flattens a path to straight segments with flatten(), by one fixed rule, so every
  * engine draws the same polygon.
  */
-final class Path
+class Path
 {
     /** The deepest a curve is split: 2^16 straight pieces at most. */
     private const int DEPTH = 16;
 
+    /** A bit of $state: the last op was close(), so the next segment first moves to the start of the subpath it closed. */
+    private const int CLOSED = 1;
+
+    /** A bit of $state: the path is a copy a recorder keeps, which takes no more segments. */
+    protected const int KEPT = 2;
+
     /** @var list<array<int, float|string>> ['M', x, y], ['L', x, y], ['Q', cx, cy, x, y], ['C', c1x, c1y, c2x, c2y, x, y] or ['Z'] */
     private array $ops = [];
 
-    /** @var array{float, float}|null The start of the open subpath. */
+    /** @var array{float, float}|null The start of the open subpath; null before the first moveTo(). */
     private ?array $start = null;
-
-    /** @var array{float, float}|null The end of the last segment; after close(), the start it joined. */
-    private ?array $current = null;
 
     /** @var array{float, float, float, float}|null The box of every point and control point, once asked for; any new segment forgets it. */
     private ?array $bounds = null;
 
-    /** Whether the last op was close(): the next segment first moves to the start of the subpath it closed. */
-    private bool $closed = false;
+    /** The CLOSED and KEPT bits. One property, so a recorder's path with its number is no larger for either. */
+    protected int $state = 0;
 
     public function moveTo(float $x, float $y): static
     {
-        self::finite($x, $y);
+        if ($this->state > self::CLOSED || ! is_finite($x) || ! is_finite($y)) {
+            $this->refuseSegment();
+        }
         $this->bounds = null;
         $this->ops[] = ['M', $x, $y];
-        $this->start = $this->current = [$x, $y];
-        $this->closed = false;
+        $this->start = [$x, $y];
+        $this->state = 0;
 
         return $this;
     }
 
     public function lineTo(float $x, float $y): static
     {
-        self::finite($x, $y);
+        if ($this->state > self::CLOSED || ! is_finite($x) || ! is_finite($y)) {
+            $this->refuseSegment();
+        }
         $this->continue();
         $this->bounds = null;
         $this->ops[] = ['L', $x, $y];
-        $this->current = [$x, $y];
 
         return $this;
     }
 
     public function quadTo(float $cx, float $cy, float $x, float $y): static
     {
-        self::finite($cx, $cy, $x, $y);
+        if ($this->state > self::CLOSED || ! is_finite($cx) || ! is_finite($cy) || ! is_finite($x) || ! is_finite($y)) {
+            $this->refuseSegment();
+        }
         $this->continue();
         $this->bounds = null;
         $this->ops[] = ['Q', $cx, $cy, $x, $y];
-        $this->current = [$x, $y];
 
         return $this;
     }
 
     public function cubicTo(float $c1x, float $c1y, float $c2x, float $c2y, float $x, float $y): static
     {
-        self::finite($c1x, $c1y, $c2x, $c2y, $x, $y);
+        if ($this->state > self::CLOSED || ! is_finite($c1x) || ! is_finite($c1y) || ! is_finite($c2x) || ! is_finite($c2y) || ! is_finite($x) || ! is_finite($y)) {
+            $this->refuseSegment();
+        }
         $this->continue();
         $this->bounds = null;
         $this->ops[] = ['C', $c1x, $c1y, $c2x, $c2y, $x, $y];
-        $this->current = [$x, $y];
 
         return $this;
     }
@@ -78,10 +87,12 @@ final class Path
     /** Joins the end of the subpath to its start; nothing when no subpath is open. */
     public function close(): static
     {
-        if ($this->current !== null && ! $this->closed) {
+        if ($this->state > self::CLOSED) {
+            $this->refuseChange();
+        }
+        if ($this->start !== null && $this->state === 0) {
             $this->ops[] = ['Z'];
-            $this->current = $this->start;
-            $this->closed = true;
+            $this->state = self::CLOSED;
         }
 
         return $this;
@@ -149,8 +160,7 @@ final class Path
         $copy = new self();
         $copy->ops = $ops;
         $copy->start = $this->start === null ? null : $matrix->apply(...$this->start);
-        $copy->current = $this->current === null ? null : $matrix->apply(...$this->current);
-        $copy->closed = $this->closed;
+        $copy->state = $this->state & self::CLOSED;
 
         return $copy;
     }
@@ -612,24 +622,39 @@ final class Path
         return hypot($px - ($x0 + $t * $dx), $py - ($y0 + $t * $dy));
     }
 
+    /**
+     * A segment was added to a kept copy. A recorder's path overrides this to refuse in its own exception.
+     *
+     * @throws LogicException Always.
+     */
+    protected function refuseChange(): never
+    {
+        throw new LogicException('A recorded path does not change.');
+    }
+
     /** A segment after close() starts at the subpath's start; before any moveTo() there is nowhere to start. */
     private function continue(): void
     {
-        if ($this->current === null) {
+        if ($this->start === null) {
             throw new InvalidArgumentException('A path starts with moveTo().');
         }
-        if ($this->closed) {
+        if ($this->state === self::CLOSED) {
             $this->ops[] = ['M', $this->start[0], $this->start[1]];
-            $this->closed = false;
+            $this->state = 0;
         }
     }
 
-    private static function finite(float ...$numbers): void
+    /**
+     * Why a segment was not taken: the path is a kept copy, which is said first, or a number is not finite.
+     *
+     * @throws InvalidArgumentException When the path is not a kept copy.
+     */
+    private function refuseSegment(): never
     {
-        foreach ($numbers as $number) {
-            if (! is_finite($number)) {
-                throw new InvalidArgumentException('A path takes finite numbers.');
-            }
+        if ($this->state > self::CLOSED) {
+            $this->refuseChange();
         }
+
+        throw new InvalidArgumentException('A path takes finite numbers.');
     }
 }

@@ -3,13 +3,14 @@
 namespace Surface\NutsAndBolts;
 
 use InvalidArgumentException;
+use Surface\Contracts\NutsAndBolts\Matrix;
 
 /**
  * A 2D affine transform: x′ = a·x + c·y + e, y′ = b·x + d·y + f, the layout
  * CSS, SVG and canvas use. Shared by every Surface component that places
  * things: drawing transforms shapes with it, framebuffers place images with it.
  */
-readonly class Affine
+readonly class Affine implements Matrix
 {
     /** @throws InvalidArgumentException When a component is not finite. */
     public function __construct(

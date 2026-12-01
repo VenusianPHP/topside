@@ -2,6 +2,8 @@
 
 namespace Surface\Core\Providers;
 
+use Surface\Engines\DrawingEnginesServiceProvider;
+use Surface\Graphics\GraphicsServiceProvider;
 use Surface\Toolkits\ToolkitsServiceProvider;
 use Voyager\NutsAndBolts\AggregateServiceProvider;
 
@@ -9,11 +11,15 @@ class TopsideServiceProvider extends AggregateServiceProvider
 {
     protected array $providers = [
         ToolkitsServiceProvider::class,
+        GraphicsServiceProvider::class,
+        DrawingEnginesServiceProvider::class,
         ComputerServiceProvider::class,
     ];
 
     protected array $configs = [
         'toolkits' => 'toolkits',
+        'graphics' => 'graphics',
+        'engines' => 'engines',
         'main.presentation' => 'presentation'
     ];
 

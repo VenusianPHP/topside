@@ -3,6 +3,7 @@
 namespace Surface\NutsAndBolts;
 
 use InvalidArgumentException;
+use Surface\Contracts\NutsAndBolts\GradientSpread;
 
 /** Colours that change along the line from (x0, y0) to (x1, y1), the same across it: SVG's linearGradient. */
 final readonly class LinearGradient extends Gradient
@@ -34,6 +35,12 @@ final readonly class LinearGradient extends Gradient
     public function kind(): string
     {
         return 'linear';
+    }
+
+    /** @return array{float, float, float, float} x0, y0, x1, y1 */
+    public function geometry(): array
+    {
+        return [$this->x0, $this->y0, $this->x1, $this->y1];
     }
 
     public function toGradientSpace(Affine $transform): ?Affine

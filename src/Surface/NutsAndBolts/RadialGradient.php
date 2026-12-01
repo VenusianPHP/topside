@@ -3,6 +3,7 @@
 namespace Surface\NutsAndBolts;
 
 use InvalidArgumentException;
+use Surface\Contracts\NutsAndBolts\GradientSpread;
 
 /** Colours that change with the distance from (cx, cy), out to the radius: SVG's radialGradient. */
 final readonly class RadialGradient extends Gradient
@@ -33,6 +34,12 @@ final readonly class RadialGradient extends Gradient
     public function kind(): string
     {
         return 'radial';
+    }
+
+    /** @return array{float, float, float} cx, cy, radius */
+    public function geometry(): array
+    {
+        return [$this->cx, $this->cy, $this->radius];
     }
 
     public function toGradientSpace(Affine $transform): ?Affine

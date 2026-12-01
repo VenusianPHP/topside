@@ -3,6 +3,8 @@
 namespace Surface\NutsAndBolts;
 
 use InvalidArgumentException;
+use Surface\Contracts\NutsAndBolts\GradientPaint;
+use Surface\Contracts\NutsAndBolts\GradientSpread;
 use WeakMap;
 
 /**
@@ -14,7 +16,7 @@ use WeakMap;
  * a point's position along the gradient (0 at the start, 1 at the end, spread past them) picks the ramp entry
  * floor(t × 255 + ½). Every engine does that, so they agree on the colours.
  */
-abstract readonly class Gradient
+abstract readonly class Gradient implements GradientPaint
 {
     /** The colours of the ramp. */
     public const int STEPS = 256;
@@ -43,6 +45,17 @@ abstract readonly class Gradient
 
     /** 'linear' or 'radial'. */
     abstract public function kind(): string;
+
+    /** @return list<array{float, float, float, float, float}> Each stop: offset, red, green, blue, alpha. */
+    public function stops(): array
+    {
+        return array_map(static fn (array $stop): array => [(float) $stop[0], ...$stop[1]->components()], $this->stops);
+    }
+
+    public function spread(): GradientSpread
+    {
+        return $this->spread;
+    }
 
     /**
      * The matrix that takes a point of the surface to the gradient's own space, where a linear gradient runs from

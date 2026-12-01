@@ -1,11 +1,11 @@
 <?php
 
-namespace Surface\NutsAndBolts;
+namespace Surface\Contracts\NutsAndBolts;
 
-/** What a gradient does past its ends: SVG spreadMethod, Skia's tile modes, Canvas 2D's gradients' clamp. */
+/** What a gradient does past its ends: SVG's spreadMethod. */
 enum GradientSpread: string
 {
-    /** The end colours go on. */
+    /** The end colors go on. */
     case PAD = 'pad';
 
     /** The gradient starts over. */

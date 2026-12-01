@@ -3,12 +3,13 @@
 namespace Surface\NutsAndBolts;
 
 use InvalidArgumentException;
+use Surface\Contracts\NutsAndBolts\SolidPaint;
 
 /**
  * A colour as four 0..1 components. Shared by every Surface component that paints:
  * windows style native views with it, drawing fills with it.
  */
-readonly class Color
+readonly class Color implements SolidPaint
 {
     /**
      * @param float $red 0..1
@@ -76,6 +77,12 @@ readonly class Color
         $parts = array_map(fn (string $pair): int => (int) hexdec($pair), str_split($digits, 2));
 
         return self::rgba($parts[0], $parts[1], $parts[2], isset($parts[3]) ? $parts[3] / 255 : 1.0);
+    }
+
+    /** @return array{float, float, float, float} red, green, blue, alpha, each 0..1 */
+    public function components(): array
+    {
+        return [$this->red, $this->green, $this->blue, $this->alpha];
     }
 
     /**

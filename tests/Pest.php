@@ -72,6 +72,8 @@ function mailNames(array $mail): array
     return array_map(static fn (object $m): string => (new ReflectionClass($m))->getShortName(), $mail);
 }
 
+require_once __DIR__.'/Unit/Graphics/Support/graphics.php';
+require_once __DIR__.'/Unit/Engines/Support/engines.php';
 require_once __DIR__.'/Helpers/views.php';
 require_once __DIR__.'/Helpers/sharp.php';
 require_once __DIR__.'/Helpers/menus.php';

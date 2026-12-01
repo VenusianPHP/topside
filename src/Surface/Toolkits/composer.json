@@ -1,6 +1,6 @@
 {
     "name": "venusian-surface/toolkits",
-    "description": "Surface toolkits: windows, views, menus and the toolkit sessions native adapters drive.",
+    "description": "The Widget UI Toolkit Component",
     "keywords": [
         "venusian",
         "surface",

@@ -11,12 +11,20 @@ okf_version: "0.2"
 * [Sharp](architecture/sharp.md) - Markup views - resources/**/*.sharp.php compiled to Component classes, sharing the Mounter and usable as tags.
 * [Menu definitions](architecture/menus.md) - The values a menu bar is written with - MenuBar, Menu, Item, Toggle, Choice, standard items, Shortcut - their rules and transforms, menu mail, and the profiles in config.
 * [Menu runtime](architecture/menu-runtime.md) - How a window's bar is worked out, shown and answered, what an adapter implements, and where a bad menu is caught. All four adapters have a bar.
+* [Graphics](architecture/graphics.md) - What exists of the Graphics component - the contracts and operand contracts, DrawList, the recorder manager with its php and c drivers, the rules every driver shares, what a driver supplies, and what both drivers measured.
+* [Engines](architecture/engines.md) - What exists of the Engines component - the contracts, the request and the response, the drawing kernel and its pipelines, the rules a pipeline enforces, what a driver extends, the offscreen surface, and the config.
 * [Mail](architecture/mail.md) - The signals toolkit windows and primitives post, their names, and who posts each.
 
 # Design
 
+* [Engines](design/engines.md) - The design for the first engines, approved, with revision 2, approved: a frame drawn as a request through middleware to a driver, by a drawing kernel; Blend2D, PlutoVG and ThorVG as drivers, Vulkan and Mindbrix deferred; what an engine and its frame are, how an engine says what it cannot draw, the shader debt, and the stages.
+* [Graphics](design/graphics.md) - The design for the Graphics component, approved, with revision 3 (a path gives its memory; the php driver on FFI memory) and revision 2: a recorded frame as a program topside defines, operand contracts, DrawList, a recorder manager and its drivers, and the build stages.
 * [Menu bars](design/menus.md) - The design for menu bars, approved 2026-11-22 - definition DTOs, the runtime that shows them, how a window's bar is chosen, standard items, mail, the build stages, and the approved proposals.
+
+# Runbooks
+
+* [Testing](runbooks/testing.md) - The Pest suite in a workbench built from tracked files, beside the local framework as a path repository; zhp with pcov off, and CI.
 
 # API
 
-* [Config](api/config.md) - config/toolkits.php and config/presentation.php keys - which toolkit runs, the first window's size.
+* [Config](api/config.md) - config/toolkits.php, config/graphics.php, config/engines.php and config/presentation.php keys - which toolkit runs, which recorder records, which engine draws and the middleware every pipeline runs, the first window's size.
