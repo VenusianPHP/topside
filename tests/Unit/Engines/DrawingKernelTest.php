@@ -8,10 +8,10 @@ use Surface\Engines\FrameRequest;
 use Surface\Engines\DrawingKernel;
 use Surface\Engines\FramePipeline;
 use Surface\Engines\FrameResponse;
+use Surface\NutsAndBolts\FormatSpec;
 use Surface\Contracts\Engines\Frame;
 use Surface\Contracts\Engines\FrameHolds;
 use Surface\Contracts\Engines\Capability;
-use Surface\Contracts\Engines\PixelLayout;
 use Surface\Contracts\Engines\FrameOutcome;
 use Voyager\Contracts\Debug\ExceptionHandler;
 use Surface\Contracts\Engines\EngineException;
@@ -829,65 +829,65 @@ it('drops the frame with the throw shape when its forms throw in the check of wh
 
 /*
 |--------------------------------------------------------------------------
-| Rule: pixel memory handed back is laid out as it was asked for
+| Rule: pixel memory handed back is in a format that was asked for
 |--------------------------------------------------------------------------
 */
 
-/** Pixel memory of a frame that draws nothing, in $layout. */
-function fakeMemory(PixelLayout $layout): PixelMemory
+/** Pixel memory of a frame that draws nothing, in $format. */
+function fakeMemory(FormatSpec $format): PixelMemory
 {
-    return new PixelMemory(4096, 4, 3, 16, $layout, new stdClass());
+    return new PixelMemory(4096, 4, 3, 16, $format, new stdClass());
 }
 
-it('refuses layouts in a request that does not accept pixel memory', function (): void {
-    expect(fn () => new FrameRequest(new FakeFrame(), [], [stdClass::class], [PixelLayout::BGRA_PREMULTIPLIED]))
-        ->toThrow(EngineException::class, 'A request names layouts only when it accepts '.PixelMemory::class.'; it accepts: stdClass.')
-        ->and(fn () => new FrameRequest(new FakeFrame(), [], [], [PixelLayout::BGRA_PREMULTIPLIED]))
-        ->toThrow(EngineException::class, 'A request names layouts only when it accepts '.PixelMemory::class.'; it accepts: any form.');
+it('refuses formats in a request that does not accept pixel memory', function (): void {
+    expect(fn () => new FrameRequest(new FakeFrame(), [], [stdClass::class], [FormatSpec::bgra8Premultiplied()]))
+        ->toThrow(EngineException::class, 'A request names formats only when it accepts '.PixelMemory::class.'; it accepts: stdClass.')
+        ->and(fn () => new FrameRequest(new FakeFrame(), [], [], [FormatSpec::bgra8Premultiplied()]))
+        ->toThrow(EngineException::class, 'A request names formats only when it accepts '.PixelMemory::class.'; it accepts: any form.');
 });
 
-it('draws pixel memory in a layout that was asked for', function (): void {
+it('draws pixel memory in a format that was asked for', function (): void {
     fakeEngine(new FakeEngine([PixelMemory::class]));
-    $frame = new FakeFrame([PixelMemory::class], memory: fakeMemory(PixelLayout::RGBA_STRAIGHT));
+    $frame = new FakeFrame([PixelMemory::class], memory: fakeMemory(FormatSpec::rgba8Straight()));
 
-    $response = kernel()->pipeline('fake')->draw(new FrameRequest($frame, [], [PixelMemory::class], [PixelLayout::BGRA_PREMULTIPLIED, PixelLayout::RGBA_STRAIGHT]));
+    $response = kernel()->pipeline('fake')->draw(new FrameRequest($frame, [], [PixelMemory::class], [FormatSpec::bgra8Premultiplied(), FormatSpec::rgba8Straight()]));
 
     expect($response->outcome)->toBe(FrameOutcome::DRAWN)
         ->and($frame->given)->toBe([PixelMemory::class])
         ->and($this->handler->reported)->toBe([]);
 });
 
-it('drops pixel memory in no layout that was asked for, keeps the response, and reports both', function (): void {
+it('drops pixel memory in no format that was asked for, keeps the response, and reports both', function (): void {
     fakeEngine(new FakeEngine([PixelMemory::class], execute: fn (FrameRequest $request): FrameResponse => new FrameResponse(
         $request->frame,
         FrameOutcome::DRAWN,
         [[1, 1, 2, 2]],
         [Capability::STROKE_DASHES],
     )));
-    $frame = new FakeFrame([PixelMemory::class], memory: fakeMemory(PixelLayout::BGRA_PREMULTIPLIED));
+    $frame = new FakeFrame([PixelMemory::class], memory: fakeMemory(FormatSpec::bgra8Premultiplied()));
 
-    $response = kernel()->pipeline('fake')->draw(new FrameRequest($frame, [], [PixelMemory::class], [PixelLayout::RGBA_STRAIGHT, PixelLayout::RGBA_PREMULTIPLIED]));
+    $response = kernel()->pipeline('fake')->draw(new FrameRequest($frame, [], [PixelMemory::class], [FormatSpec::rgba8Straight(), FormatSpec::rgba8Premultiplied()]));
 
     expect($response->outcome)->toBe(FrameOutcome::DROPPED)
         ->and($response->frame)->toBe($frame)
         ->and($response->changed)->toBe([[1, 1, 2, 2]])
         ->and($response->missed)->toBe([Capability::STROKE_DASHES])
-        ->and($this->handler->messages())->toBe(['The frame\'s memory is laid out as bgra-premultiplied, so it is dropped. Asked for: rgba-straight, rgba-premultiplied.']);
+        ->and($this->handler->messages())->toBe(['The frame\'s memory is in 32-bit rows, BGRA, premultiplied alpha, so it is dropped. Asked for: 32-bit rows, RGBA, straight alpha; 32-bit rows, RGBA, premultiplied alpha.']);
 });
 
-it('answers in a form listed before pixel memory whatever the memory\'s layout', function (): void {
+it('answers in a form listed before pixel memory whatever the memory\'s format', function (): void {
     fakeEngine(new FakeEngine([stdClass::class, PixelMemory::class]));
-    $frame = new FakeFrame([PixelMemory::class, stdClass::class], memory: fakeMemory(PixelLayout::BGRA_PREMULTIPLIED));
+    $frame = new FakeFrame([PixelMemory::class, stdClass::class], memory: fakeMemory(FormatSpec::bgra8Premultiplied()));
 
-    $response = kernel()->pipeline('fake')->draw(new FrameRequest($frame, [], [stdClass::class, PixelMemory::class], [PixelLayout::RGBA_STRAIGHT]));
+    $response = kernel()->pipeline('fake')->draw(new FrameRequest($frame, [], [stdClass::class, PixelMemory::class], [FormatSpec::rgba8Straight()]));
 
     expect($response->outcome)->toBe(FrameOutcome::DRAWN)
         ->and($frame->given)->toBe([]);
 });
 
-it('asks the frame for no memory when no layout is asked for', function (): void {
+it('asks the frame for no memory when no format is asked for', function (): void {
     fakeEngine(new FakeEngine([PixelMemory::class]));
-    $frame = new FakeFrame([PixelMemory::class], memory: fakeMemory(PixelLayout::BGRA_PREMULTIPLIED));
+    $frame = new FakeFrame([PixelMemory::class], memory: fakeMemory(FormatSpec::bgra8Premultiplied()));
 
     $response = kernel()->pipeline('fake')->draw(new FrameRequest($frame, [], [PixelMemory::class]));
 
@@ -901,7 +901,7 @@ it('drops the frame with the throw shape when it throws as its memory is judged'
     $frame = new FakeFrame([PixelMemory::class], refusesToGive: true);
     $pipeline = kernel()->pipeline('fake', [FirstFakeMiddleware::class]);
 
-    $response = $pipeline->draw(new FrameRequest($frame, [], [PixelMemory::class], [PixelLayout::RGBA_STRAIGHT]));
+    $response = $pipeline->draw(new FrameRequest($frame, [], [PixelMemory::class], [FormatSpec::rgba8Straight()]));
     $pipeline->draw(frameRequest());
 
     expect($response->outcome)->toBe(FrameOutcome::DROPPED)
@@ -918,7 +918,7 @@ it('drops with the throw shape a frame that answers something other than pixel m
     fakeEngine(new FakeEngine([PixelMemory::class]));
     $frame = new FakeFrame([PixelMemory::class], memory: $answered);
 
-    $response = kernel()->pipeline('fake')->draw(new FrameRequest($frame, [], [PixelMemory::class], [PixelLayout::RGBA_STRAIGHT]));
+    $response = kernel()->pipeline('fake')->draw(new FrameRequest($frame, [], [PixelMemory::class], [FormatSpec::rgba8Straight()]));
 
     expect($response->outcome)->toBe(FrameOutcome::DROPPED)
         ->and($response->frame)->toBe($frame)
@@ -928,14 +928,28 @@ it('drops with the throw shape a frame that answers something other than pixel m
         ->and($this->handler->messages())->toBe(['The drawing kernel: Asked for '.PixelMemory::class.", the frame gave {$type}."]);
 })->with([
     'an object with nothing' => fn (): array => [new stdClass(), 'stdClass'],
-    'an object with a wanted layout' => fn (): array => [(object) ['layout' => PixelLayout::RGBA_STRAIGHT], 'stdClass'],
+    'an object with a wanted format' => fn (): array => [(object) ['format' => FormatSpec::rgba8Straight()], 'stdClass'],
 ]);
 
-it('keeps the layouts asked for in every copy of a request', function (): void {
-    $request = new FrameRequest(new FakeFrame(), [], [PixelMemory::class], [PixelLayout::RGBA_STRAIGHT]);
+it('keeps the formats asked for in every copy of a request', function (): void {
+    $request = new FrameRequest(new FakeFrame(), [], [PixelMemory::class], [FormatSpec::rgba8Straight()]);
 
-    expect($request->withListUnder(drawList())->layouts)->toBe([PixelLayout::RGBA_STRAIGHT])
-        ->and($request->withListOver(drawList())->layouts)->toBe([PixelLayout::RGBA_STRAIGHT])
-        ->and($request->withBackdrop()->layouts)->toBe([PixelLayout::RGBA_STRAIGHT])
+    expect($request->withListUnder(drawList())->formats)->toEqual([FormatSpec::rgba8Straight()])
+        ->and($request->withListOver(drawList())->formats)->toEqual([FormatSpec::rgba8Straight()])
+        ->and($request->withBackdrop()->formats)->toEqual([FormatSpec::rgba8Straight()])
+        ->and($request->withNothing()->formats)->toEqual([FormatSpec::rgba8Straight()])
         ->and($request->withBackdrop()->holds)->toBe(FrameHolds::BACKDROP);
+});
+
+it('takes pixel memory in a format made alike as another object, as equal', function (): void {
+    fakeEngine(new FakeEngine([PixelMemory::class]));
+    $lent = FormatSpec::rgba8Premultiplied();
+    $wanted = FormatSpec::rgba8Premultiplied();
+    $frame = new FakeFrame([PixelMemory::class], memory: fakeMemory($lent));
+
+    $response = kernel()->pipeline('fake')->draw(new FrameRequest($frame, [], [PixelMemory::class], [$wanted]));
+
+    expect($lent)->not->toBe($wanted)
+        ->and($response->outcome)->toBe(FrameOutcome::DRAWN)
+        ->and($this->handler->reported)->toBe([]);
 });

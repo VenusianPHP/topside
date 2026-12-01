@@ -12,6 +12,7 @@ okf_version: "0.2"
 * [Menu definitions](architecture/menus.md) - The values a menu bar is written with - MenuBar, Menu, Item, Toggle, Choice, standard items, Shortcut - their rules and transforms, menu mail, and the profiles in config.
 * [Menu runtime](architecture/menu-runtime.md) - How a window's bar is worked out, shown and answered, what an adapter implements, and where a bad menu is caught. All four adapters have a bar.
 * [Graphics](architecture/graphics.md) - What exists of the Graphics component - the contracts and operand contracts, DrawList, the recorder manager with its php and c drivers, the rules every driver shares, what a driver supplies, and what both drivers measured.
+* [Pixel formats](architecture/formats.md) - The format vocabulary - FormatSpec, its parts and their defaults, what it refuses so that one format has one spelling, its palette's rules, equals(), key(), describe() and the four named formats.
 * [Engines](architecture/engines.md) - What exists of the Engines component - the contracts, the request and the response, the drawing kernel and its pipelines, the rules a pipeline enforces, what a driver extends, the offscreen surface, and the config.
 * [Mail](architecture/mail.md) - The signals toolkit windows and primitives post, their names, and who posts each.
 
@@ -19,6 +20,7 @@ okf_version: "0.2"
 
 * [Engines](design/engines.md) - The design for the first engines, approved, with revision 2, approved: a frame drawn as a request through middleware to a driver, by a drawing kernel; Blend2D, PlutoVG and ThorVG as drivers, Vulkan and Mindbrix deferred; what an engine and its frame are, how an engine says what it cannot draw, the shader debt, and the stages.
 * [Graphics](design/graphics.md) - The design for the Graphics component, approved, with revision 3 (a path gives its memory; the php driver on FFI memory) and revision 2: a recorded frame as a program topside defines, operand contracts, DrawList, a recorder manager and its drivers, and the build stages.
+* [The places a frame goes](design/places.md) - The design for Targets, Windows, Panels and the toolkit canvas, a draft written one section at a time: what is agreed so far, and pixel muxing, approved - a format as a FormatSpec, the muxer with its c, php and auto drivers, when it joins a pipeline, how regions survive it, and how it converts.
 * [Menu bars](design/menus.md) - The design for menu bars, approved 2026-11-22 - definition DTOs, the runtime that shows them, how a window's bar is chosen, standard items, mail, the build stages, and the approved proposals.
 
 # Runbooks

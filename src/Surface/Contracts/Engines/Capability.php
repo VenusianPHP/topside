@@ -25,4 +25,7 @@ enum Capability: string
 
     /** Two stops of a gradient at one offset: a hard edge between their colors. */
     case GRADIENT_HARD_STOPS = 'gradient-hard-stops';
+
+    /** A gradient of any number of stops. */
+    case GRADIENT_UNLIMITED_STOPS = 'gradient-unlimited-stops';
 }

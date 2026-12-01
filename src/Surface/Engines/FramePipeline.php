@@ -6,6 +6,7 @@ use Closure;
 use WeakMap;
 use stdClass;
 use Throwable;
+use WeakReference;
 use Voyager\Pipeline\Pipeline;
 use Surface\Contracts\Engines\Frame;
 use Surface\Contracts\Engines\Engine;
@@ -24,20 +25,28 @@ use Surface\Contracts\Engines\Mail\DrawingMiddlewareFailed;
  * While a frame is drawn nothing of a middleware is called but handle(), and nothing leaves draw() but a response.
  * Whatever throws is recorded, reported and ends in a dropped frame; a middleware that threw first is switched off in
  * this pipeline alone. A driver is told a frame holds its last draw only when the kernel's mark for that frame vouches
- * for it.
+ * for it. The regions a middleware that keeps answers with stand only when its record for the frame vouches for them.
  */
 class FramePipeline
 {
     /**
-     * Each middleware with the name it was added under and its stage, takes(), gives() and writes(), read when it
-     * joined; in the order added.
+     * Each middleware with the name it was added under and its stage, takes(), gives(), writes() and keeps(), read
+     * when it joined; in the order added.
      *
-     * @var list<array{string, DrawingMiddleware, MiddlewareStage, list<class-string>, list<class-string>, bool}>
+     * @var list<array{string, DrawingMiddleware, MiddlewareStage, list<class-string>, list<class-string>, bool, bool}>
      */
     protected array $middleware = [];
 
-    /** @var list<array{string, DrawingMiddleware, MiddlewareStage, list<class-string>, list<class-string>, bool}> outermost first */
+    /** @var list<array{string, DrawingMiddleware, MiddlewareStage, list<class-string>, list<class-string>, bool, bool}> outermost first */
     protected array $ordered = [];
+
+    /**
+     * For each middleware that keeps and each request frame, weakly: the stamp of the last draw it ran in, and the frame
+     * it answered with, weakly, or null when it answered with the frame it was handed.
+     *
+     * @var WeakMap<DrawingMiddleware, WeakMap<Frame, array{object, ?WeakReference<Frame>}>>
+     */
+    protected WeakMap $records;
 
     /**
      * @param Closure(string): class-string<DrawingMiddleware> $resolve the kernel's names
@@ -46,7 +55,7 @@ class FramePipeline
      * @param list<string> $middleware aliases or class names, in the order of their sources
      *
      * @throws EngineException When a middleware is refused.
-     * @throws Throwable What a middleware's stage(), takes(), gives() or writes() threw.
+     * @throws Throwable What a middleware's stage(), takes(), gives(), writes() or keeps() threw.
      */
     public function __construct(
         protected readonly FrameworkCore $app,
@@ -55,6 +64,7 @@ class FramePipeline
         protected readonly WeakMap $marks,
         array $middleware = [],
     ) {
+        $this->records = new WeakMap();
         foreach ($middleware as $name) {
             $this->middleware[] = $this->make($name);
         }
@@ -72,29 +82,38 @@ class FramePipeline
      * The draw is judged on the middleware switched on as it begins. Every frame it touches loses its mark and takes
      * this draw's stamp: the frame asked for, the frame the driver is handed and, with a writer among the middleware,
      * every frame that crosses one. When it ends, each of them is left without the mark, unless it still carries this
-     * draw's stamp and the mark goes on or is put back.
+     * draw's stamp and the mark goes on or is put back. Each middleware that keeps has its record for the frame asked
+     * for written with this draw's stamp.
      */
     public function draw(FrameRequest $request): FrameResponse
     {
         $failure = null;
         $answer = null;
         $reached = null;
+        $lastDraw = false;
         $stamp = new stdClass();
         $touched = new WeakMap();
         $writer = in_array(true, array_column($this->ordered, 5), true);
         $had = isset($this->marks[$request->frame]) && $this->marks[$request->frame][1];
+        $began = isset($this->marks[$request->frame]) ? $this->marks[$request->frame][0] : null;
 
         $touch = function (Frame $frame) use ($stamp, $touched): void {
             $this->marks[$frame] = [$stamp, false];
             $touched[$frame] = true;
         };
         $cross = $writer ? $touch : static function (Frame $frame): void {};
+        $held = function (DrawingMiddleware $middleware) use ($request, $began, &$lastDraw): ?array {
+            return $lastDraw ? $this->held($middleware, $request->frame, $began) : null;
+        };
+        $write = function (DrawingMiddleware $middleware, FrameRequest $handed, FrameResponse $answer) use ($request, $stamp): void {
+            $this->write($middleware, $request->frame, $stamp, $answer->frame === $handed->frame ? null : $answer->frame);
+        };
         $touch($request->frame);
 
         $pipes = [];
         foreach ($this->ordered as $entry) {
-            $pipes[] = function (FrameRequest $passed, Closure $next) use ($entry, $cross, &$failure): FrameResponse {
-                return $this->pass($entry, $passed, $next, $cross, $failure);
+            $pipes[] = function (FrameRequest $passed, Closure $next) use ($entry, $cross, $held, $write, &$failure): FrameResponse {
+                return $this->pass($entry, $passed, $next, $cross, $held, $write, $failure);
             };
         }
 
@@ -102,8 +121,9 @@ class FramePipeline
             $response = (new Pipeline($this->app))
                 ->send($request)
                 ->through($pipes)
-                ->then(function (FrameRequest $passed) use ($request, $had, $stamp, $writer, $touch, &$reached, &$failure): FrameResponse {
+                ->then(function (FrameRequest $passed) use ($request, $had, $stamp, $writer, $touch, &$reached, &$lastDraw, &$failure): FrameResponse {
                     $told = $this->told($request, $passed, $had, $stamp, $writer);
+                    $lastDraw = $told->holds === FrameHolds::LAST_DRAW;
                     $touch($passed->frame);
                     $reached = $passed;
 
@@ -130,7 +150,7 @@ class FramePipeline
      * Runs $middleware too, from the next frame.
      *
      * @throws EngineException When it is not a DrawingMiddleware, or can never work in this pipeline.
-     * @throws Throwable What its stage(), takes(), gives() or writes() threw.
+     * @throws Throwable What its stage(), takes(), gives(), writes() or keeps() threw.
      */
     public function add(string $middleware): void
     {
@@ -159,16 +179,24 @@ class FramePipeline
     /**
      * The middleware named $name, with what it answers about itself.
      *
-     * @return array{string, DrawingMiddleware, MiddlewareStage, list<class-string>, list<class-string>, bool}
+     * @return array{string, DrawingMiddleware, MiddlewareStage, list<class-string>, list<class-string>, bool, bool}
      *
      * @throws EngineException When $name is not a DrawingMiddleware.
-     * @throws Throwable What its stage(), takes(), gives() or writes() threw.
+     * @throws Throwable What its stage(), takes(), gives(), writes() or keeps() threw.
      */
     protected function make(string $name): array
     {
         $middleware = $this->app->make(($this->resolve)($name));
 
-        return [$name, $middleware, $middleware->stage(), $middleware->takes(), $middleware->gives(), $middleware->writes()];
+        return [
+            $name,
+            $middleware,
+            $middleware->stage(),
+            $middleware->takes(),
+            $middleware->gives(),
+            $middleware->writes(),
+            $middleware->keeps(),
+        ];
     }
 
     /**
@@ -239,17 +267,32 @@ class FramePipeline
      * One middleware's turn. A throw is recorded here, where it happened, and goes on outward; once one is recorded for
      * the frame, another changes nothing. $cross is handed each frame that crosses it, both ways.
      *
-     * @param array{string, DrawingMiddleware, MiddlewareStage, list<class-string>, list<class-string>, bool} $entry
+     * For a middleware that keeps, the response its $next hands back carries the whole frame as changed unless $held
+     * vouches for it, and an answer with a frame other than the one it was handed keeps its regions only when $held
+     * vouches and that frame is the one in the record. Its record is written with what it answered. What the kernel
+     * asks of a frame to make it wholly changed there is the kernel's own call.
+     *
+     * @param array{string, DrawingMiddleware, MiddlewareStage, list<class-string>, list<class-string>, bool, bool} $entry
      * @param Closure(FrameRequest): FrameResponse $next
      * @param Closure(Frame): void $cross
+     * @param Closure(DrawingMiddleware): (array{object, ?WeakReference<Frame>}|null) $held
+     * @param Closure(DrawingMiddleware, FrameRequest, FrameResponse): void $write
      *
      * @throws Throwable What the middleware or anything inside it threw.
      */
-    protected function pass(array $entry, FrameRequest $request, Closure $next, Closure $cross, ?Throwable &$failure): FrameResponse
-    {
+    protected function pass(
+        array $entry,
+        FrameRequest $request,
+        Closure $next,
+        Closure $cross,
+        Closure $held,
+        Closure $write,
+        ?Throwable &$failure,
+    ): FrameResponse {
         [$name, $middleware] = $entry;
+        $keeps = $entry[6];
         $called = false;
-        $once = static function (FrameRequest $passed) use ($next, $name, $cross, &$called): FrameResponse {
+        $once = function (FrameRequest $passed) use ($next, $name, $cross, $keeps, $held, $middleware, &$called, &$failure): FrameResponse {
             if ($called) {
                 throw EngineException::nextCalledTwice($name);
             }
@@ -258,12 +301,16 @@ class FramePipeline
             $response = $next($passed);
             $cross($response->frame);
 
-            return $response;
+            return $keeps && is_null($held($middleware)) ? $this->kernelWhole($response, $failure) : $response;
         };
 
         try {
-            $response = $this->replaced($request, $middleware->handle($request, $once));
+            $answer = $middleware->handle($request, $once);
+            $response = $keeps ? $this->answered($request, $answer, $held($middleware), $failure) : $this->replaced($request, $answer);
             $cross($response->frame);
+            if ($keeps) {
+                $write($middleware, $request, $answer);
+            }
 
             return $response;
         } catch (Throwable $thrown) {
@@ -355,16 +402,90 @@ class FramePipeline
             return $response;
         }
 
+        return $this->whole($response);
+    }
+
+    /**
+     * The response with its whole frame changed.
+     */
+    protected function whole(FrameResponse $response): FrameResponse
+    {
         [$width, $height] = $response->frame->size();
 
         return new FrameResponse($response->frame, $response->outcome, [[0, 0, $width, $height]], $response->missed);
     }
 
     /**
+     * The response with its whole frame changed, asked as the kernel's own call: a frame that throws here is recorded
+     * and reported as the kernel's, and no middleware is switched off for it.
+     *
+     * @throws Throwable What the frame's size() threw.
+     */
+    protected function kernelWhole(FrameResponse $response, ?Throwable &$failure): FrameResponse
+    {
+        try {
+            return $this->whole($response);
+        } catch (Throwable $thrown) {
+            if (is_null($failure)) {
+                $failure = $thrown;
+                $this->report("The drawing kernel: {$thrown->getMessage()}", $thrown);
+            }
+            throw $thrown;
+        }
+    }
+
+    /**
+     * A keeping middleware's answer: its regions stand when it answered with the frame it was handed, or $record holds
+     * and it answered with the frame in the record. Otherwise its frame is wholly changed, by the kernel's own call.
+     *
+     * @param array{object, ?WeakReference<Frame>}|null $record
+     *
+     * @throws Throwable What the frame's size() threw.
+     */
+    protected function answered(FrameRequest $request, FrameResponse $response, ?array $record, ?Throwable &$failure): FrameResponse
+    {
+        if ($response->frame === $request->frame) {
+            return $response;
+        }
+
+        $kept = ! is_null($record) && ! is_null($record[1]) && $record[1]->get() === $response->frame;
+
+        return $kept ? $response : $this->kernelWhole($response, $failure);
+    }
+
+    /**
+     * The record of $middleware for $source, when its stamp is $began, the stamp $source carried as the draw began.
+     *
+     * @return array{object, ?WeakReference<Frame>}|null
+     */
+    protected function held(DrawingMiddleware $middleware, Frame $source, ?object $began): ?array
+    {
+        if (! isset($this->records[$middleware]) || ! isset($this->records[$middleware][$source])) {
+            return null;
+        }
+
+        $record = $this->records[$middleware][$source];
+
+        return $record[0] === $began ? $record : null;
+    }
+
+    /**
+     * Writes the record of $middleware for $source: the draw's stamp and the frame it answered with, if its own.
+     */
+    protected function write(DrawingMiddleware $middleware, Frame $source, object $stamp, ?Frame $answered): void
+    {
+        if (! isset($this->records[$middleware])) {
+            $this->records[$middleware] = new WeakMap();
+        }
+
+        $this->records[$middleware][$source] = [$stamp, is_null($answered) ? null : WeakReference::create($answered)];
+    }
+
+    /**
      * The request is answered in the first form it accepts that the frame gives. A frame in none of them is dropped;
-     * so is pixel memory, when that is the form, in none of the layouts asked for. Nothing failed, so the rest of the
-     * response stands. When any form will do, the frame is asked nothing; it is asked for its memory only when layouts
-     * are asked for and pixel memory is the form.
+     * so is pixel memory, when that is the form, in none of the formats asked for, compared with equals(). Nothing
+     * failed, so the rest of the response stands. When any form will do, the frame is asked nothing; it is asked for
+     * its memory only when formats are asked for and pixel memory is the form.
      */
     protected function accepted(FrameRequest $request, FrameResponse $response): FrameResponse
     {
@@ -380,7 +501,7 @@ class FramePipeline
             return new FrameResponse($response->frame, FrameOutcome::DROPPED, $response->changed, $response->missed);
         }
 
-        if ($form !== PixelMemory::class || $request->layouts === []) {
+        if ($form !== PixelMemory::class || $request->formats === []) {
             return $response;
         }
 
@@ -388,11 +509,13 @@ class FramePipeline
         if (! $memory instanceof PixelMemory) {
             throw EngineException::notPixelMemory($memory);
         }
-        if (in_array($memory->layout, $request->layouts, true)) {
-            return $response;
+        foreach ($request->formats as $wanted) {
+            if ($memory->format->equals($wanted)) {
+                return $response;
+            }
         }
 
-        $this->report(EngineException::layoutNotAccepted($memory->layout, $request->layouts)->getMessage());
+        $this->report(EngineException::formatNotAccepted($memory->format, $request->formats)->getMessage());
 
         return new FrameResponse($response->frame, FrameOutcome::DROPPED, $response->changed, $response->missed);
     }
@@ -401,7 +524,7 @@ class FramePipeline
      * Switches off the middleware that threw, reports its throw, and sends the mail. A listener that throws is
      * reported on its own and goes no further.
      *
-     * @param array{string, DrawingMiddleware, MiddlewareStage, list<class-string>, list<class-string>, bool} $entry
+     * @param array{string, DrawingMiddleware, MiddlewareStage, list<class-string>, list<class-string>, bool, bool} $entry
      */
     protected function switchOff(array $entry, Throwable $thrown): void
     {

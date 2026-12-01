@@ -2,6 +2,8 @@
 
 namespace Surface\Contracts\Engines;
 
+use Surface\NutsAndBolts\FormatSpec;
+
 /** What is drawn on: a case that holds the place, in each form its owner can hand over. */
 interface DrawingSurface
 {
@@ -16,4 +18,7 @@ interface DrawingSurface
 
     /** @throws EngineException When the place is not lent in that form. */
     public function lend(string $form): object;
+
+    /** @return list<FormatSpec> The formats a frame of the engine's own is wanted in, most wanted first; empty when any will do. Read only when the surface lends nothing. */
+    public function formats(): array;
 }

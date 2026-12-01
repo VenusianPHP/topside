@@ -2,7 +2,7 @@
 
 namespace Surface\Engines;
 
-use Surface\Contracts\Engines\PixelLayout;
+use Surface\NutsAndBolts\FormatSpec;
 
 readonly class PixelMemory
 {
@@ -11,7 +11,7 @@ readonly class PixelMemory
         public int $width,
         public int $height,
         public int $stride,
-        public PixelLayout $layout,
+        public FormatSpec $format,
         public object $owner,            // kept so the memory outlives its reader
     ) {}
 }

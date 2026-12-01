@@ -12,7 +12,8 @@ use Surface\Contracts\Engines\DrawingMiddleware;
 /**
  * A middleware that draws nothing. It writes "{label}>" to the trace before the drawing and "{label}<" after, unless
  * $handle does its work instead. It counts the questions it is asked; $refuses is thrown from stage(), and
- * $refusesToSayItWrites from writes().
+ * $refusesToSayItWrites from writes(). It counts apart how often it is asked whether it keeps; $refusesToSayItKeeps is
+ * thrown from keeps().
  */
 class FakeMiddleware implements DrawingMiddleware
 {
@@ -21,6 +22,9 @@ class FakeMiddleware implements DrawingMiddleware
 
     /** How many times stage(), takes(), gives() and writes() were called. */
     public int $asked = 0;
+
+    /** How many times keeps() was called. */
+    public int $askedKeeps = 0;
 
     /**
      * @param list<class-string> $takes
@@ -36,6 +40,8 @@ class FakeMiddleware implements DrawingMiddleware
         public ?Throwable $refuses = null,
         public bool $writes = false,
         public ?Throwable $refusesToSayItWrites = null,
+        public bool $keeps = false,
+        public ?Throwable $refusesToSayItKeeps = null,
     ) {}
 
     public function stage(): MiddlewareStage
@@ -70,6 +76,16 @@ class FakeMiddleware implements DrawingMiddleware
         }
 
         return $this->writes;
+    }
+
+    public function keeps(): bool
+    {
+        $this->askedKeeps++;
+        if (! is_null($this->refusesToSayItKeeps)) {
+            throw $this->refusesToSayItKeeps;
+        }
+
+        return $this->keeps;
     }
 
     public function handle(FrameRequest $request, Closure $next): FrameResponse

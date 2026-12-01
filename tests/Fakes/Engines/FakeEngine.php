@@ -57,6 +57,16 @@ class FakeEngine extends RenderingEngineAdapter
         return [];
     }
 
+    public function draws(): array
+    {
+        return [];
+    }
+
+    public function makes(): array
+    {
+        return [];
+    }
+
     public function frame(DrawingSurface $surface): Frame
     {
         [$width, $height] = $surface->size();

@@ -23,6 +23,13 @@ interface DrawingMiddleware
     /** Whether it writes into a frame it is handed. False for one that only reads it, adds lists, or answers with a frame of its own. */
     public function writes(): bool;
 
+    /**
+     * Whether it answers with a frame of its own that it keeps from one draw to the next, and brings up to date.
+     * One that answers true writes the rects it is handed only into the frame it answered with on its last pass for
+     * that source frame. Any other frame of its own it brings up to date whole.
+     */
+    public function keeps(): bool;
+
     /** @param Closure(FrameRequest): FrameResponse $next */
     public function handle(FrameRequest $request, Closure $next): FrameResponse;
 }

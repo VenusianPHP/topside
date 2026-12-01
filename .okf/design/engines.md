@@ -4,7 +4,7 @@ title: Engines
 description: The design for the first engines, approved, with revision 2, approved (a frame is drawn as a request through middleware to a driver, by a drawing kernel; Blend2D, PlutoVG and ThorVG as drivers; Vulkan and Mindbrix deferred) - what an engine and its frame are, how an engine says what it cannot draw, the pixel memory form, the shader debt, and the build stages.
 tags: [topside, rendering, engines, design]
 status: approved
-generated: { by: claude-fable/5.2, at: 2026-12-01T00:31:35Z }
+generated: { by: claude-fable/5.2, at: 2026-12-01T20:10:00Z }
 sources:
   - id: graphics
     resource: /design/graphics.md
@@ -15,6 +15,9 @@ sources:
   - id: survey
     resource: survey of the engine libraries' bound calls, 2026-11-29
     title: What each library's binding has for paths, paints, strokes, clips, groups and frames
+  - id: places
+    resource: /design/places.md
+    title: Places design, the pixel muxing section (FormatSpec, the muxer, the regions a keeping middleware passes on)
   - id: study
     resource: ../../rendering-study/
     title: Rendering pipeline study (how mature systems layer engines, forms and capabilities)
@@ -22,7 +25,7 @@ sources:
 
 # Status: approved
 
-Angel approved this document on 2026-11-29. He approved [revision 2](#revision-2-the-drawing-kernel) on 2026-11-30; it replaces parts of what is below.
+Angel approved this document on 2026-11-29. He approved [revision 2](#revision-2-the-drawing-kernel) on 2026-11-30; it replaces parts of what is below. After the phase closed he approved two more amendments the same day, with the pixel muxing section of the [places design](/design/places.md): [the format of pixel memory](#the-format-of-pixel-memory) and [the regions of a frame a middleware keeps](#the-regions-of-a-frame-a-middleware-keeps). Neither is built yet.
 
 **How it is used once approved**
 
@@ -299,6 +302,8 @@ $pipeline->remove('grain');
 
 **Amended 2026-11-30, during stage 1. Approved by Angel on 2026-11-30: "yes approved, hand it to Friday".**
 
+**Amended again the same day:** `PixelLayout` gives way to a `FormatSpec`, under [The format of pixel memory](#the-format-of-pixel-memory). What is below is the phase as built.
+
 **What is missing.** Angel and the reviewer agreed on 2026-11-30 that what a place wants travels in the request, so a converter never knows which place it serves. The contracts above do not carry it: `$accepts` holds forms by class, and a layout is a pair of fields inside `PixelMemory`. Nothing can ask for another layout, so a converter has nothing to read, and stage 1's converter cannot be built. The fault is in the contract text, not in the stage.
 
 **A layout is one word, owned by topside.**
@@ -476,7 +481,7 @@ A frame that carries another draw's stamp when this one ends is left without the
 * The middleware see the word as the asker said it. Only the driver's copy is changed.
 * What the kernel cannot see, it does not claim: memory written by its owner while lent, a frame drawn by calling an engine's `execute()` around the kernel, a middleware that keeps a frame and writes into it outside a draw in which it was handed it, and a middleware that, inside one `handle()`, writes into a frame and then asks for a draw of it with `LAST_DRAW`: it is the asker of that draw. The statement is the asker's, as it is in the libraries above, and a frame drawn around the kernel is the asker's to answer for.
 * `FrameResponse::$missed` under `LAST_DRAW` holds everything the lists use that the driver lacks, drawn again or not, as it does under `NOTHING`.
-* The rule that a frame which came back in place of another is wholly changed stands. So does what the layout amendment says of a converted frame. The regions of a `LAST_DRAW` response are against what that frame held; what a place with more than one frame has on screen is the places design's to settle.
+* The rule that a frame which came back in place of another is wholly changed stands, but for a middleware that keeps its frame, under [The regions of a frame a middleware keeps](#the-regions-of-a-frame-a-middleware-keeps). So does what the layout amendment says of a converted frame. The regions of a `LAST_DRAW` response are against what that frame held; what a place with more than one frame has on screen is the places design's to settle.
 
 **What it lets a driver do, and does not prescribe.** How a driver keeps what it keeps is its own. For ThorVG, stage 2 found that the way of drawing is fixed when a canvas is made, so drawing over a backdrop and drawing what changed are two canvases on one frame's memory; that belongs to the driver's plan, with its evidence.
 
@@ -495,6 +500,143 @@ A frame that carries another draw's stamp when this one ends is left without the
 3. `DrawingMiddleware::writes()`.
 4. The ninth rule: the one mark for a frame, the frames a draw touches, the two cases in which a draw leaves the mark, and when a driver is told `LAST_DRAW`.
 
+## The format of pixel memory
+
+**Amended 2026-11-30, after the phase closed. Approved by Angel on 2026-11-30 with the pixel muxing section of the [places design](/design/places.md): "I approve your end and Viz's end, but Viz's team can't start yet". Nothing is built from it until Angel says so.**
+
+It replaces part of [The layout of pixel memory](#the-layout-of-pixel-memory). That amendment left the layouts a panel takes to the design for the places a frame goes, and that design states a format with a `FormatSpec`: a panel's memory is several separate facts, an ink panel's palette among them, and a closed list of whole formats cannot carry them. The wording approved is in the places design, under "Where the format words live" and "One vocabulary for the engines too". What it changes here:
+
+**A format is a `FormatSpec`, in place of `PixelLayout`.** `FormatSpec` lives in `Surface\NutsAndBolts` and belongs to no component. `PixelLayout` is removed. Its four words become four named formats, and a driver names the same ones it names today:
+
+```php
+FormatSpec::bgra8Premultiplied();   // PixelLayout::BGRA_PREMULTIPLIED
+FormatSpec::rgba8Premultiplied();   // PixelLayout::RGBA_PREMULTIPLIED
+FormatSpec::bgra8Straight();        // PixelLayout::BGRA_STRAIGHT
+FormatSpec::rgba8Straight();        // PixelLayout::RGBA_STRAIGHT
+```
+
+```php
+readonly class PixelMemory
+{
+    public function __construct(
+        public int $address,
+        public int $width,
+        public int $height,
+        public int $stride,
+        public FormatSpec $format,
+        public object $owner,
+    ) {}
+}
+
+readonly class FrameRequest
+{
+    /** @param list<FormatSpec> $formats The formats pixel memory is wanted in, most wanted first; empty when any will do. */
+    public function __construct(
+        public Frame $frame,
+        public array $lists,
+        public array $accepts = [],
+        public array $formats = [],
+        public FrameHolds $holds = FrameHolds::NOTHING,
+    ) {}
+}
+```
+
+* A `FormatSpec` is a value, not a case of an enum: two made alike are two objects. Nothing in the kernel, a driver or a middleware compares formats with `===` or a strict `in_array()`. Each compares with `equals()`, keys an array with `key()`, and names a format in a message with `describe()`.
+* Everything the layout amendment says of `$layouts` holds for `$formats`: it is read only when the request is answered in `PixelMemory`, the constructor refuses it without `PixelMemory` in `$accepts`, and no `with…()` method changes it.
+* **The eighth rule** reads as before, with `equals()` in place of enum identity: memory in none of the formats asked for makes the outcome `DROPPED`, and the kernel reports the format the memory has and the formats asked for, each with `describe()`.
+* A driver's own checks stay its own. A stride or an alignment its library cannot draw into is a fact of the library, not of a format, and `Engine::frame()` refuses it as today.
+
+**An engine says which formats it draws, in two statements.**
+
+```php
+interface Engine
+{
+    /** @return list<FormatSpec> The formats of lent pixel memory this engine draws into, most wanted first; empty when it draws into none. */
+    public function draws(): array;
+
+    /** @return list<FormatSpec> The formats a frame of its own comes in, on a surface that lends nothing, most wanted first; empty when it gives no pixel memory. */
+    public function makes(): array;
+}
+```
+
+* They are the statements `gives()` and `takes()` make for forms, one level down. Whoever joins a place to its drawer reads them before any frame; how it decides is the places design's.
+* They are two because they differ in what is built: ThorVG draws into lent memory in either premultiplied order, and a frame of its own is always BGRA. Blend2D and PlutoVG answer BGRA premultiplied to both.
+* A shared format does not promise that a driver takes lent memory.
+
+**A surface says which formats a frame of the engine's own is wanted in. Added 2026-12-01, with stage 1 of the LVGL driver.** `makes()` answers a list, and `Engine::frame()` had no way to be told which of them is wanted, so a driver that makes more than one format could only give its first: LVGL makes six, and its 1-bit frames could not be reached through the contract. What a place wants is the place's to say, and the surface is the case the place hands over:
+
+```php
+interface DrawingSurface
+{
+    /** @return list<FormatSpec> The formats a frame of the engine's own is wanted in, most wanted first; empty when any will do. Read only when the surface lends nothing. */
+    public function formats(): array;
+}
+```
+
+* On a surface that lends nothing, the engine makes its frame in the first of `formats()` that its `makes()` names. When `formats()` is empty or names none of them, it makes the first format of `makes()`.
+* It never refuses a surface for a format. What the frame then holds is judged where it always is: by whoever joins the place, by a converter, and by the eighth rule.
+* On a surface that lends memory, the format is the memory's own and `formats()` is not read.
+* `OffscreenSurface` takes the formats as its fourth argument, empty by default.
+* Decided by the reviewer: it is the statement `lends()` makes for forms, one level down, as `draws()` and `makes()` are for an engine.
+* Built 2026-12-01. ThorVG's `makes()` then answers both premultiplied orders: its library allocates a frame of its own in either (`tvg_swcanvas_alloc_target` takes the colorspace), which nothing could ask for before. The sentence above that says a ThorVG frame of its own is always BGRA is what was built on 2026-11-30. Blend2D and PlutoVG make one format in their libraries. LVGL makes six.
+
+**What it changes in what is built.** `PixelMemory`, `FrameRequest` with its constructor's check, `EngineException`'s messages, the eighth rule's check in `FramePipeline`, `Engine` and `RenderingEngineAdapter` in topside, with their fakes and suites. In `venusian-blend2d`, `venusian-pluto` and `venusian-thor`: the engine and frame class of each, where a layout is compared or printed, `draws()` and `makes()`, and each suite's `FrameTest` and scene. In `venusian-pixman`: the converter and its frame, its frames kept by `key()`, and its suite's support files. Each of the four requires `venusian/topside` whole, so only the version changes.
+
+## The regions of a frame a middleware keeps
+
+**Amended 2026-11-30, after the phase closed. Approved by Angel on 2026-11-30 with the same section of the [places design](/design/places.md). Nothing is built from it until Angel says so.**
+
+**What is missing.** A frame that comes back in place of the one sent in is marked wholly changed. A converter answers with a frame of its own, so behind one, a place is handed the whole frame for every draw, whatever the driver changed. The layout amendment left this to the places design, "with the place that needs it". The place is a panel on a slow wire: measured on 2026-11-30, a whole 320 by 480 frame at 16 bits took 172.3 ms to send.
+
+**A middleware says whether it keeps what it answers with.** One more method on the contract:
+
+```php
+interface DrawingMiddleware
+{
+    /**
+     * Whether it answers with a frame of its own that it keeps from one draw to the next, and brings up to date.
+     * One that answers true writes the rects it is handed only into the frame it answered with on its last pass for
+     * that source frame. Any other frame of its own it brings up to date whole.
+     */
+    public function keeps(): bool;
+}
+```
+
+* It is read once, when a middleware joins a pipeline, with its stage, its forms and `writes()`: five things, and during a draw the kernel still calls nothing of a middleware but `handle()`. A throw from `keeps()` reaches whoever built the pipeline.
+* Every `DrawingMiddleware` gains the method, and answers false unless it keeps.
+
+**The record.** For each pipeline, for each middleware that says it keeps, and for each request frame, weakly: the stamp of the last draw that middleware ran in, and the frame it answered with, weakly. It is written on every draw the middleware runs in, with no frame when it answered with the frame it was handed. The record holds for a draw only when its stamp is the stamp the request frame carries as that draw begins, read where the mark is read, before the draw's own touch.
+
+**The rule, added to the ninth.** For a middleware that keeps, it takes the place of "a frame that came back in place of another is wholly changed":
+
+| When | What the kernel does |
+|---|---|
+| On the way out, before the middleware's work | the response it is handed carries `changed` as the whole frame, unless the driver was told `LAST_DRAW` in this draw and the record holds |
+| After the middleware answers with a frame other than the one it was handed | its `changed` stands only when that held and the frame it answered with is the frame in the record. Otherwise the whole frame, as before |
+
+* The kernel judges before the middleware works, because only the kernel knows what the middleware cannot see: another pipeline that drew the same frame in between, a draw made while the middleware was out of the pipeline, and a draw it passed through. The one comparison of stamps covers all three.
+* One case the kernel cannot see, and the middleware can: requests that want format X, then Y, then X. At the third the record holds and the middleware is handed small rects, and its image for X missed the second draw. Before the middleware works, the kernel cannot know which of its frames it will answer with. The duty in the `keeps()` docblock closes it: the image for X is not the frame it answered with last, so it is brought up to date whole, and the second row answers the whole frame for it.
+* The two rows and the duty together leave no case where a kept frame is behind its source.
+* A middleware that does not keep, and a driver, are judged as before.
+* **Made plain 2026-12-01, at the build, where the second row could be read two ways.** A keeping middleware that answers with the frame it was handed has put no frame in place of another, so the second row does not judge it: its `changed` stands as it answered, as for any middleware. Otherwise a converter that joins every pipeline and has nothing to convert would turn every driver's regions into whole frames. The record is still written for that draw, with no frame.
+* What the kernel asks of a frame to make `changed` the whole frame is the kernel's own call. A frame that throws there is dropped and reported as the kernel's, and no middleware is switched off for it.
+* **What PHP cannot enforce.** The duty. A middleware that answers true and writes handed rects into a frame it did not answer with last shows pixels that are behind, and the kernel cannot see it. Topside's own keeping middleware is tested for it, and the docblock is what binds another.
+
+**Two consequences, as the rules are approved.**
+
+* A pipeline with a middleware that `writes()` never tells its driver `LAST_DRAW`, so a place behind a writing effect is always handed the whole frame.
+* Of the three drivers built, only ThorVG answers regions. Blend2D and PlutoVG answer the whole frame for every draw, so their places are handed whole frames with or without a keeping middleware.
+
+**The Pixman converter** answers `keeps()` true. Its conversion does not change: it converts the whole frame on every draw, so its image is always current. Its response then carries the driver's regions to the place, and its own work for a draw is the same as before.
+
+**What it changes in what is built.** `DrawingMiddleware`, the record and the two rows in `FramePipeline`, `FakeMiddleware` and the kernel's suites in topside; `keeps()` on the Pixman converter, the one middleware a jovian holds.
+
+**Proposals approved, these two amendments**
+
+1. `PixelMemory::$format` and `FrameRequest::$formats` as `FormatSpec`, in place of `PixelLayout`, whose four words become four named formats; the eighth rule with `equals()` and `describe()`.
+2. `Engine::draws()` and `Engine::makes()`.
+3. `DrawingMiddleware::keeps()` with its duty, the record, and the two rows that let a keeping middleware's regions stand.
+
 ## What a driver cannot draw
 
 Revision 1's three cases, what is left out, and `CapabilityMissing` stand. The table for this phase, from the extensions' stubs and from stage 1:
@@ -512,6 +654,8 @@ Revision 1's three cases, what is left out, and `CapabilityMissing` stand. The t
 Each cell is confirmed against the library's documentation in the stage that builds the driver.
 
 **`GRADIENT_HARD_STOPS`, added 2026-11-30 during stage 1.** Two stops of a gradient at one offset are a hard edge between their colors, as in SVG. PlutoVG 1.3.3 draws a ramp there: its loop passes over the pair without taking the later color (`plutovg-blend.c`). That is a false picture, and its documentation gives no other way, so it is case 3: the fill or stroke painted with such a gradient is left out and reported. Nothing in PHP moves a stop to imitate the edge. Angel, asked whether to add a capability the engine answers no to: "okay".
+
+**`GRADIENT_UNLIMITED_STOPS`, added 2026-12-01 with the LVGL driver's plan.** A gradient holds any number of stops. Blend2D, PlutoVG and ThorVG take any number: each allocates by the count it is given. LVGL holds a fixed number, set when its extension is built (`LV_GRADIENT_MAX_STOPS`), in an array inside every path's fill and stroke, and it has no call that takes more. Baking the gradient in PHP would be an imitation, and drawing the first stops as if they were all is a false picture, so it is case 3, as hard stops are for PlutoVG: a driver whose library holds a fixed number answers no, draws a gradient within that number, leaves out the fill or stroke painted with one beyond it, and reports it. Its README states the number. No mature library shows an application a limit here: Skia bakes a gradient of many stops into a texture and ThorVG into a table of 1024 colors. LVGL's own calls give no such way. Decided by the reviewer on the ruling Angel gave for `GRADIENT_HARD_STOPS`, after Angel: "YOU KNOW WHAT THE ANSWER SHOULD BE".
 
 ## A path reaches a library in one call
 

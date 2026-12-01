@@ -4,6 +4,7 @@ namespace Surface\Contracts\Engines;
 
 use RuntimeException;
 use Surface\Engines\PixelMemory;
+use Surface\NutsAndBolts\FormatSpec;
 
 class EngineException extends RuntimeException
 {
@@ -53,9 +54,9 @@ class EngineException extends RuntimeException
     }
 
     /** @param list<class-string> $accepts */
-    public static function layoutsWithoutMemory(array $accepts): self
+    public static function formatsWithoutMemory(array $accepts): self
     {
-        return new self('A request names layouts only when it accepts '.PixelMemory::class.'; it accepts: '.(implode(', ', $accepts) ?: 'any form').'.');
+        return new self('A request names formats only when it accepts '.PixelMemory::class.'; it accepts: '.(implode(', ', $accepts) ?: 'any form').'.');
     }
 
     public static function notPixelMemory(object $given): self
@@ -63,10 +64,10 @@ class EngineException extends RuntimeException
         return new self('Asked for '.PixelMemory::class.', the frame gave '.$given::class.'.');
     }
 
-    /** @param list<PixelLayout> $layouts */
-    public static function layoutNotAccepted(PixelLayout $layout, array $layouts): self
+    /** @param list<FormatSpec> $formats */
+    public static function formatNotAccepted(FormatSpec $format, array $formats): self
     {
-        return new self("The frame's memory is laid out as {$layout->value}, so it is dropped. Asked for: ".implode(', ', array_map(static fn (PixelLayout $wanted): string => $wanted->value, $layouts)).'.');
+        return new self("The frame's memory is in {$format->describe()}, so it is dropped. Asked for: ".implode('; ', array_map(static fn (FormatSpec $wanted): string => $wanted->describe(), $formats)).'.');
     }
 
     /** @param list<string> $registered */
