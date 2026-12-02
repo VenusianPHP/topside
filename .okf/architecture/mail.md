@@ -71,6 +71,8 @@ A window or primitive posts through the session (`ToolkitWindow::post()`); the s
 
 `ViewResized` (`view.resized.{window}.{path}`, carrying `width` and `height`) is posted by `TKPrimitive::sizeChanged()` for a view that watches its size, the latest per pump, once per new size, never with a 0 side.
 
+`CanvasResized` (`canvas.resized.{window}.{path}`, carrying the pixel `width` and `height` and the `scale`) is posted by `TKCanvas::sizeChanged()` for a canvas that watches its size, after `ViewResized` has had its turn: the latest per pump, when the pixel size or the scale differs from the last one posted, never with a 0 side. A change of scale alone posts it and no `ViewResized`.
+
 Also declared, posted by nothing yet (their primitives are not built): `RightClicked`, `ScrollChanged`.
 
 [^mail]: Toolkit mail contracts

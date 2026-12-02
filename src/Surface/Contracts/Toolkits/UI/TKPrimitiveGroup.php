@@ -45,13 +45,13 @@ interface TKPrimitiveGroup extends TKPrimitive
      */
     public function image(string $name, ?string $file = null): TKImage;
 
-    // /**
-    //  * A rectangle the application draws itself, through a framebuffer.
-    //  *
-    //  * @param string $name
-    //  * @return TKCanvas
-    //  */
-    // public function canvas(string $name): TKCanvas;
+    /**
+     * A rectangle the application draws itself: an engine draws a frame for its surface() and present() shows it.
+     *
+     * @param string $name
+     * @return TKCanvas
+     */
+    public function canvas(string $name): TKCanvas;
 
     /**
      * @param string $name

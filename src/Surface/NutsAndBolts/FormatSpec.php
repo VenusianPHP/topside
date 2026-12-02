@@ -235,6 +235,54 @@ readonly class FormatSpec
         return implode(', ', $words);
     }
 
+    /**
+     * The columns and rows of the smallest group of pixels its bytes can address: a byte of 1-bit rows holds 8 columns,
+     * a byte of vertical pages 8 rows, and so on. A rect that is written or sent has to cover whole groups.
+     *
+     * @return array{int, int} Columns, rows.
+     */
+    public function granularity(): array
+    {
+        return match ($this->pixel_format) {
+            PixelFormat::MONO_VERTICAL_PAGE => [1, 8],
+            PixelFormat::MONO_HORIZONTAL, PixelFormat::PLANAR => [8, 1],
+            PixelFormat::ROW_MAJOR => match ($this->bit_depth) {
+                BitDepth::B2 => [4, 1],
+                BitDepth::B4, BitDepth::B12 => [2, 1],
+                default => [1, 1],
+            },
+        };
+    }
+
+    /**
+     * The bytes that hold $columns pixels of one stored row. A stored row of vertical pages is one page. The byte
+     * offset of an aligned column x in its stored row is rowBytes(x).
+     *
+     * @param int $columns A whole number of column units, from granularity().
+     *
+     * @throws FormatSpecException When $columns is negative or not a whole number of column units.
+     */
+    public function rowBytes(int $columns): int
+    {
+        if ($columns < 0) {
+            throw FormatSpecException::columnsNegative($columns);
+        }
+
+        $unit = $this->granularity()[0];
+        if ($columns % $unit !== 0) {
+            throw FormatSpecException::columnsNotWhole($columns, $unit, $this->describe());
+        }
+
+        return match ($this->pixel_format) {
+            PixelFormat::MONO_VERTICAL_PAGE => $columns,
+            PixelFormat::MONO_HORIZONTAL, PixelFormat::PLANAR => intdiv($columns, 8),
+            PixelFormat::ROW_MAJOR => match ($this->bit_depth) {
+                BitDepth::B18 => $columns * 3,
+                default => intdiv($columns * $this->bit_depth->value, 8),
+            },
+        };
+    }
+
     private static function fourBytes(ChannelOrder $channel_order, AlphaKind $alpha): self
     {
         return new self(PixelFormat::ROW_MAJOR, BitDepth::B32, channel_order: $channel_order, alpha: $alpha);

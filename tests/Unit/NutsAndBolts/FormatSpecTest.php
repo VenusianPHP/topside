@@ -418,3 +418,80 @@ it('builds rows of ink codes', function (BitDepth $depth, array $inks, array $co
     'four inks at 2 bits' => [BitDepth::B2, [EInkColor::BLACK, EInkColor::WHITE, EInkColor::YELLOW, EInkColor::RED], [0, 1, 2, 3]],
     'six inks at 4 bits' => [BitDepth::B4, [EInkColor::BLACK, EInkColor::WHITE, EInkColor::YELLOW, EInkColor::RED, EInkColor::BLUE, EInkColor::GREEN], [0, 1, 2, 3, 5, 6]],
 ]);
+
+// What a format's bytes address: the formats the launch panels build, and the four named 32-bit formats.
+
+/** The formats the launch panels build, each as a closure that builds it, with its group and the bytes of 16 columns. */
+function addressedFormats(): array
+{
+    $planes = static fn (): FormatSpec => new FormatSpec(
+        PixelFormat::PLANAR,
+        BitDepth::B1,
+        palette: new ChannelPalette(new ChannelSpec(EInkColor::BLACK->value, inverted: true), new ChannelSpec(EInkColor::RED->value)),
+    );
+    $coded = static fn (BitDepth $depth, array $inks, array $codes): FormatSpec => new FormatSpec(
+        PixelFormat::ROW_MAJOR,
+        $depth,
+        palette: inkPalette($inks, $codes),
+    );
+
+    return [
+        '1-bit vertical pages' => [static fn (): FormatSpec => new FormatSpec(PixelFormat::MONO_VERTICAL_PAGE, BitDepth::B1), [1, 8], 16],
+        '1-bit rows' => [static fn (): FormatSpec => new FormatSpec(PixelFormat::MONO_HORIZONTAL, BitDepth::B1), [8, 1], 2],
+        'two planes' => [$planes, [8, 1], 2],
+        '2-bit gray' => [static fn (): FormatSpec => new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B2), [4, 1], 4],
+        '2-bit ink codes' => [static fn (): FormatSpec => $coded(BitDepth::B2, [EInkColor::BLACK, EInkColor::WHITE, EInkColor::YELLOW, EInkColor::RED], [0, 1, 2, 3]), [4, 1], 4],
+        '4-bit gray' => [static fn (): FormatSpec => new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B4), [2, 1], 8],
+        '4-bit ink codes' => [static fn (): FormatSpec => $coded(BitDepth::B4, [EInkColor::BLACK, EInkColor::WHITE, EInkColor::YELLOW, EInkColor::RED, EInkColor::BLUE, EInkColor::GREEN], [0, 1, 2, 3, 5, 6]), [2, 1], 8],
+        '8-bit gray' => [static fn (): FormatSpec => new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B8), [1, 1], 16],
+        '12-bit color' => [static fn (): FormatSpec => new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B12), [2, 1], 24],
+        '16-bit color' => [static fn (): FormatSpec => new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B16), [1, 1], 32],
+        '16-bit color, low byte first' => [static fn (): FormatSpec => new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B16, endianness: Endianness::LSB), [1, 1], 32],
+        '18-bit color' => [static fn (): FormatSpec => new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B18), [1, 1], 48],
+        '24-bit color' => [static fn (): FormatSpec => new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B24), [1, 1], 48],
+        'bgra-premultiplied' => [static fn (): FormatSpec => FormatSpec::named('bgra-premultiplied'), [1, 1], 64],
+        'rgba-premultiplied' => [static fn (): FormatSpec => FormatSpec::named('rgba-premultiplied'), [1, 1], 64],
+        'bgra-straight' => [static fn (): FormatSpec => FormatSpec::named('bgra-straight'), [1, 1], 64],
+        'rgba-straight' => [static fn (): FormatSpec => FormatSpec::named('rgba-straight'), [1, 1], 64],
+    ];
+}
+
+it('says the columns and rows of the smallest group of pixels its bytes address', function (Closure $build, array $group): void {
+    expect($build()->granularity())->toBe($group);
+})->with(addressedFormats());
+
+it('says the bytes of a run of columns, and an aligned column starts at the bytes of the columns before it', function (Closure $build, array $group, int $bytes): void {
+    $spec = $build();
+
+    expect($spec->rowBytes(16))->toBe($bytes)
+        ->and($spec->rowBytes(0))->toBe(0)
+        ->and($spec->rowBytes(8) * 2)->toBe($bytes);
+})->with(addressedFormats());
+
+it('says the bytes of a run of columns that is not a multiple of eight where the format addresses single columns', function (): void {
+    expect(FormatSpec::named('rgba-straight')->rowBytes(5))->toBe(20)
+        ->and((new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B16))->rowBytes(5))->toBe(10)
+        ->and((new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B18))->rowBytes(5))->toBe(15)
+        ->and((new FormatSpec(PixelFormat::MONO_VERTICAL_PAGE, BitDepth::B1))->rowBytes(5))->toBe(5)
+        ->and((new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B12))->rowBytes(6))->toBe(9);
+});
+
+it('refuses a run of columns that is not a whole number of its column groups', function (Closure $build, array $group, int $columns): void {
+    $spec = $build();
+
+    expect(fn () => $spec->rowBytes($columns))->toThrow(
+        FormatSpecException::class,
+        "{$columns} columns are not a whole number of the {$group[0]}-column groups that a format of {$spec->describe()} addresses.",
+    );
+})->with([
+    '1-bit rows' => [fn (): FormatSpec => new FormatSpec(PixelFormat::MONO_HORIZONTAL, BitDepth::B1), [8, 1], 12],
+    'planes' => [fn (): FormatSpec => new FormatSpec(PixelFormat::PLANAR, BitDepth::B1, palette: inkPalette([EInkColor::BLACK])), [8, 1], 3],
+    '2-bit gray' => [fn (): FormatSpec => new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B2), [4, 1], 6],
+    '4-bit gray' => [fn (): FormatSpec => new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B4), [2, 1], 3],
+    '12-bit color' => [fn (): FormatSpec => new FormatSpec(PixelFormat::ROW_MAJOR, BitDepth::B12), [2, 1], 5],
+]);
+
+it('refuses a negative run of columns', function (): void {
+    expect(fn () => FormatSpec::named('rgba-straight')->rowBytes(-4))
+        ->toThrow(FormatSpecException::class, 'A run of columns cannot be negative: -4 was given.');
+});

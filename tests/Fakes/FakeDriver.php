@@ -39,6 +39,8 @@ use Surface\Contracts\Toolkits\UI\TKToggleButton as ToggleButtonContract;
 use Venusian\Topside\Tests\Fakes\UI\FakeSegmentedControl;
 use Surface\Contracts\Toolkits\UI\TKSegmentedControl as SegmentedControlContract;
 use Venusian\Topside\Tests\Fakes\UI\FakeImage;
+use Venusian\Topside\Tests\Fakes\UI\FakeCanvas;
+use Surface\Contracts\Toolkits\UI\TKCanvas as CanvasContract;
 use Surface\Contracts\Toolkits\UI\TKImage as ImageContract;
 use Venusian\Topside\Tests\Fakes\UI\FakeWebView;
 use Venusian\Topside\Tests\Fakes\UI\FakeVideo;
@@ -101,6 +103,7 @@ class FakeDriver extends ToolkitAdapterDriver
         ToggleButtonContract::class => FakeToggleButton::class,
         SegmentedControlContract::class => FakeSegmentedControl::class,
         ImageContract::class => FakeImage::class,
+        CanvasContract::class => FakeCanvas::class,
         WebViewContract::class => FakeWebView::class,
         VideoContract::class => FakeVideo::class,
         ScrollViewContract::class => FakeScrollView::class,

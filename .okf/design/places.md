@@ -4,7 +4,7 @@ title: The places a frame goes
 description: The design for Targets, Windows, Panels and the toolkit canvas, a draft being written with Angel one section at a time - what is agreed so far, and the first section, pixel muxing, approved (how a frame's pixels are stated with a FormatSpec, and how topside converts them when the drawer and the place differ).
 tags: [topside, rendering, targets, panels, design]
 status: draft
-generated: { by: claude-fable/5.2, at: 2026-12-01T05:20:00Z }
+generated: { by: claude-fable/5.2, at: 2026-12-01T18:27:50Z }
 sources:
   - id: engines
     resource: /design/engines.md
@@ -28,7 +28,7 @@ sources:
 
 # Status: draft
 
-The document is written one section at a time, each after it is worked out with Angel in conversation, and each approved on its own. It has one section so far, [Pixel muxing](#pixel-muxing), which is approved. Nothing is built from it yet. The sections for Targets, the toolkit canvas, staged windows and embedded panels are not written, and the build stages are written when every section is.
+The document is written one section at a time, each after it is worked out with Angel in conversation, and each approved on its own. It has one section so far, [Pixel muxing](#pixel-muxing), which is approved. Of it, the format words, the extension's five calls, the Engines amendments and the muxer's contract are built; the muxer's manager, its two drivers and its middleware are not. The second, [Targets](#targets), is a draft for Angel to read. The sections for the toolkit canvas, staged windows and embedded panels are not written, and the build stages are written when every section is.
 
 **How to read it**
 
@@ -268,6 +268,7 @@ return [
 ];
 ```
 
+* **Added at the build, 2026-12-01.** The contract states three more refusals, each a `MuxException`: `memory()` for a format the driver does not hold or a size under one pixel; `mux()` for a rect that is empty or lies outside the image; `pixel()` for a point outside it. A driver's own refusal says "this muxer"; only the join's refusal names the driver.
 * `auto` picks `c` when topside's extension is loaded, else `php` when FFI is, else throws naming both, as the recorder's does.
 * The key is the muxer's alone. Nothing reads `graphics.recorder` to choose it.
 * `pixel()` is the call the smoke tests asked for: one pixel of what a place was handed, read in the muxer's own driver, with no pixel string and no FFI in a test.[^reviewer]
@@ -438,6 +439,259 @@ The ordered dither costs nothing over none, and on the Pi a whole 320 by 480 fra
 * **The ten panel drivers.** Their imports and their two requirements.
 * **`gpio/contracts`.** One docblock.
 
+# Targets
+
+**Status: draft.** Its contracts are built, as the first step of the order below; the rest is not approved and nothing of it is built. It comes before the muxer's remaining parts. Angel, 2026-12-01: "What needs to happen now before any engine work continues is building shit for the engines to present to."
+
+**The order of work.** Angel, 2026-12-01:
+
+1. The Target contracts are built.
+2. The toolkit canvas, the staged window and the embedded panel are built, each in its own component, in no set order.
+3. The design of how a target meets the event loop is made final, with the three targets in hand.
+4. The Engines team plugs the targets into the engines. The two panel packages on the Pi, the SSD1306's and the ST77xx's, are brought up to date here.
+5. Muxing, the other panels, and how an e-paper panel is drawn.
+
+So of this section, [The contracts](#the-contracts) are step 1. [The frame loop](#the-frame-loop), [The join](#the-join) and [The offscreen target](#the-offscreen-target) are a draft: they are made final at step 3 and built at step 4, and nothing of them is built before.
+
+A target is what a frame is presented on: a toolkit canvas, a staged window, an embedded panel, and the offscreen target. The word is the study's and Angel's. Where the muxing section above says "place", it means a target; a place is the Engines design's word for what a target lends.
+
+## What the proposal names, and what holds each
+
+The study's proposal gives `Surface\Targets` six contracts.[^study] Four are already built in Engines, so this section adds only what is missing and says where each one lives.
+
+| The proposal's contract | What holds it |
+|---|---|
+| `Target (receive)` | `Target`, new, below |
+| `Lends (optional)` | built: `DrawingSurface::lends()` and `lend()`. A target is a `DrawingSurface`, and one that lends nothing answers an empty list |
+| `Paced (optional)` | `Paced`, new, below |
+| `PixelMemory and Layout` | built: `PixelMemory` and `FormatSpec` |
+| `FrameResult` | built: `FrameResponse` and `FrameOutcome` |
+| `Offscreen` | `OffscreenTarget`, new, on the built `OffscreenSurface` |
+
+Beside them, "the frame lifecycle" and "pacing", which the proposal gives to this component, are the one class of [The frame loop](#the-frame-loop).
+
+## The contracts
+
+**For step 2, a target is two methods.** In `Surface\Contracts\Targets`:
+
+```php
+/** What a frame is presented on. */
+interface Target
+{
+    /** What an engine is handed to draw on: the size in pixels, the scale, what is lent, and the formats wanted. Asked again after a resize. */
+    public function surface(): DrawingSurface;
+
+    /** Shows a drawn frame: the rects of $response->changed, from its frame. Never called for a dropped frame. */
+    public function present(FrameResponse $response): void;
+}
+```
+
+Using one is three lines, and all three work with what Engines has built:
+
+```php
+$frame    = Gfx::engine()->frame($target->surface());                     // the hand-off
+$response = Gfx::pipeline()->draw(new FrameRequest($frame, [$list], [PixelMemory::class], $target->surface()->formats()));
+$target->present($response);                                             // the target shows it
+```
+
+* **A target has a surface; it is not one.** A toolkit primitive already has `size()`, the allocation in the toolkit's own units, and a `DrawingSurface` has `size()` in pixels. One class cannot answer both. So a target hands out its surface, and a canvas stays a primitive.
+* **At step 2 a target lends nothing.** Its surface is the built `OffscreenSurface`: a size, a scale and the formats wanted. The engine draws into a frame of its own and `present()` shows from that frame's `PixelMemory`. Every library surveyed can show memory at an address, so nothing is lost, and no target has to allocate. A target that lends its own memory or a view is step 3's, where it is measured.
+* **What was built at step 1 and is cut back:** `Target` extended `DrawingSurface` and carried `accepts()`, `holds()` and `listen()`, with `Paced` and `TargetListener` beside it. Those say who runs the three lines and when, which is step 3. They leave the contracts now and come back there, designed with the three targets in hand.
+
+## The frame loop
+
+**Agreed.** One class holds a target's frame and its pipeline, the same for every target, and a target is handed a tree once.
+
+`Surface\Targets\FrameLoop`. The name is the common one for this job; it is his to change.
+
+```php
+class FrameLoop implements TargetListener
+{
+    /** The lists it draws, the first under the rest. Handed once; the author changes the trees behind them. */
+    public function shows(DrawList ...$lists): static;
+
+    /** Look again. On a paced target it asks for a frame; on any other it draws now. */
+    public function redraw(): void;
+
+    /** Called before each draw with the frame's time, to change the tree. */
+    public function each(Closure $tick): static;
+
+    /** While true, every frame asks for the next. */
+    public function animate(bool $on = true): static;
+
+    public function due(float $time): void;
+    public function resized(): void;
+    public function gone(): void;
+
+    /** The last response it was handed, drawn or dropped; null before the first. */
+    public function last(): ?FrameResponse;
+
+    /** How many frames it has presented. */
+    public function presented(): int;
+}
+```
+
+It is made by `Targets::loop(Target $target, ?string $engine = null, array $middleware = [])`, as `Gfx::pipeline()` makes a pipeline, and it calls `listen()` on the target with itself.
+
+**What a frame is, in its four beats.**
+
+1. **Stale.** `redraw()`, `resized()` and the first `shows()` set one flag. Setting it draws nothing. Ten `redraw()` calls before a frame are one frame.
+2. **Ready.** On a `Paced` target, setting the flag calls `await()`, and the target answers with `due()`. On any other target `redraw()` is its own `due()`, with the time of the call: nothing is due, and whoever holds the target asks.[^study]
+3. **Drawn.** On `due()`, when the flag is set:
+   * `each()`'s closure is called with the time.
+   * When no frame is held, one is made by [the join](#the-join).
+   * **Nothing is drawn when nothing changed:** every list's `revision()` is the one last drawn, the frame is the one last drawn into, and that draw was `DRAWN`. The flag is cleared and the beat ends. This is one integer compared for each list.
+   * Otherwise a `FrameRequest` goes through the pipeline: the frame, the lists, the target's `accepts()`, its `formats()` when it accepts `PixelMemory`, and what the frame holds. That is `LAST_DRAW` only when the target's `holds()` says so and this loop's last draw into this frame was `DRAWN`; `BACKDROP` when the target says so; else `NOTHING`.
+4. **Shown.** A response that is `DRAWN` goes to `present()` and is counted. A response that is `DROPPED` is not shown and its `changed` is not applied.[^reviewer] Either is what `last()` answers. The flag is cleared. While `animate()` is on, it is set again at once.
+
+**On `resized()`** the frame is released and the flag is set; the next frame is made new and drawn from `NOTHING`.[^reviewer] **On `gone()`** the frame is released, the pipeline is let go, and nothing is asked of the target again.
+
+**Three behaviors, each as the mature libraries do it.**
+
+* **A frame that cannot be made is skipped, not retried.** wgpu answers a frame that timed out or is hidden with "skip", and sokol skips a pass whose swap chain is invalid; neither draws the same frame again in place.[^study] So after a dropped response the loop draws nothing more by itself. The kernel has already reported why, and the same lists through the same pipeline would drop again. The next `redraw()` or `resized()` draws, from `NOTHING`; under `animate()` the next frame comes in its turn, as any other.
+* **A frame has one time, and it is the target's.** Flutter's host hands back each frame request with the frame's start time, and a browser's animation callback and Android's frame callback are handed the same kind of value: the display tick the frame belongs to, the same for everything drawn in it.[^study] `due()` carries that, and `each()` is handed it. An application that reads its own clock inside `each()` would place motion by when PHP happened to run.
+* **A target with no clock is drawn when it is asked.** Godot's offscreen viewport draws nothing by itself and has an update mode of "once", and LVGL's refresh can be called directly with its timer removed.[^study] So on a target that is not `Paced`, `redraw()` draws.
+
+## The join
+
+**Agreed in the muxing section:** the table of [When it is in a pipeline](#the-middleware). This is the class that walks it. Rows 1 and 2 are built with the loop. Row 3 is built with the muxer, after Panels, as Angel ruled on 2026-12-01; until then a pair that needs it is refused by row 4, naming the formats.
+
+| In this order | The frame |
+|---|---|
+| 1. The target lends a form the engine `takes()`, in a format it `draws()` when the form is `PixelMemory` | `Engine::frame($target)`: the engine draws straight into what is lent |
+| 2. The target accepts a form the engine `gives()`, in a format it `makes()` when the form is `PixelMemory` | `Engine::frame()` on a surface of the target's size and scale that lends nothing and states the target's `formats()`: the engine draws into a frame of its own |
+| 3. The muxer | deferred |
+| 4. None of these | `TargetException`, naming what the target lends and accepts and what the engine takes and gives |
+
+A refusal by `Engine::frame()` in row 1 moves on to row 2, as the muxing section says. The join runs again for each new frame, so a target that changes what it lends is joined again.
+
+## The offscreen target
+
+`Surface\Targets\OffscreenTarget`, an `OffscreenSurface` that is a `Target`: it lends nothing, accepts `PixelMemory`, is not `Paced`, and `present()` keeps the response. `memory()` answers the `PixelMemory` it was last presented, for whoever reads it.
+
+* It is the first thing an engine can present to, and it needs no window, toolkit or chip.
+* It is what the checks of engines against targets read without a screen: `last()`, `presented()` and the memory presented.[^reviewer] Reading one pixel of that memory is a call of whoever made the memory; topside adds none here.
+
+## Where it lives
+
+| Piece | Where |
+|---|---|
+| `Target`, `Paced`, `TargetListener`, `TargetException` | `Surface\Contracts\Targets` |
+| `FrameLoop`, `OffscreenTarget`, `Targets` | `Surface\Targets` |
+| `TargetsServiceProvider` | `Surface\Targets`, in `TopsideServiceProvider`'s list |
+
+* `Surface\Targets` requires `venusian-surface/engines` and `venusian-surface/graphics`.
+* It names no toolkit, stager, chip or clock. A target's pacing, its `present()` and how it meets the event loop are its own section's: the toolkit's paint for a canvas, the stager's display sync for a window, a timer and the chip's busy line for a panel.
+* The kernels `StagedApplication` and `EmbeddedPanelApplication` are the windows' and panels' sections'.
+
+## How it is checked
+
+With the suite's fake engine and a fake target, in `tests/Unit/Targets`:
+
+* Ten `redraw()` calls and one `due()`: one draw, one `present()`.
+* `due()` with nothing stale: no draw, no `present()`.
+* A tree that did not change: no draw. One changed picture: a draw whose request says `LAST_DRAW`.
+* `holds()` answering `NOTHING`: the request says `NOTHING`.
+* `resized()`: the old frame released, a new one made, `NOTHING`.
+* A dropped response: no `present()`, `last()` answers it, the next `redraw()` draws from `NOTHING`.
+* `gone()`: the frame released; a later `redraw()` asks nothing of the target.
+* `animate()`: each frame asks for the next. `each()`: called once for each draw, with the target's time.
+* The join: a row 1 target, a row 2 target, a row 1 refusal that lands in row 2, and a row 4 refusal by name.
+* The offscreen target: a draw at `redraw()`, and `memory()` is the response's.
+
+Then with a built driver and `OffscreenTarget`, by the Engines team: a frame drawn, presented and read.
+
+## What is built now, and what waits
+
+* **Now:** `Target`, with `surface()` and `present()`.
+* **At step 2:** the three targets below.
+* **At step 3, made final; at step 4, built:** the frame loop, the join and the offscreen target, with `Paced`, `TargetListener` and what a target's memory holds. They are written above as a draft, and they change with what the three targets teach.
+
+# The toolkit canvas
+
+**Status: draft, for Angel to read.** Step 2. A canvas is a primitive that is a target: a view places it, layout sizes it, and an engine's frame is shown in it.[^study]
+
+```php
+$canvas = $column->canvas('sky');        // a TKCanvas, placed like any primitive
+```
+
+| Piece | Where | What it is |
+|---|---|---|
+| `TKCanvas` | `Surface\Contracts\Toolkits\UI` | `extends TKPrimitive, Target`. It no longer extends an input interface; input is its own design |
+| `canvas(string $name): TKCanvas` | `TKPrimitiveGroup`, contract and abstract | made as `image()` is, through the driver's map |
+| `TKCanvas` | `Surface\Toolkits\UI` | the abstract: `surface()`, built from the primitive's `size()`, the toolkit's scale and the toolkit's format |
+| a canvas class | each toolkit package | the widget, `scale()`, `format()` and `present()` |
+
+The abstract asks a toolkit package for three things: `nativeScale(): float`, `nativeFormat(): FormatSpec`, and `present()`. Everything else a primitive needs is already the primitive's.
+
+**What each toolkit package builds.** Each call was read in the extension's stubs; the last column is built in the extension as part of this step.
+
+| Toolkit | The widget | `present()` | Its format | Built in its extension |
+|---|---|---|---|---|
+| AppKit | an `NSView` with a layer | a `CGImage` over the frame's memory through `CGDataProvider::createDirect()`, set as the layer's contents; `setNeedsDisplayInRect()` for each rect | BGRA premultiplied | nothing |
+| GTK | a `GtkPicture` | a `GdkMemoryTexture` over the frame's memory, built with `GdkMemoryTextureBuilder` and its update region, set as the paintable | BGRA premultiplied | a `GBytes` over an address with no copy |
+| Qt | a widget that paints an image | a `QImage` over the frame's memory, painted in the widget's paint, with `update()` for each rect | BGRA premultiplied | a widget that calls PHP to paint, `QPainter::drawImage()`, and `update()` with a rect |
+| Raven | a viewport with a texture | the texture updated from the frame's memory | RGBA straight | a texture update that takes an address and a rect |
+
+* Each canvas states the format its toolkit shows, and nothing else about formats is the canvas's. Which engine draws for it is settled where a target is joined to an engine.
+* Raven's library updates a whole texture. The rect update is built in the library with its binding, so a Raven canvas presents rects as the other three do.
+* **How it is checked at step 2,** with no engine: a frame of the suite's own that gives `PixelMemory` filled by the toolkit's own library, presented; the widget is then read back with the toolkit's own call, or seen in a window Angel opens with a probe that reports what it shows.
+
+# The staged window
+
+**Status: draft, for Angel to read.** Step 2. A staged window is a whole window from a windowing library, with no toolkit in it, and it is a target.[^study]
+
+```php
+$window = Windows::open('Orrery', 1024, 768);    // a StagedWindow, from the configured stager
+```
+
+| Piece | Where | What it is |
+|---|---|---|
+| `StagedWindow` | `Surface\Contracts\Windows` | `extends Target`: `title()`, `setTitle()`, `size()` in the stager's units, `resize()`, `show()`, `hide()`, `close()`, `isOpen()` |
+| `Stager` | `Surface\Contracts\Windows` | opens windows and pumps the library's events: `open()`, `pump()` |
+| `WindowException` | `Surface\Contracts\Windows` | its refusals |
+| `StagerManager`, `Windows` | `Surface\Windows` | registered as `windows`; a driver for each stager package, chosen by `config('windows.stager')` |
+| a stager and a window class | each stager package | below |
+
+* The window's own controls are the small set a first window needs. Display modes, full screen, limits and the rest of what an earlier package gave a staged window come when something asks for them, each in every stager.
+* `pump()` is called by whoever runs the window until step 3, where it joins the event loop as a poller.
+
+| Stager | The window | `present()` | Its format | Built in its extension |
+|---|---|---|---|---|
+| SDL3 | `SDL_CreateWindow()` | a surface over the frame's memory with `SDL_CreateSurfaceFrom()`, blitted to the window's surface, then `SDL_UpdateWindowSurfaceRects()` | what the window's surface reports | nothing |
+| GLFW | `glfwCreateWindow()` | the rects uploaded to a texture with `glTexSubImage2D()` from the frame's address, drawn, then `glfwSwapBuffers()` | RGBA premultiplied | nothing; its package shows through the OpenGL extension it already requires |
+| AppKit | an `ObjCStageWindow` with a layered content view | as the AppKit canvas | BGRA premultiplied | nothing |
+
+* **An SDL window's surface may be 32 bits with a fourth byte that is ignored.** `FormatSpec` has no spelling for that yet. It gains one here, as the Engines reviewer left it to the design that has something taking it.[^reviewer]
+* `venusian-glfw` and `venusian-sdl3` are rebuilt on these contracts: a stager and a window each. Their key maps and input classes move with the input design.
+* **How it is checked at step 2:** as the canvas, with the stager's own library filling the memory.
+
+# The embedded panel
+
+**Status: draft, for Angel to read.** Step 2. An embedded panel is the wire to a display chip, as a target. Topside holds it; the chip drivers stay where they are.[^study]
+
+```php
+$panel = new EmbeddedICPanel($chip);     // $chip is a DisplayPanel that states its format
+```
+
+| Piece | Where | What it is |
+|---|---|---|
+| `EmbeddedICPanel` | `Surface\Panels` | a `Target` over a `DisplayPanel` of `gpio/contracts` |
+| `PanelException` | `Surface\Contracts\Panels` | its refusals |
+
+**Its surface** is the panel's width and height, scale 1, and one format: the chip's own `FormatSpec`. An engine that makes that format draws for it directly.
+
+**`present()`** reads what the chip says about itself, as its contracts already state it:[^panels]
+
+1. The rects to send: each changed rect, grown to whole bytes of the chip's format; or the whole panel when the chip is not `WindowAddressable`.
+2. For each rect: `openWindow()`, then the rows go out with `writeFrom()`, one span for each row, each an address and a length inside the frame's memory. No pixel becomes a PHP value.
+3. `refresh()` when the chip is `RefreshesOnCommand`.
+
+* **Every bus a panel is on sends from memory.** SPI does today. I2C gains the same: `WritesFromMemory` on the I2C transport in `gpio/contracts`, implemented by the I2C package with a call in its extension that writes spans read at addresses. It is built in this step, so a panel on either bus is presented the same way and `transmit()`'s PHP list is never used for a frame.
+* **Growing a rect is arithmetic on four integers,** by the chip's bit depth and page axis. It is not the muxer's work and loops over no pixel.
+* **What it draws with.** The color panels take 16-bit color, which the panel engine makes, so they need no muxer. The mono and ink panels wait for step 5.
+* **How it is checked at step 2:** a fake chip that is `PipeablePanel`, with a bus that records each window and each span; and the I2C send from memory on the Pi's bus, by its own package's suite.
+
 # Proposals to approve
 
 The two amendments to the Engines design, proposals 3 and 7 with `Engine::draws()` and `makes()`, are written into [the Engines design](/design/engines.md) itself when Angel approves them, by the Engines reviewer, from the wording approved here: what is read once when a middleware joins, and the eighth and ninth rules.
@@ -456,6 +710,7 @@ Pixel muxing:
 10. The three house rules as written above.
 
 [^engines]: Engines design, revision 2 with its amendments
+[^study]: Rendering pipeline study: its proposal, and the page "From a frame to the glass"
 [^reviewer]: Answers from the Engines reviewer, 2026-11-30
 [^panels]: The ten panel drivers
 [^fb]: ext-fb's format and conversion code

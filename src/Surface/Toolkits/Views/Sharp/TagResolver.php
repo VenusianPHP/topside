@@ -14,6 +14,7 @@ use Surface\Toolkits\Views\Elements\Flow;
 use Surface\Toolkits\Views\Elements\Label;
 use Surface\Toolkits\Views\Elements\Column;
 use Surface\Toolkits\Views\Elements\Button;
+use Surface\Toolkits\Views\Elements\Canvas;
 use Surface\Toolkits\Views\Elements\Spacer;
 use Surface\Toolkits\Views\Elements\Toggle;
 use Surface\Toolkits\Views\Elements\Checkbox;
@@ -93,6 +94,7 @@ final class TagResolver
         'Tree' => Tree::class,
         'WebView' => WebView::class,
         'Video' => Video::class,
+        'Canvas' => Canvas::class,
     ];
 
     /**

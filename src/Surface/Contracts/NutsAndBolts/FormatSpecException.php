@@ -86,4 +86,17 @@ class FormatSpecException extends RuntimeException
     {
         return new self("No format is named '{$name}'. The names are '".implode("', '", $names)."'.");
     }
+
+    public static function columnsNegative(int $columns): self
+    {
+        return new self("A run of columns cannot be negative: {$columns} was given.");
+    }
+
+    /**
+     * @param string $format The format, in words.
+     */
+    public static function columnsNotWhole(int $columns, int $unit, string $format): self
+    {
+        return new self("{$columns} columns are not a whole number of the {$unit}-column groups that a format of {$format} addresses.");
+    }
 }

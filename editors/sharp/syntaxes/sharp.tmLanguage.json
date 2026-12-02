@@ -260,7 +260,7 @@
     "tag": {
       "patterns": [
         {
-          "match": "(</)(Column|Row|Flow|Overlay|Spacer|Children|Label|Button|Checkbox|Toggle|Dropdown|Link|TextInput|ComboBox|Datepicker|Separator|ProgressBar|Spinner|Slider|ToggleButton|SegmentedControl|Image|ScrollView|TabView|Tab|SplitView|Grid|TextArea|ListView|CollectionView|Table|Tree|WebView|Video|LazyColumn)\\s*(>)",
+          "match": "(</)(Column|Row|Flow|Overlay|Spacer|Children|Label|Button|Checkbox|Toggle|Dropdown|Link|TextInput|ComboBox|Datepicker|Separator|ProgressBar|Spinner|Slider|ToggleButton|SegmentedControl|Image|ScrollView|TabView|Tab|SplitView|Grid|TextArea|ListView|CollectionView|Table|Tree|WebView|Video|Canvas|LazyColumn)\\s*(>)",
           "name": "meta.tag.sharp",
           "captures": {
             "1": {

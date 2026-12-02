@@ -29,6 +29,7 @@ use Surface\Contracts\Toolkits\UI\TKSlider as SliderContract;
 use Surface\Contracts\Toolkits\UI\TKToggleButton as ToggleButtonContract;
 use Surface\Contracts\Toolkits\UI\TKSegmentedControl as SegmentedControlContract;
 use Surface\Contracts\Toolkits\UI\TKImage as ImageContract;
+use Surface\Contracts\Toolkits\UI\TKCanvas as CanvasContract;
 use Surface\Contracts\Toolkits\UI\TKWebView as WebViewContract;
 use Surface\Contracts\Toolkits\UI\TKVideo as VideoContract;
 use Surface\Contracts\Toolkits\UI\TKGrid as GridContract;
@@ -157,6 +158,11 @@ abstract class TKPrimitiveGroup extends TKPrimitive implements PrimitiveContract
     public function image(string $name, ?string $file = null): ImageContract
     {
         return $this->create(ImageContract::class, $name, $file);
+    }
+
+    public function canvas(string $name): CanvasContract
+    {
+        return $this->create(CanvasContract::class, $name);
     }
 
     public function webView(string $name): WebViewContract

@@ -20,6 +20,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
         'toolkits' => 'toolkits',
         'graphics' => 'graphics',
         'engines' => 'engines',
+        'targets' => 'targets',
         'main.presentation' => 'presentation'
     ];
 
