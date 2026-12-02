@@ -3,14 +3,14 @@
 namespace Surface\Toolkits\UI;
 
 use Surface\Engines\PixelMemory;
-use Surface\Graphics\DrawList;
-use Surface\Targets\Presenter;
+use Surface\Targets\ShowsDrawList;
 use Surface\Contracts\Toolkits\Mail\Views\CanvasResized;
 use Surface\Engines\FrameResponse;
 use Surface\NutsAndBolts\FormatSpec;
 use Surface\Engines\OffscreenSurface;
 use Surface\Contracts\Engines\DrawingSurface;
 use Surface\Contracts\Toolkits\CanvasException;
+use Surface\Toolkits\ToolkitException;
 use Surface\Contracts\Toolkits\UI\TKCanvas as PrimitiveContract;
 
 /**
@@ -28,21 +28,16 @@ use Surface\Contracts\Toolkits\UI\TKCanvas as PrimitiveContract;
  */
 abstract class TKCanvas extends TKPrimitive implements PrimitiveContract
 {
+    use ShowsDrawList;
+
     /** The memory the toolkit was last handed, kept so it stays alive while the toolkit shows it. */
     private ?PixelMemory $shown = null;
 
     /** @var array{int, int, float}|null the pixel width, pixel height and scale the last CanvasResized carried, while watching */
     private ?array $posted_pixels = null;
 
-    private ?Presenter $presenter = null;
-
-    private ?string $engine = null;
-
     /** Whether the native is heard for the list's sake: the canvas shows one. */
     private bool $following = false;
-
-    /** @var array{int, int, float}|null the pixel width, pixel height and scale the list was last drawn at */
-    private ?array $drawn_pixels = null;
 
     public function surface(): DrawingSurface
     {
@@ -66,63 +61,6 @@ abstract class TKCanvas extends TKPrimitive implements PrimitiveContract
         return $this;
     }
 
-    public function shown(): ?DrawList
-    {
-        return $this->presenter?->list();
-    }
-
-    public function setShown(?DrawList $list): static
-    {
-        $this->guardLive();
-
-        if (is_null($list) && is_null($this->presenter)) {
-            return $this;
-        }
-
-        $this->presenter ??= new Presenter($this, $this->engine);
-        $this->presenter->shows($list);
-        $this->drawnNow();
-        $this->follow(! is_null($list));
-
-        return $this;
-    }
-
-    public function engine(): ?string
-    {
-        return $this->engine;
-    }
-
-    public function setEngine(?string $engine): static
-    {
-        $this->guardLive();
-
-        if ($engine === $this->engine) {
-            return $this;
-        }
-
-        $this->engine = $engine;
-        $list = $this->presenter?->list();
-        $this->presenter?->release();
-        $this->presenter = null;
-        if (! is_null($list)) {
-            $this->presenter = new Presenter($this, $engine);
-            $this->presenter->shows($list);
-            $this->drawnNow();
-        }
-
-        return $this;
-    }
-
-    public function redraw(): static
-    {
-        $this->guardLive();
-
-        $this->presenter?->redraw();
-        $this->drawnNow();
-
-        return $this;
-    }
-
     /**
      * The canvas and what it shows go: the presenter lets go of its frame.
      */
@@ -130,8 +68,7 @@ abstract class TKCanvas extends TKPrimitive implements PrimitiveContract
     {
         parent::remove();
 
-        $this->presenter?->release();
-        $this->presenter = null;
+        $this->releasePresenter();
     }
 
     /**
@@ -140,6 +77,7 @@ abstract class TKCanvas extends TKPrimitive implements PrimitiveContract
      * canvas already shows asks nothing of the toolkit.
      *
      * @throws CanvasException When the frame is not in the format the toolkit shows, or not the canvas's pixel size now.
+     * @throws ToolkitException When the toolkit cannot take the memory as it lies.
      */
     public function present(FrameResponse $response): void
     {
@@ -173,13 +111,8 @@ abstract class TKCanvas extends TKPrimitive implements PrimitiveContract
      */
     protected function sizeChanged(): void
     {
-        if (! is_null($this->presenter?->list()) && ! $this->isRemoved()) {
-            [$width, $height] = $this->readPixelSize();
-            $pixels = [$width, $height, $this->readScale()];
-            if ($pixels !== $this->drawn_pixels && ! in_array(0, [$width, $height], true)) {
-                $this->presenter->redraw();
-                $this->drawn_pixels = $pixels;
-            }
+        if (! $this->isRemoved()) {
+            $this->redrawIfResized();
         }
 
         parent::sizeChanged();
@@ -198,17 +131,8 @@ abstract class TKCanvas extends TKPrimitive implements PrimitiveContract
         $this->window()->postLatest('canvas.resized.'.$this->uuid(), new CanvasResized($this->window()->name(), $this->path(), $this->uuid(), $width, $height, $pixels[2]));
     }
 
-    /** Remembers the pixel size and scale the list was just drawn at, when it was drawn at one. */
-    private function drawnNow(): void
-    {
-        [$width, $height] = $this->readPixelSize();
-        if (! is_null($this->presenter?->list()) && ! in_array(0, [$width, $height], true)) {
-            $this->drawn_pixels = [$width, $height, $this->readScale()];
-        }
-    }
-
     /** Hears the native's resizes for the list's sake while it shows one, and lets go of them when it no longer does and nobody watches. */
-    private function follow(bool $on): void
+    protected function listShown(bool $on): void
     {
         if ($on === $this->following) {
             return;
@@ -233,6 +157,8 @@ abstract class TKCanvas extends TKPrimitive implements PrimitiveContract
      * Shows $memory. The memory stays alive until the next call, and the toolkit may read it until then.
      *
      * @param list<array{int, int, int, int}> $rects x, y, width, height in pixels: what changed in it
+     *
+     * @throws ToolkitException When the toolkit cannot take the memory as it lies.
      */
     abstract protected function applyMemory(PixelMemory $memory, array $rects): void;
 }

@@ -1,11 +1,11 @@
 ---
 type: Reference
 title: Config
-description: config/toolkits.php, config/graphics.php, config/engines.php, config/targets.php and config/presentation.php keys - which toolkit runs, which recorder records, which engine draws and the middleware every pipeline runs, the muxer and its dither, the first window's size.
+description: config/toolkits.php, config/graphics.php, config/engines.php, config/targets.php, config/windows.php and config/presentation.php keys - which toolkit runs, which recorder records, which engine draws and the middleware every pipeline runs, the muxer and its dither, which stager opens staged windows, the first window's size.
 resource: config/toolkits.php
 tags: [topside, config]
 status: draft
-generated: { by: claude-sonnet/5.5, at: 2026-12-01T17:59:31Z }
+generated: { by: claude-sonnet/5.5, at: 2026-12-02T20:41:58Z }
 sources:
   - id: toolkits
     resource: config/toolkits.php
@@ -19,6 +19,9 @@ sources:
   - id: targets
     resource: config/targets.php
     title: config/targets.php
+  - id: windows
+    resource: config/windows.php
+    title: config/windows.php
   - id: presentation
     resource: config/presentation.php
     title: config/presentation.php
@@ -26,7 +29,7 @@ sources:
 
 # Schema
 
-Merged by `TopsideServiceProvider`: `toolkits` from `config/toolkits.php`, `graphics` from `config/graphics.php`, `engines` from `config/engines.php`, `targets` from `config/targets.php`, `main.presentation` from `config/presentation.php`; published under the tag `surface-config`.[^toolkits]
+Merged by `TopsideServiceProvider`: `toolkits` from `config/toolkits.php`, `graphics` from `config/graphics.php`, `engines` from `config/engines.php`, `targets` from `config/targets.php`, `windows` from `config/windows.php`, `main.presentation` from `config/presentation.php`; published under the tag `surface-config`.[^toolkits]
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -39,6 +42,7 @@ Merged by `TopsideServiceProvider`: `toolkits` from `config/toolkits.php`, `grap
 | `engines.middleware` | `[]` | the application's drawing middleware for every pipeline, aliases or class names; inside a stage it runs after what packages pushed and before a pipeline's own list |
 | `targets.muxer` | `auto` | the muxer driver: `c`, `php` or `auto`; nothing reads it yet, as no muxer is built; see [Targets](/architecture/targets.md) |
 | `targets.dither` | `ordered` | the dither a mux is run with: `none`, `ordered` or `diffused` (`Contracts\Targets\Dither`); nothing reads it yet |
+| `windows.default` | `env('WINDOW_DRIVER')` | the stager staged windows are opened from: a name a stager package's provider registered; with none named, the manager refuses and lists the registered stagers; see [Windows](/architecture/windows.md) |
 | `main.presentation.mode` | `toolkit` | the build the app opens |
 | `main.presentation.window_size` | `[1024, 678]` | the first window's size |
 

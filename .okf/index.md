@@ -14,7 +14,8 @@ okf_version: "0.2"
 * [Graphics](architecture/graphics.md) - What exists of the Graphics component - the contracts and operand contracts, DrawList, the recorder manager with its php and c drivers, the rules every driver shares, what a driver supplies, and what both drivers measured.
 * [Pixel formats](architecture/formats.md) - The format vocabulary - FormatSpec, its parts and their defaults, what it refuses so that one format has one spelling, its palette's rules, equals(), key(), describe(), what its bytes address (granularity() and rowBytes()) and the four named formats.
 * [Engines](architecture/engines.md) - What exists of the Engines component - the contracts, the request and the response, the drawing kernel and its pipelines, the rules a pipeline enforces, what a driver extends, the offscreen surface, and the config.
-* [Targets](architecture/targets.md) - What exists of the Targets component - the Target contract, the Presenter that draws a list on a target, the pixel muxer's contract, its dither word, its two refusals and its config.
+* [Targets](architecture/targets.md) - What exists of the Targets component - the Target contract, the Presenter that draws a list on a target, ShowsDrawList, the pixel muxer's contract, its dither word, its two refusals and its config.
+* [Windows](architecture/windows.md) - What exists of the Windows component - the staged window and stager contracts, the abstract StagedWindow with its four hooks, WindowManager and the Windows facade, the stager poller on the event loop, the WindowClosed mail, the refusals and the config.
 * [Panels](architecture/panels.md) - What exists of the Panels component - PanelIC, the target that is the wire to a display chip: what it asks of a chip, its surface, how present() turns the changed rects into spans of memory for the chip, and what it refuses.
 * [Mail](architecture/mail.md) - The signals toolkit windows and primitives post, their names, and who posts each.
 
@@ -31,4 +32,4 @@ okf_version: "0.2"
 
 # API
 
-* [Config](api/config.md) - config/toolkits.php, config/graphics.php, config/engines.php, config/targets.php and config/presentation.php keys - which toolkit runs, which recorder records, which engine draws and the middleware every pipeline runs, the muxer and its dither, the first window's size.
+* [Config](api/config.md) - config/toolkits.php, config/graphics.php, config/engines.php, config/targets.php, config/windows.php and config/presentation.php keys - which toolkit runs, which recorder records, which engine draws and the middleware every pipeline runs, the muxer and its dither, which stager opens staged windows, the first window's size.

@@ -639,32 +639,99 @@ The abstract asks a toolkit package for three things: `nativeScale(): float`, `n
 
 # The staged window
 
-**Status: draft, for Angel to read.** Step 2. A staged window is a whole window from a windowing library, with no toolkit in it, and it is a target.[^study]
+**Status: being built.** Rewritten 2026-12-02 from what Angel ruled in conversation, and ordered built by him that day in the order below. A staged window is a whole window from a windowing library, with no toolkit in it, and it is a target.[^study]
 
 ```php
-$window = Windows::open('Orrery', 1024, 768);    // a StagedWindow, from the configured stager
+$window = Windows::open('Orrery', 1024, 768);    // a StagedWindow, from the configured stager, opened hidden
+$window->setShown($sky);                         // a draw list, drawn by the configured engine
+$window->show();                                 // on screen, with its first frame already drawn
 ```
+
+## What is agreed
+
+* **No stager is the default.** `config('windows.default')` is `env('WINDOW_DRIVER')`, null when unset, and using the manager while it is null throws. Angel: "None is the default. null throws when used. The 3 need to register with topside."
+* **Each stager package registers itself** with topside's manager from its own provider: `glfw`, then `appkit`, then `sdl3`. Topside names none of them.
+* **A stager's kinds of surface are its own package's config and its own drivers.** For GLFW: `opengl`, `vulkan` and `native`, by manager and driver inside the package. The kind is fixed when a window is created.
+* **`native` throws as currently unsupported.** Nothing generic takes an `NSView` or a Linux window handle when the application has no toolkit extension.
+* **The `opengl` and `vulkan` drivers use `ext-opengl` and `ext-vulkan`,** named in the package's `suggest` and never in its `require`. A driver that is picked checks `extension_loaded()` for its extension, then that the library is there, and throws for each with its own message. Angel: "a jovian has more of a justification of using 2 extensions over an extension being coupled with another."
+* **`ext-glfw` stays 1:1.** It gains no call of its own for this.
+* **No GPU engine work is in this slice.** The demo draws with Blend2D.
+
+## Topside
 
 | Piece | Where | What it is |
 |---|---|---|
-| `StagedWindow` | `Surface\Contracts\Windows` | `extends Target`: `title()`, `setTitle()`, `size()` in the stager's units, `resize()`, `show()`, `hide()`, `close()`, `isOpen()` |
-| `Stager` | `Surface\Contracts\Windows` | opens windows and pumps the library's events: `open()`, `pump()` |
-| `WindowException` | `Surface\Contracts\Windows` | its refusals |
-| `StagerManager`, `Windows` | `Surface\Windows` | registered as `windows`; a driver for each stager package, chosen by `config('windows.stager')` |
-| a stager and a window class | each stager package | below |
+| `StagedWindow` | `Surface\Contracts\Windows` | `extends Target`: `title()`, `setTitle()`, `size()` in the stager's units, `resize()`, `show()`, `hide()`, `close()`, `isOpen()`; and what a canvas has for a list: `setShown()`, `shown()`, `setEngine()`, `engine()`, `redraw()` |
+| `Stager` | `Surface\Contracts\Windows` | `open(string $title, int $width, int $height): StagedWindow` and `pump(): void`, which hands the library its turn to deliver events |
+| `WindowException` | `Surface\Contracts\Windows` | its refusals, with `noStagerNamed()` listing the ones registered |
+| `StagedWindow` | `Surface\Windows` | the abstract. `surface()` and `present()` as `TKCanvas` has them, over four hooks: `readPixelSize()`, `readScale()`, `readFormats()`, `applyMemory(PixelMemory $memory, array $rects)`. It holds a `Presenter` over itself, and draws when shown a list, on `redraw()`, and when its pixel size or scale changes. `sizeChanged()` and `closed()` are what a stager's window calls from its library's callbacks |
+| `WindowManager`, `Windows` | `Surface\Windows` | registered as `windows`, as `EngineManager` is; `getDefaultDriver()` answers `config('windows.default')` or throws |
+| `config/windows.php` | topside | `'default' => env('WINDOW_DRIVER')` |
 
-* The window's own controls are the small set a first window needs. Display modes, full screen, limits and the rest of what an earlier package gave a staged window come when something asks for them, each in every stager.
-* `pump()` is called by whoever runs the window until step 3, where it joins the event loop as a poller.
+* **The window's own controls are the small set a first window needs.** Display modes, full screen and limits come when something asks for them, each in every stager.
+* **`readFormats()` is a list,** where the canvas has one format, because a stager may show more than one byte order.
+* **`pump()` joins the event loop as a poller,** as the toolkit poller does, so an application's timers and the window's events share one loop. It is built with the first demo, which needs it.
+* **What a window lends.** In this slice a window lends nothing: an engine draws a frame of its own in one of the window's formats, and the window shows that memory. Lending the context or the surface itself to an engine that draws on it is written with the GPU engines, where the form that is lent gets its name.
 
-| Stager | The window | `present()` | Its format | Built in its extension |
-|---|---|---|---|---|
-| SDL3 | `SDL_CreateWindow()` | a surface over the frame's memory with `SDL_CreateSurfaceFrom()`, blitted to the window's surface, then `SDL_UpdateWindowSurfaceRects()` | what the window's surface reports | nothing |
-| GLFW | `glfwCreateWindow()` | the rects uploaded to a texture with `glTexSubImage2D()` from the frame's address, drawn, then `glfwSwapBuffers()` | RGBA premultiplied | nothing; its package shows through the OpenGL extension it already requires |
-| AppKit | an `ObjCStageWindow` with a layered content view | as the AppKit canvas | BGRA premultiplied | nothing |
+## The GLFW package
 
-* **An SDL window's surface may be 32 bits with a fourth byte that is ignored.** `FormatSpec` has no spelling for that yet. It gains one here, as the Engines reviewer left it to the design that has something taking it.[^reviewer]
-* `venusian-glfw` and `venusian-sdl3` are rebuilt on these contracts: a stager and a window each. Their key maps and input classes move with the input design.
-* **How it is checked at step 2:** as the canvas, with the stager's own library filling the memory.
+`jovian/venusian-glfw`, rebuilt on these contracts. Its `require` holds `ext-glfw` and the topside components it uses. Its `suggest` holds `ext-opengl` ("the 'opengl' kind of surface") and `ext-vulkan` ("the 'vulkan' kind of surface").
+
+| Piece | What it is |
+|---|---|
+| `config/glfw.php` | `'surface' => env('GLFW_SURFACE', 'opengl')` |
+| the provider | registers `glfw` with topside's `windows` manager |
+| `GlfwStager` | `glfwInit()` once; `open()` asks the surface manager for the configured kind, lets it set its window hints, calls `glfwCreateWindow()`, and hands the window to the kind; `pump()` is `glfwPollEvents()` |
+| `GlfwWindow` | the concrete window. Pixel size from `glfwGetFramebufferSize()`, scale from `glfwGetWindowContentScale()`; the framebuffer-size, content-scale and close callbacks call `sizeChanged()` and `closed()`; formats and `applyMemory()` are its kind's |
+| `GlfwSurfaceManager` | the package's own manager, with a driver for each kind |
+| `GlfwSurface` | the package's own contract for a kind: `hint()` before the window is made, `attach(GLFWwindow)` after, `formats()`, `show(PixelMemory, array $rects)`, `release()` |
+
+| Kind | Checks, each with its own throw | The window | Showing a frame |
+|---|---|---|---|
+| `opengl` | `extension_loaded('opengl')`; then window creation, where `glfwGetError()` answering that the API or the version is unavailable means the library is missing | GLFW's own context, of the API `ext-opengl` is built for on that platform: OpenGL 3.2 core on macOS; OpenGL ES 3.0 through EGL on Linux | `glfwMakeContextCurrent()`; the changed rects go from the frame's address into a texture with `glPixelStorei(GL_UNPACK_ROW_LENGTH)` and `glTexSubImage2D()`; the texture, attached to a framebuffer, is copied to the window with `glBlitFramebuffer()`; `glfwSwapBuffers()`. No shader, and no pixel becomes a PHP value |
+| `vulkan` | `extension_loaded('vulkan')`; then `glfwVulkanSupported()` | no client API; the surface from `glfwCreateWindowSurface()` | the changed rects are copied from the frame's address into a staging buffer, one copy command moves them into the swapchain's image, and it is presented. No shader |
+| `native` | always: currently unsupported | | |
+
+* **Its formats.** The `opengl` kind takes BGRA premultiplied where its context uploads it, then RGBA premultiplied. Blend2D makes the first.
+* **BGRA by platform.** `ext-opengl` is desktop OpenGL on macOS and OpenGL ES on Linux. On macOS it gains the constant `GL_BGRA`, part of OpenGL since 1.2, bound where the platform's header has it. OpenGL ES has no `GL_BGRA`; there BGRA is the extension `GL_EXT_texture_format_BGRA8888`, and whether the Linux kind states BGRA is settled by a probe on the gaming PC before the kind is built.
+* **The texture and the framebuffer are the kind's,** made at `attach()`, made again when the pixel size changes, and deleted at `release()`.
+* **The old package's code** stays in `deprecated/` as Angel moved it. Its key maps and input classes move with the input design.
+
+## The other two stagers
+
+Each is written in full when its turn comes, with its own kinds.
+
+| Stager | Showing a CPU frame | Its format |
+|---|---|---|
+| AppKit | as the AppKit canvas: an image over the frame's memory, set as the content view's layer contents | BGRA premultiplied |
+| SDL3 | a surface over the frame's memory with `SDL_CreateSurfaceFrom()`, blitted to the window's own surface, then `SDL_UpdateWindowSurfaceRects()` | what the window's surface reports |
+
+## The AppKit stager
+
+**Status: draft, for Angel to read.** It lives in `jovian/venusian-appkit`, beside the toolkit adapter, and uses `ext-appkit` only. macOS only.
+
+| Piece | What it is |
+|---|---|
+| the provider | also registers `appkit` with topside's `windows` manager |
+| `AppkitStager` | starts the application through the package's own `Appkit` class (activation policy, `finishLaunching()`), which the toolkit adapter already uses; `open()` makes the window; `pump()` is `Appkit::pump(0)`, a turn of AppKit's event queue without waiting |
+| `AppkitStagedWindow` | an `NSWindow` with a title bar, opened hidden, whose content view is layer-backed. Pixel size and scale from the content view's backing conversion; one format, BGRA premultiplied |
+
+* **Showing a frame is the AppKit canvas's way:** an image over the frame's memory through a direct data provider, set as the layer's contents at the backing scale. The canvas and the window share that code in one trait of the package.
+* **What it hears:** the window's resize, backing-properties and screen notifications call `sizeChanged()`; its will-close notification calls `closed()`. AppKit closes a window outside any restriction GLFW has, so nothing is deferred.
+* **One kind of surface, so no config key.** A second kind arrives with the GPU engines, and the key arrives with it.
+* **In an application that also runs the AppKit toolkit,** both pump the same `NSApplication`. A turn that finds no event does nothing, so the two do not conflict.
+* **The demo:** the staged demo application with `WINDOW_DRIVER=appkit`, on the Mac.
+
+## The order it is built in
+
+1. `ext-glfw` and `jovian/venusian-glfw` made ready: the extension built and installed on the Mac and the gaming PC, with `ext-opengl` and its `GL_BGRA`; the package's `composer.json`, provider and `config/glfw.php` on the new contracts' names, the old code left in `deprecated/`.
+2. Topside: the contracts in `Surface\Contracts\Windows`, the abstract `StagedWindow` with a fake stager of the suite's own, `WindowManager`, `Windows`, `config/windows.php`, and the poller.
+3. The GLFW concrete: the stager, the window, the surface manager, the `opengl` kind, and `native`'s throw.
+4. The demo: an application with `WINDOW_DRIVER=glfw` and `ENGINE_DRIVER=blend2d` that opens a window and shows an animated list, on the Mac and the gaming PC.
+5. The `vulkan` kind, and the same demo with `GLFW_SURFACE=vulkan`.
+6. AppKit, then its demo. SDL3, then its demo.
+
+* **How it is checked:** the abstract by the fake stager, through the public API. The GLFW package by what it reads back from GLFW's own calls. Nothing depends on the machine's screens, and no window suite is run.
 
 # The embedded panel
 

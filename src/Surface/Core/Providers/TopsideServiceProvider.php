@@ -5,6 +5,7 @@ namespace Surface\Core\Providers;
 use Surface\Engines\DrawingEnginesServiceProvider;
 use Surface\Graphics\GraphicsServiceProvider;
 use Surface\Toolkits\ToolkitsServiceProvider;
+use Surface\Windows\WindowsServiceProvider;
 use Voyager\NutsAndBolts\AggregateServiceProvider;
 
 class TopsideServiceProvider extends AggregateServiceProvider
@@ -13,6 +14,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
         ToolkitsServiceProvider::class,
         GraphicsServiceProvider::class,
         DrawingEnginesServiceProvider::class,
+        WindowsServiceProvider::class,
         ComputerServiceProvider::class,
     ];
 
@@ -21,6 +23,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
         'graphics' => 'graphics',
         'engines' => 'engines',
         'targets' => 'targets',
+        'windows' => 'windows',
         'main.presentation' => 'presentation'
     ];
 

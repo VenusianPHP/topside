@@ -1,11 +1,11 @@
 ---
 type: Module
 title: Targets
-description: What exists of the Targets component - the Target contract, the Presenter that draws a list on a target, the pixel muxer's contract, its dither word, its two refusals and its config.
+description: What exists of the Targets component - the Target contract, the Presenter that draws a list on a target, ShowsDrawList, the pixel muxer's contract, its dither word, its two refusals and its config.
 resource: src/Surface/Contracts/Targets/PixelMuxer.php
 tags: [topside, rendering, targets]
 status: draft
-generated: { by: claude-sonnet/5.5, at: 2026-12-02T05:46:31Z }
+generated: { by: claude-sonnet/5.5, at: 2026-12-02T20:41:58Z }
 sources:
   - id: design
     resource: .okf/design/places.md
@@ -25,6 +25,9 @@ sources:
   - id: presenter
     resource: src/Surface/Targets/Presenter.php
     title: Presenter
+  - id: shows
+    resource: src/Surface/Targets/ShowsDrawList.php
+    title: ShowsDrawList
 ---
 
 # The pieces
@@ -84,6 +87,10 @@ The suite's `FakeTarget` hands out an `OffscreenSurface` of the size, scale and 
 
 A draw asks the target for its `surface()`. The frame is the one held while the surface lends nothing and is the one it was made for (size, scale and `equals()` formats, compared against what the frame was made for: a `Frame` has no format of its own); else the engine makes one on the surface and the old one is released. A surface that lends memory gets a frame on every draw, drawn over nothing, because an engine makes a lent frame over the memory it was handed and does not ask the surface again. The engine is resolved once, at the first draw: the name given, else the one configured then; the pipeline and every frame after use it, whatever the configuration says later. The list goes through the pipeline with `FrameHolds::NOTHING` for a new frame and for another list, `LAST_DRAW` after; the kernel vouches the second when nothing wrote since, and a draw that was not drawn leaves nothing to vouch. When the surface names formats, the request asks for `PixelMemory` in them, so a frame in another format is dropped. `present()` is called for a drawn response and for no other. There is no retry, no timer and no skipping: whoever holds the presenter says when to draw.
 
+# ShowsDrawList
+
+`Surface\Targets\ShowsDrawList` is the draw-list half of a target that draws a list itself, shared by the toolkit canvas and the [staged window](/architecture/windows.md).[^shows] It holds a `Presenter` over the target and gives `shown()`, `setShown()`, `engine()`, `setEngine()` and `redraw()`. The target calls `redrawIfResized()` when its native may have changed, which draws again when the size in pixels or the scale differs from the last draw, and `releasePresenter()` when it goes. It asks the target for `readPixelSize()`, `readScale()` and `guardLive()`, and tells it `listShown()` after `setShown()`. What is not the same stays in each: the canvas's native hook, its `CanvasException` refusals and its one format; the window's list of formats and its `WindowException` refusals.
+
 # Config
 
 `config/targets.php` holds `muxer` and `dither`; see [Config](/api/config.md).[^config] Nothing reads either key yet.
@@ -93,3 +100,4 @@ A draw asks the target for its `surface()`. The frame is the one held while the 
 [^config]: config/targets.php
 [^fake]: FakeTarget
 [^presenter]: src/Surface/Targets/Presenter.php
+[^shows]: src/Surface/Targets/ShowsDrawList.php
