@@ -16,6 +16,13 @@ use Venusian\Topside\Tests\Fakes\Engines\FakeEngine;
 use Venusian\Topside\Tests\Fakes\FakeExceptionHandler;
 use Voyager\Contracts\Debug\ExceptionHandler;
 use Surface\Engines\PixelMemory;
+use Surface\Contracts\Gpu\SwapTarget;
+use Surface\Contracts\Gpu\Texture;
+use Surface\Contracts\Gpu\TextureFormat;
+use Venusian\Topside\Tests\Fakes\Gpu\FakeDevice;
+use Venusian\Topside\Tests\Fakes\Gpu\FakeTexture;
+use Venusian\Topside\Tests\Fakes\Gpu\FakeRecordingSwapTarget;
+use Venusian\Topside\Tests\Fakes\Engines\FakeSwapFrame;
 use Surface\NutsAndBolts\FormatSpec;
 use Surface\Toolkits\ToolkitException;
 use Venusian\Topside\Tests\Fakes\UI\FakeCanvas;
@@ -79,6 +86,23 @@ describe('surface()', function (): void {
 });
 
 describe('present()', function (): void {
+    it('presents a frame that gives a swap target on it from its texture, asking no memory, and takes a place with no image for no error', function (): void {
+        $target = new FakeRecordingSwapTarget();
+        // Another size than the pixels shown, and no format: neither is asked of a frame presented on the card.
+        $frame = new FakeSwapFrame($target, new FakeTexture(new FakeDevice(), 2, 2, TextureFormat::RGBA8));
+        $this->canvas->present(new FrameResponse($frame, FrameOutcome::DRAWN, [[0, 0, 2, 2]], []));
+
+        expect($target->presented)->toBe([$frame->texture])
+            ->and($frame->given)->toBe([SwapTarget::class, Texture::class])
+            ->and($this->canvas->shown_memories)->toBe([]);
+
+        $target->hasImage = false;
+        $this->canvas->present(new FrameResponse($frame, FrameOutcome::DRAWN, [], []));
+
+        expect($target->presented)->toHaveCount(2)
+            ->and($this->canvas->shown_memories)->toBe([]);
+    });
+
     it('hands the toolkit the frame\'s memory and the rects that changed, and nothing else', function (): void {
         $memory = canvasMemory();
 

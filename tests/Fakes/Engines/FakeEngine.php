@@ -26,6 +26,9 @@ class FakeEngine extends RenderingEngineAdapter
     /** @var list<FrameHolds> */
     public array $holds = [];
 
+    /** @var list<class-string> the lent forms it takes; none unless a test says so */
+    public array $takes = [];
+
     /**
      * @param list<class-string> $gives
      * @param Closure(FrameRequest): FrameResponse|null $execute
@@ -54,7 +57,7 @@ class FakeEngine extends RenderingEngineAdapter
 
     public function takes(): array
     {
-        return [];
+        return $this->takes;
     }
 
     public function draws(): array

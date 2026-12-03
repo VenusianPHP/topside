@@ -192,6 +192,40 @@ final class PHPPath implements PathBuilder
         return [min($xs), min($ys), max($xs), max($ys)];
     }
 
+    /** Read from the memory: at most six kinds and ten numbers, whatever the path's length. */
+    public function rect(): ?array
+    {
+        [$end] = $this->ends();
+        $count = $end - $this->firstKind;
+        if ($count < 4 || $count > 6) {
+            return null;
+        }
+        $kinds = $this->block->kinds;
+        $first = $this->firstKind;
+        if ($kinds[$first] !== 77 || $kinds[$first + 1] !== 76 || $kinds[$first + 2] !== 76 || $kinds[$first + 3] !== 76) {
+            return null;
+        }
+        $lines = $count > 4 && $kinds[$first + 4] === 76 ? 4 : 3;
+        $after = $count - 1 - $lines;
+        if ($after > 1 || ($after === 1 && $kinds[$first + $count - 1] !== 90)) {
+            return null;
+        }
+        $numbers = $this->block->numbers;
+        $at = $this->firstNumber;
+        [$x0, $y0, $x1, $y1] = [$numbers[$at], $numbers[$at + 1], $numbers[$at + 2], $numbers[$at + 3]];
+        [$x2, $y2, $x3, $y3] = [$numbers[$at + 4], $numbers[$at + 5], $numbers[$at + 6], $numbers[$at + 7]];
+        if ($lines === 4 && ($numbers[$at + 8] !== $x0 || $numbers[$at + 9] !== $y0)) {
+            return null;
+        }
+        $levelFirst = $y0 === $y1 && $x0 !== $x1 && $x1 === $x2 && $y1 !== $y2 && $y2 === $y3 && $x2 !== $x3 && $x3 === $x0 && $y3 !== $y0;
+        $uprightFirst = $x0 === $x1 && $y0 !== $y1 && $y1 === $y2 && $x1 !== $x2 && $x2 === $x3 && $y2 !== $y3 && $y3 === $y0 && $x3 !== $x0;
+        if (! $levelFirst && ! $uprightFirst) {
+            return null;
+        }
+
+        return [min($x0, $x2), min($y0, $y2), max($x0, $x2), max($y0, $y2)];
+    }
+
     public function memory(): PathMemory
     {
         if ($this->memory !== null) {

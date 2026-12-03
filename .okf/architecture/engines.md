@@ -5,7 +5,7 @@ description: What exists of the Engines component - the contracts, the request a
 resource: src/Surface/Engines/
 tags: [topside, rendering, engines]
 status: draft
-generated: { by: claude-opus/5.5, at: 2026-12-01T17:08:30Z }
+generated: { by: claude-sonnet/5.5, at: 2026-12-03T06:45:06Z }
 sources:
   - id: design
     resource: .okf/design/engines.md
@@ -52,7 +52,7 @@ Stage 1 of [revision 2 of the design](/design/engines.md#revision-2-the-drawing-
 
 `Frame`: `size()`, `scale()`, `gives()`, `give($form)`, which refuses a form it lacks with `EngineException`, and `release()`. A frame draws nothing.
 
-`DrawingSurface`: `size()`, `scale()`, `lends()`, `lend($form)`, `formats()` (the formats a frame of the engine's own is wanted in, most wanted first, empty when any will do; read only when the surface lends nothing). Whoever owns a place implements it; `OffscreenSurface` is topside's one, and its `lend()` refuses every form.
+`DrawingSurface`: `size()`, `scale()`, `lends()`, `lend($form)`, `formats()` (the formats a frame of the engine's own is wanted in, most wanted first, empty when any will do; read when the engine takes none of the forms the surface lends). Whoever owns a place implements it; `OffscreenSurface` is topside's one, and its `lend()` refuses every form.
 
 `DrawingMiddleware`: `stage()`, `takes()`, `gives()`, `writes()` (whether it writes into a frame it is handed), `keeps()` (whether it answers with a frame of its own that it keeps from one draw to the next and brings up to date), `handle(FrameRequest, Closure $next): FrameResponse`.
 

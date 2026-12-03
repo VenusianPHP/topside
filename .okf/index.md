@@ -16,7 +16,7 @@ okf_version: "0.2"
 * [GPU](architecture/gpu.md) - What exists of the GPU component - the contracts of one abstract graphics card, the enums and the value classes, the manager, the facade and the config; no driver.
 * [Engines](architecture/engines.md) - What exists of the Engines component - the contracts, the request and the response, the drawing kernel and its pipelines, the rules a pipeline enforces, what a driver extends, the offscreen surface, and the config.
 * [Targets](architecture/targets.md) - What exists of the Targets component - the Target contract, the Presenter that draws a list on a target, ShowsDrawList, the pixel muxer's contract, its dither word, its two refusals and its config.
-* [Windows](architecture/windows.md) - What exists of the Windows component - the staged window and stager contracts, the abstract StagedWindow with its four hooks, WindowManager and the Windows facade, the stager poller on the event loop, the WindowClosed mail, the refusals and the config.
+* [Windows](architecture/windows.md) - What exists of the Windows component - the staged window and stager contracts, the abstract StagedWindow with its hooks and the place it lends, WindowManager and the Windows facade, the stager poller on the event loop, the WindowClosed mail, the refusals and the config.
 * [Panels](architecture/panels.md) - What exists of the Panels component - PanelIC, the target that is the wire to a display chip: what it asks of a chip, its surface, how present() turns the changed rects into spans of memory for the chip, and what it refuses.
 * [Mail](architecture/mail.md) - The signals toolkit windows and primitives post, their names, and who posts each.
 

@@ -10,7 +10,7 @@ class ForeignOutline implements Outline
 {
     use Asked;
 
-    public function __construct(public array $segments, public ?array $box) {}
+    public function __construct(public array $segments, public ?array $box, public ?array $rectangle = null) {}
 
     public function ops(): array
     {
@@ -31,5 +31,12 @@ class ForeignOutline implements Outline
         $this->counted('bounds');
 
         return $this->box;
+    }
+
+    public function rect(): ?array
+    {
+        $this->counted('rect');
+
+        return $this->rectangle;
     }
 }

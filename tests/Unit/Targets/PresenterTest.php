@@ -267,12 +267,18 @@ it('refuses to draw when it is given no engine and none is configured', function
     expect(fn () => (new Presenter($this->target))->shows($this->list))->toThrow(EngineException::class);
 });
 
-/** A surface that lends: an engine makes its frame over what is lent, once. */
+/** A surface that lends its forms, each time the object a test puts there, and states the formats it wants. */
 class PresenterLendingSurface implements DrawingSurface
 {
+    /** @var list<class-string> every form it was asked to lend, in order */
+    public array $asked = [];
+
+    /** @param array<class-string, Closure(): object> $lent */
+    public function __construct(public array $lent, public int $width = 4) {}
+
     public function size(): array
     {
-        return [4, 3];
+        return [$this->width, 3];
     }
 
     public function scale(): float
@@ -282,18 +288,38 @@ class PresenterLendingSurface implements DrawingSurface
 
     public function lends(): array
     {
-        return [PixelMemory::class];
+        return array_keys($this->lent);
     }
 
     public function lend(string $form): object
     {
-        return new PixelMemory(4096, 4, 3, 16, FormatSpec::bgra8Premultiplied(), new stdClass());
+        $this->asked[] = $form;
+
+        return ($this->lent[$form])();
     }
 
     public function formats(): array
     {
         return [];
     }
+}
+
+/** A target that hands out one lending surface and records what it is told to present in a FakeTarget. */
+function lendingTarget(PresenterLendingSurface $surface, FakeTarget $record): Target
+{
+    return new class($surface, $record) implements Target {
+        public function __construct(public PresenterLendingSurface $lending, public FakeTarget $record) {}
+
+        public function surface(): DrawingSurface
+        {
+            return $this->lending;
+        }
+
+        public function present(FrameResponse $response): void
+        {
+            $this->record->present($response);
+        }
+    };
 }
 
 /** An engine that counts the frames it makes. */
@@ -309,21 +335,26 @@ class PresenterCountingEngine extends FakeEngine
     }
 }
 
-it('takes a new frame for every draw on a surface that lends, the old one released and drawn over nothing', function (): void {
-    $target = new class($this->target) implements Target {
-        public function __construct(public FakeTarget $inner) {}
+it('keeps its frame on a surface that lends the same object in the form the engine takes', function (): void {
+    $this->engine->takes = [ArrayObject::class];
+    $place = new ArrayObject();
+    $surface = new PresenterLendingSurface([ArrayObject::class => fn (): object => $place]);
+    $presenter = new Presenter(lendingTarget($surface, $this->target), 'fake');
 
-        public function surface(): DrawingSurface
-        {
-            return new PresenterLendingSurface();
-        }
+    $presenter->shows($this->list);
+    $presenter->redraw();
 
-        public function present(FrameResponse $response): void
-        {
-            $this->inner->present($response);
-        }
-    };
-    $presenter = new Presenter($target, 'fake');
+    expect($this->frames)->toHaveCount(2)
+        ->and($this->frames[1])->toBe($this->frames[0])
+        ->and($this->frames[0]->released)->toBeFalse()
+        ->and($this->engine->holds)->toBe([FrameHolds::NOTHING, FrameHolds::LAST_DRAW])
+        ->and($surface->asked)->toBe([ArrayObject::class, ArrayObject::class]);
+});
+
+it('takes a new frame for every draw on a surface that lends another object each time, the old one released and drawn over nothing', function (): void {
+    $this->engine->takes = [PixelMemory::class];
+    $surface = new PresenterLendingSurface([PixelMemory::class => fn (): object => new PixelMemory(4096, 4, 3, 16, FormatSpec::bgra8Premultiplied(), new stdClass())]);
+    $presenter = new Presenter(lendingTarget($surface, $this->target), 'fake');
 
     $presenter->shows($this->list);
     $presenter->redraw();
@@ -336,6 +367,54 @@ it('takes a new frame for every draw on a surface that lends, the old one releas
         ->and($this->engine->holds)->toBe([FrameHolds::NOTHING, FrameHolds::NOTHING, FrameHolds::NOTHING])
         ->and($this->target->presented)->toHaveCount(3);
 });
+
+it('keeps its own frame on a surface that lends only forms the engine does not take, and asks for none of them', function (): void {
+    $surface = new PresenterLendingSurface([ArrayObject::class => fn (): object => new ArrayObject()]);
+    $presenter = new Presenter(lendingTarget($surface, $this->target), 'fake');
+
+    $presenter->shows($this->list);
+    $presenter->redraw();
+
+    expect($this->frames)->toHaveCount(2)
+        ->and($this->frames[1])->toBe($this->frames[0])
+        ->and($this->engine->holds)->toBe([FrameHolds::NOTHING, FrameHolds::LAST_DRAW])
+        ->and($surface->asked)->toBe([]);
+});
+
+it('asks for the first form the surface lends that the engine takes', function (): void {
+    $this->engine->takes = [SplStack::class, SplQueue::class];
+    $queue = new SplQueue();
+    $surface = new PresenterLendingSurface([
+        ArrayObject::class => fn (): object => new ArrayObject(),
+        SplQueue::class => fn (): object => $queue,
+        SplStack::class => fn (): object => new SplStack(),
+    ]);
+
+    (new Presenter(lendingTarget($surface, $this->target), 'fake'))->shows($this->list);
+
+    expect($surface->asked)->toBe([SplQueue::class]);
+});
+
+it('releases its frame and makes a new one when what it was made for over a lent object changes', function (Closure $change): void {
+    $this->engine->takes = [ArrayObject::class];
+    $place = new stdClass();
+    $place->object = new ArrayObject();
+    $surface = new PresenterLendingSurface([ArrayObject::class => fn (): object => $place->object]);
+    $presenter = new Presenter(lendingTarget($surface, $this->target), 'fake');
+
+    $presenter->shows($this->list);
+    $change($surface, $place, $this->engine);
+    $presenter->redraw();
+
+    expect($this->frames)->toHaveCount(2)
+        ->and($this->frames[1])->not->toBe($this->frames[0])
+        ->and($this->frames[0]->released)->toBeTrue()
+        ->and($this->engine->holds)->toBe([FrameHolds::NOTHING, FrameHolds::NOTHING]);
+})->with([
+    'the size' => [fn (PresenterLendingSurface $surface) => $surface->width = 8],
+    'the object lent' => [fn (PresenterLendingSurface $surface, stdClass $place) => $place->object = new ArrayObject()],
+    'the engine\'s answer' => [fn (PresenterLendingSurface $surface, stdClass $place, FakeEngine $engine) => $engine->takes = []],
+]);
 
 it('resolves the engine once, at its first draw, and keeps it when the configured one changes', function (): void {
     $first = new PresenterCountingEngine();

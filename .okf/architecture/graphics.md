@@ -5,7 +5,7 @@ description: What exists of the Graphics component - the contracts and operand c
 resource: src/Surface/Graphics/
 tags: [topside, graphics, recorders]
 status: draft
-generated: { by: claude-opus/5.5, at: 2026-12-01T00:32:06Z }
+generated: { by: claude-opus/5.5, at: 2026-12-03T08:02:23Z }
 sources:
   - id: design
     resource: .okf/design/graphics.md
@@ -57,7 +57,7 @@ Stages 1 to 4 of the [design](/design/graphics.md): contracts, operand contracts
 
 | Contract | Questions | Topside's class |
 |---|---|---|
-| `Outline` | `ops()`, `bounds()`, `memory()` | `PHPPath`, `CPath` |
+| `Outline` | `ops()`, `bounds()`, `rect()` (min x, min y, max x, max y when the path is one closed axis-aligned rectangle: `M`, three or four `L`, an optional `Z`, either winding, a fourth `L` returning to the start, every edge with a length; else null), `memory()` | `PHPPath`, `CPath` |
 | `PathBuilder` extends `Outline` | `moveTo()`, `lineTo()`, `quadTo()`, `cubicTo()`, `close()` | `PHPPath`, `CPath` |
 | `Matrix` | `toArray()` | `Affine`; `CMatrix` |
 | `StrokeStyle` | `width()`, `cap()`, `join()`, `miterLimit()`, `dashes()`, `dashOffset()`, `reach()` | `Stroke`; `CStrokeStyle` |
@@ -141,7 +141,7 @@ Every recorder gives the same program for the same author calls: `SameProgramTes
 * The state of a path is one number with a bit each for a closed subpath, a kept path and no segment yet. A segment call makes one test of it, and a segment after a close then starts at the closed subpath's start; nothing else is checked. A path with no segment takes the current block's end without asking `PHPBlocks` for room when that block has it.
 * A `PHPPath` cannot be cloned, as the store's path cannot: a copy made from outside would not know where a writer ends.
 * A path, and a `PathMemory` through `PHPBlockOwner`, hold their block; a picture holds its paths. A block that is left behind has no writer, so it and its paths do not keep each other alive, and it is freed when nothing holds it. The current block, its writer and `PHPBlocks` do refer to each other: after a recorder is gone, PHP's cycle collector frees that one block.
-* `ops()` and `bounds()` are worked out from the memory each time they are asked for, and are for debugging and tests; nothing in the driver asks `ops()`. A picture works out its box once, with `bounds()` of its paths. `setClip()` compares a clip with the one held by identity, then by one `FFI::memcmp` of the kinds and one of the numbers: the same bytes keep the held path and change nothing, so `-0.0` for `0.0` is a change, as it is in the store. `changed()` keys each clip by that held path.
+* `ops()` and `bounds()` are worked out from the memory each time they are asked for, and are for debugging and tests; nothing in the driver asks `ops()`. `rect()` is read from the memory too, at most six kinds and ten numbers whatever the path's length; a `CPath` answers it from the store's `rect()`. A picture works out its box once, with `bounds()` of its paths. `setClip()` compares a clip with the one held by identity, then by one `FFI::memcmp` of the kinds and one of the numbers: the same bytes keep the held path and change nothing, so `-0.0` for `0.0` is a change, as it is in the store. `changed()` keys each clip by that held path.
 * `path()` is a new `PHPPath` with the current block and the recorder's number.
 * `Group::setClip()` keeps the kept path.
 * `revision()` of a group starts at 1 and rises by one for each change of it or anything under it (`add()`, `remove()`, and `setTransform()`, `setClip()` or `setOpacity()` with a new value), through the parent chain. A picture's is 1 for good. A node holds its parent weakly, so a group and its children do not keep each other alive.

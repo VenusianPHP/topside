@@ -19,6 +19,6 @@ interface DrawingSurface
     /** @throws EngineException When the place is not lent in that form. */
     public function lend(string $form): object;
 
-    /** @return list<FormatSpec> The formats a frame of the engine's own is wanted in, most wanted first; empty when any will do. Read only when the surface lends nothing. */
+    /** @return list<FormatSpec> The formats a frame of the engine's own is wanted in, most wanted first; empty when any will do. Read when the engine takes none of the forms the surface lends. */
     public function formats(): array;
 }

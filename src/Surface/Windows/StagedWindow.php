@@ -6,16 +6,18 @@ use Surface\Engines\PixelMemory;
 use Surface\Engines\FrameResponse;
 use Surface\NutsAndBolts\FormatSpec;
 use Surface\Targets\ShowsDrawList;
-use Surface\Engines\OffscreenSurface;
 use Surface\Contracts\Engines\DrawingSurface;
+use Surface\Contracts\Engines\EngineException;
 use Surface\Contracts\Windows\WindowException;
+use Surface\Contracts\Gpu\Texture;
+use Surface\Contracts\Gpu\SwapTarget;
 use Surface\Contracts\Windows\Mail\WindowClosed;
 use Surface\Contracts\Windows\StagedWindow as WindowContract;
 
 /**
- * A whole window from a windowing library, and a target that lends nothing: surface() hands an engine the window's size
- * in pixels, its scale and the formats it shows, and the engine draws into a frame of its own. present() shows that
- * frame's memory. Nothing here reads a pixel.
+ * A whole window from a windowing library, and a target: surface() hands an engine the window's size in pixels, its
+ * scale, the formats it shows and the forms its place is lent in. An engine that takes a lent form draws on the place;
+ * one that draws into a frame of its own has present() show that frame's memory. Nothing here reads a pixel.
  *
  * Given a draw list to show, it draws it itself through a presenter over itself: when it is shown the list, when told to
  * redraw, and when its size in pixels or its scale changes.
@@ -24,6 +26,9 @@ use Surface\Contracts\Windows\StagedWindow as WindowContract;
  * three are asked each time, so a resize or a change of screen is seen at once. A stager's window calls sizeChanged()
  * when its library says the window may have changed size or scale, and closed() when its library says it is gone; its
  * close() closes it in the library and then calls closed().
+ *
+ * A window with a place to lend answers two more: the forms it lends it in, and the place in one of them. A window
+ * that answers neither lends nothing.
  */
 abstract class StagedWindow implements WindowContract
 {
@@ -38,19 +43,27 @@ abstract class StagedWindow implements WindowContract
     {
         [$width, $height] = $this->readPixelSize();
 
-        return new OffscreenSurface($width, $height, $this->readScale(), $this->readFormats());
+        return new WindowSurface($width, $height, $this->readScale(), $this->readFormats(), $this->readLends(), $this->lend(...));
     }
 
     /**
-     * Shows the frame of $response from its memory: the rects of $response->changed. The memory kept is the response's
-     * frame's, which need not be the frame that was asked for. A response with no rects changed and the very memory the
-     * window already shows asks nothing of the library.
+     * Shows the frame of $response. A frame that gives a SwapTarget is presented on it from its Texture, on the card: no
+     * memory is asked for, and a place with no image to give shows nothing of that frame. Any other frame is shown from
+     * its memory: the rects of $response->changed. The memory kept is the response's frame's, which need not be the
+     * frame that was asked for. A response with no rects changed and the very memory the window already shows asks
+     * nothing of the library.
      *
      * @throws WindowException When the window is closed, or the frame is in no format the window shows, or is not the window's pixel size now.
      */
     public function present(FrameResponse $response): void
     {
         $this->guardLive();
+
+        if (in_array(SwapTarget::class, $response->frame->gives(), true)) {
+            $response->frame->give(SwapTarget::class)->present($response->frame->give(Texture::class));
+
+            return;
+        }
 
         $memory = $response->frame->give(PixelMemory::class);
         $formats = $this->readFormats();
@@ -110,6 +123,36 @@ abstract class StagedWindow implements WindowContract
         if ($this->closed) {
             throw WindowException::closed($this->title());
         }
+    }
+
+    /** @return list<class-string> the forms the window's place is lent in, most wanted first; none when it lends nothing */
+    protected function readLends(): array
+    {
+        return [];
+    }
+
+    /**
+     * The window's place in $form, one of readLends(). It is asked at every lend, and answers the same object for the
+     * same place while the window lives.
+     *
+     * @param class-string $form
+     * @throws EngineException When the window does not lend its place in that form.
+     */
+    protected function lendPlace(string $form): object
+    {
+        throw EngineException::notLent($form, $this->readLends());
+    }
+
+    /**
+     * @param class-string $form
+     * @throws WindowException Once the window is closed.
+     * @throws EngineException When the window does not lend its place in that form.
+     */
+    private function lend(string $form): object
+    {
+        $this->guardLive();
+
+        return $this->lendPlace($form);
     }
 
     /** @return array{int, int} width, height in pixels */

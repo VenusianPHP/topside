@@ -21,9 +21,10 @@ use Surface\Contracts\Engines\DrawingSurface;
  * made for, and draws into it with what the frame holds said (nothing for a new frame, the last draw after). A drawn
  * response is presented; any other is not. There is no retry, no timer and no skipping: the caller says when.
  *
- * A surface that lends memory gets a frame on every draw, the old one released first and drawn over nothing: an engine
- * makes a lent frame over the memory it was handed when it makes the frame, and does not ask the surface again. A
- * surface that lends nothing keeps its frame while its size, scale and formats stay as they were.
+ * The frame is kept while the surface's size, scale and formats, the form the engine takes of those the surface lends
+ * (or none) and the object lent in that form all stay as they were. When any differs, the old frame is released first
+ * and the new one is drawn over nothing. An engine makes a lent frame over what it was handed and does not ask the
+ * surface again, so a surface that lends another object costs a new frame.
  *
  * The engine is resolved once, at the first draw: the name it was given, else the one configured then. The pipeline and
  * every frame after use that one, whatever the configuration says later.
@@ -36,7 +37,7 @@ class Presenter
 
     private ?FramePipeline $pipeline = null;
 
-    /** @var array{int, int, float, list<\Surface\NutsAndBolts\FormatSpec>}|null the size, scale and formats of the surface the frame was made for */
+    /** @var array{int, int, float, list<\Surface\NutsAndBolts\FormatSpec>, class-string|null, object|null}|null the size, scale, formats, form taken and object lent of the surface the frame was made for */
     private ?array $made = null;
 
     /** Whether a draw has gone into the frame since it was made. */
@@ -129,21 +130,25 @@ class Presenter
     }
 
     /**
-     * The frame for $surface: the one held while the surface lends nothing and is the one it was made for, else a new
-     * one from the engine, the old one released.
+     * The frame for $surface: the one held while the surface and the engine's answer to it are the ones it was made
+     * for, else a new one from the engine, the old one released first. The engine's answer is the first form the surface
+     * lends that the engine takes; the object lent in it is asked for at every draw.
      *
      * @throws ReflectionException
      */
     private function frameFor(DrawingSurface $surface): Frame
     {
-        $now = [...$surface->size(), $surface->scale(), $surface->formats()];
-        if (! is_null($this->frame) && $surface->lends() === [] && self::alike($now, $this->made)) {
+        $engine = Gfx::engine($this->name());
+        $takes = $engine->takes();
+        $form = array_find($surface->lends(), static fn (string $lent): bool => in_array($lent, $takes, true));
+        $now = [...$surface->size(), $surface->scale(), $surface->formats(), $form, is_null($form) ? null : $surface->lend($form)];
+        if (! is_null($this->frame) && self::alike($now, $this->made)) {
             return $this->frame;
         }
 
         $this->discard();
         $this->made = $now;
-        $this->frame = Gfx::engine($this->name())->frame($surface);
+        $this->frame = $engine->frame($surface);
 
         return $this->frame;
     }
@@ -157,12 +162,14 @@ class Presenter
     }
 
     /**
-     * @param array{int, int, float, list<\Surface\NutsAndBolts\FormatSpec>} $a
-     * @param array{int, int, float, list<\Surface\NutsAndBolts\FormatSpec>}|null $b
+     * Whether two of $made are the same: the lent objects by identity, the formats by what they say.
+     *
+     * @param array{int, int, float, list<\Surface\NutsAndBolts\FormatSpec>, class-string|null, object|null} $a
+     * @param array{int, int, float, list<\Surface\NutsAndBolts\FormatSpec>, class-string|null, object|null}|null $b
      */
     private static function alike(array $a, ?array $b): bool
     {
-        if (is_null($b) || array_slice($a, 0, 3) !== array_slice($b, 0, 3) || count($a[3]) !== count($b[3])) {
+        if (is_null($b) || array_slice($a, 0, 3) !== array_slice($b, 0, 3) || array_slice($a, 4) !== array_slice($b, 4) || count($a[3]) !== count($b[3])) {
             return false;
         }
 

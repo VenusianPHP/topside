@@ -10,6 +10,8 @@ use Surface\NutsAndBolts\FormatSpec;
 use Surface\Engines\OffscreenSurface;
 use Surface\Contracts\Engines\DrawingSurface;
 use Surface\Contracts\Toolkits\CanvasException;
+use Surface\Contracts\Gpu\Texture;
+use Surface\Contracts\Gpu\SwapTarget;
 use Surface\Toolkits\ToolkitException;
 use Surface\Contracts\Toolkits\UI\TKCanvas as PrimitiveContract;
 
@@ -72,9 +74,11 @@ abstract class TKCanvas extends TKPrimitive implements PrimitiveContract
     }
 
     /**
-     * Shows the frame of $response from its memory: the rects of $response->changed. The memory kept is the response's
-     * frame's, which need not be the frame that was asked for. A response with no rects changed and the very memory the
-     * canvas already shows asks nothing of the toolkit.
+     * Shows the frame of $response. A frame that gives a SwapTarget is presented on it from its Texture, on the card: no
+     * memory is asked for, and a place with no image to give shows nothing of that frame. Any other frame is shown from
+     * its memory: the rects of $response->changed. The memory kept is the response's frame's, which need not be the
+     * frame that was asked for. A response with no rects changed and the very memory the canvas already shows asks
+     * nothing of the toolkit.
      *
      * @throws CanvasException When the frame is not in the format the toolkit shows, or not the canvas's pixel size now.
      * @throws ToolkitException When the toolkit cannot take the memory as it lies.
@@ -82,6 +86,12 @@ abstract class TKCanvas extends TKPrimitive implements PrimitiveContract
     public function present(FrameResponse $response): void
     {
         $this->guardLive();
+
+        if (in_array(SwapTarget::class, $response->frame->gives(), true)) {
+            $response->frame->give(SwapTarget::class)->present($response->frame->give(Texture::class));
+
+            return;
+        }
 
         $memory = $response->frame->give(PixelMemory::class);
         $format = $this->readFormat();

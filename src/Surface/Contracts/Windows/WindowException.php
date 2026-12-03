@@ -18,6 +18,10 @@ class WindowException extends RuntimeException
     /** @param list<FormatSpec> $shown */
     public static function formatNotShown(FormatSpec $frame, array $shown): self
     {
+        if ($shown === []) {
+            return new self("The frame is in '{$frame->describe()}' and the window shows no pixel memory.");
+        }
+
         return new self("The frame is in '{$frame->describe()}' and the window shows: ".implode('; ', array_map(static fn (FormatSpec $format): string => "'{$format->describe()}'", $shown)).'.');
     }
 

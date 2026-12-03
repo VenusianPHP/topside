@@ -5,6 +5,13 @@ declare(strict_types=1);
 use Surface\Windows\Windows;
 use Surface\Graphics\DrawList;
 use Surface\Engines\PixelMemory;
+use Surface\Contracts\Gpu\SwapTarget;
+use Surface\Contracts\Gpu\Texture;
+use Surface\Contracts\Gpu\TextureFormat;
+use Venusian\Topside\Tests\Fakes\Gpu\FakeDevice;
+use Venusian\Topside\Tests\Fakes\Gpu\FakeTexture;
+use Venusian\Topside\Tests\Fakes\Gpu\FakeRecordingSwapTarget;
+use Venusian\Topside\Tests\Fakes\Engines\FakeSwapFrame;
 use Surface\Engines\FrameRequest;
 use Surface\Engines\FrameResponse;
 use Surface\NutsAndBolts\FormatSpec;
@@ -22,6 +29,8 @@ use Venusian\Topside\Tests\Fakes\Engines\FakeEngine;
 use Venusian\Topside\Tests\Fakes\Engines\FakeFrame;
 use Venusian\Topside\Tests\Fakes\Windows\FakeStager;
 use Venusian\Topside\Tests\Fakes\Windows\FakeStagedWindow;
+use Venusian\Topside\Tests\Fakes\Windows\FakeLendingWindow;
+use Surface\Contracts\Engines\EngineException;
 
 /*
 | A staged window: a whole window from a windowing library, and a target. It keeps its size in the stager's units, hands
@@ -91,7 +100,72 @@ describe('surface()', function (): void {
     });
 });
 
+describe('lending its place', function (): void {
+    it('lends nothing unless its stager answers a place, and refuses a lend by name', function (): void {
+        expect(fn () => $this->window->surface()->lend(stdClass::class))
+            ->toThrow(EngineException::class, 'This surface does not lend its place as stdClass. It lends: nothing.');
+    });
+
+    it('states the forms its stager lends the place in, beside the formats it shows', function (): void {
+        $surface = (new FakeLendingWindow('Orrery', 8, 4))->surface();
+
+        expect($surface->lends())->toBe([stdClass::class, ArrayObject::class])
+            ->and($surface->formats())->toEqual([FormatSpec::bgra8Premultiplied(), FormatSpec::rgba8Premultiplied()]);
+    });
+
+    it('lends the same place from every surface, asking its stager each time', function (): void {
+        $window = new FakeLendingWindow('Orrery', 8, 4);
+        $first = $window->surface()->lend(stdClass::class);
+        $window->repixeled(16, 8, 2.0);
+
+        expect($window->surface()->lend(stdClass::class))->toBe($first)
+            ->and($window->surface()->lend(ArrayObject::class))->toBeInstanceOf(ArrayObject::class)
+            ->and($window->asked)->toBe([stdClass::class, stdClass::class, ArrayObject::class]);
+    });
+
+    it('refuses a form its stager does not lend, by name, without asking', function (): void {
+        $window = new FakeLendingWindow('Orrery', 8, 4);
+
+        expect(fn () => $window->surface()->lend(SplStack::class))
+            ->toThrow(EngineException::class, 'This surface does not lend its place as SplStack. It lends: stdClass, ArrayObject.')
+            ->and($window->asked)->toBe([]);
+    });
+
+    it('lends nothing once closed, from a surface asked for before, by name', function (): void {
+        $window = new FakeLendingWindow('Orrery', 8, 4);
+        $surface = $window->surface();
+        $window->close();
+
+        expect(fn () => $surface->lend(stdClass::class))->toThrow(WindowException::class, "The window 'Orrery' is closed.")
+            ->and($window->asked)->toBe([]);
+    });
+
+    it('says it shows no pixel memory when its stager answers no format', function (): void {
+        $this->window->formats = [];
+
+        expect(fn () => $this->window->present(windowResponse(windowMemory(), [[0, 0, 8, 4]])))
+            ->toThrow(WindowException::class, "The frame is in '".FormatSpec::bgra8Premultiplied()->describe()."' and the window shows no pixel memory.");
+    });
+});
+
 describe('present()', function (): void {
+    it('presents a frame that gives a swap target on it from its texture, asking no memory, and takes a place with no image for no error', function (): void {
+        $target = new FakeRecordingSwapTarget();
+        // Another size than the pixels shown, and no format: neither is asked of a frame presented on the card.
+        $frame = new FakeSwapFrame($target, new FakeTexture(new FakeDevice(), 2, 2, TextureFormat::RGBA8));
+        $this->window->present(new FrameResponse($frame, FrameOutcome::DRAWN, [[0, 0, 2, 2]], []));
+
+        expect($target->presented)->toBe([$frame->texture])
+            ->and($frame->given)->toBe([SwapTarget::class, Texture::class])
+            ->and($this->window->shown_memories)->toBe([]);
+
+        $target->hasImage = false;
+        $this->window->present(new FrameResponse($frame, FrameOutcome::DRAWN, [], []));
+
+        expect($target->presented)->toHaveCount(2)
+            ->and($this->window->shown_memories)->toBe([]);
+    });
+
     it('hands the library the memory and the rects that changed, and keeps the memory', function (): void {
         $memory = windowMemory();
         $this->window->present(windowResponse($memory, [[0, 0, 4, 2]]));

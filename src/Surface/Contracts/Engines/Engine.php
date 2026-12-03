@@ -19,14 +19,15 @@ interface Engine
     /** @return list<FormatSpec> The formats of lent pixel memory this engine draws into, most wanted first; empty when it draws into none. */
     public function draws(): array;
 
-    /** @return list<FormatSpec> The formats a frame of its own comes in, on a surface that lends nothing, most wanted first; empty when it gives no pixel memory. */
+    /** @return list<FormatSpec> The formats a frame of its own comes in, on a surface that lends no form the engine takes, most wanted first; empty when it gives no pixel memory. */
     public function makes(): array;
 
     /**
      * A frame on $surface. The engine draws straight into the first thing the surface lends that it takes; on a
-     * surface that lends nothing, into a place of its own at the surface's size. The frame is the caller's to keep.
+     * surface that lends nothing it takes, into a frame of its own at the surface's size, in a format from
+     * DrawingSurface::formats(). The frame is the caller's to keep.
      *
-     * @throws EngineException When the surface lends something and none of it is in a form this engine takes.
+     * @throws EngineException When a lent form the engine takes cannot be used.
      */
     public function frame(DrawingSurface $surface): Frame;
 

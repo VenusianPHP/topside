@@ -7,8 +7,9 @@ use Surface\Contracts\Targets\Target;
 
 /**
  * A whole window from a windowing library, with no toolkit in it, and a target: an engine is handed surface() to draw
- * for, and present() shows the frame it drew. size() is the window's size in the stager's own units; surface() answers
- * its size in pixels, its scale and the formats the window shows.
+ * for, and present() shows the frame it drew in memory. size() is the window's size in the stager's own units; surface()
+ * answers its size in pixels, its scale, the formats the window shows and the forms it lends its place in, which for a
+ * lent place is the same object each time it is asked while the window lives.
  *
  * A window can be given a draw list to show, and then draws it itself: when it is shown the list, when told to redraw,
  * and whenever its size in pixels or its scale changes. A window shown no list draws nothing. Once it is closed it is
