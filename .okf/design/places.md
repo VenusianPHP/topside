@@ -697,29 +697,39 @@ $window->show();                                 // on screen, with its first fr
 * **The texture and the framebuffer are the kind's,** made at `attach()`, made again when the pixel size changes, and deleted at `release()`.
 * **The old package's code** stays in `deprecated/` as Angel moved it. Its key maps and input classes move with the input design.
 
-## The other two stagers
+## The SDL3 stager
 
-Each is written in full when its turn comes, with its own kinds.
-
-| Stager | Showing a CPU frame | Its format |
-|---|---|---|
-| AppKit | as the AppKit canvas: an image over the frame's memory, set as the content view's layer contents | BGRA premultiplied |
-| SDL3 | a surface over the frame's memory with `SDL_CreateSurfaceFrom()`, blitted to the window's own surface, then `SDL_UpdateWindowSurfaceRects()` | what the window's surface reports |
-
-## The AppKit stager
-
-**Status: draft, for Angel to read.** It lives in `jovian/venusian-appkit`, beside the toolkit adapter, and uses `ext-appkit` only. macOS only.
+**Status: being built.** Ordered by Angel on 2026-12-02: "surface kind only in the fresh jovian I setup for it". It lives in `jovian/venusian-sdl3`, on Angel's scaffold, and uses `ext-sdl3` only. macOS and Linux.
 
 | Piece | What it is |
 |---|---|
-| the provider | also registers `appkit` with topside's `windows` manager |
-| `AppkitStager` | starts the application through the package's own `Appkit` class (activation policy, `finishLaunching()`), which the toolkit adapter already uses; `open()` makes the window; `pump()` is `Appkit::pump(0)`, a turn of AppKit's event queue without waiting |
-| `AppkitStagedWindow` | an `NSWindow` with a title bar, opened hidden, whose content view is layer-backed. Pixel size and scale from the content view's backing conversion; one format, BGRA premultiplied |
+| the package's config | the kind of surface, `env('SDL3_SURFACE', 'surface')` |
+| the provider | registers `sdl3` with topside's `windows` manager, and the package's surface manager |
+| the stager | `SDL_Init()` for video once, at the first window; `open()` makes a hidden window with the configured kind; `pump()` drains `SDL_PollEvent()` and hands each window its own events |
+| the window | size from `SDL_GetWindowSize()`, pixel size from `SDL_GetWindowSizeInPixels()`, scale from `SDL_GetWindowPixelDensity()`, the ratio of the two; a close request closes it; a change of size, pixel size or display scale calls `sizeChanged()` |
+| the surface manager and contract | the package's own, as the GLFW package has them, with one driver: `surface` |
 
-* **Showing a frame is the AppKit canvas's way:** an image over the frame's memory through a direct data provider, set as the layer's contents at the backing scale. The canvas and the window share that code in one trait of the package.
-* **What it hears:** the window's resize, backing-properties and screen notifications call `sizeChanged()`; its will-close notification calls `closed()`. AppKit closes a window outside any restriction GLFW has, so nothing is deferred.
-* **One kind of surface, so no config key.** A second kind arrives with the GPU engines, and the key arrives with it.
-* **In an application that also runs the AppKit toolkit,** both pump the same `NSApplication`. A turn that finds no event does nothing, so the two do not conflict.
+* **The `surface` kind is SDL's own way to show memory:** a surface made over the frame's address with `SDL_CreateSurfaceFrom()`, with no blending, blitted to the window's surface with `SDL_BlitSurface()`, the changed rects only, then `SDL_UpdateWindowSurfaceRects()`. SDL converts to the window surface's format itself. Its formats: BGRA premultiplied, then RGBA premultiplied.
+* **The window's surface is asked for again after a change of size,** as SDL makes a new one.
+* **The `opengl`, `vulkan` and `metal` kinds** are built with the GPU engines. Every call they need is bound today.
+* **The demo:** the staged demo application with `WINDOW_DRIVER=sdl3`, on the Mac and the gaming PC.
+
+## The AppKit stager
+
+**Status: being built.** Ordered by Angel on 2026-12-02: "layer driver only on appkit to stage the window demo with blend2d". It lives in `jovian/venusian-appkit`, beside the toolkit adapter, and uses `ext-appkit` only. macOS only.
+
+| Piece | What it is |
+|---|---|
+| `config/appkit.php` | gains `backend.stage.surface`, `env('APPKIT_SURFACE', 'layer')` |
+| the provider | also registers `appkit` with topside's `windows` manager, and the package's surface manager |
+| `AppkitStager` | starts the application through the package's own `Appkit` class (activation policy, `finishLaunching()`), which the toolkit adapter already uses; `open()` makes the window with the configured kind; `pump()` is `Appkit::pump(0)`, a turn of AppKit's event queue without waiting |
+| `AppkitStagedWindow` | an `NSWindow` with a title bar, opened hidden, with a content view. Pixel size and scale from the content view's backing conversion; formats and the showing of a frame are its kind's |
+| `AppkitSurfaceManager`, `AppkitSurface` | the package's own manager and contract for a kind, as the GLFW package has them, with one driver: `layer` |
+
+* **The `layer` kind is the AppKit canvas's way:** the content view is layer-backed; an image over the frame's memory through a direct data provider is set as the layer's contents at the backing scale. One format, BGRA premultiplied. The canvas and the kind share that code in one trait of the package.
+* **What the window hears:** its delegate's `windowWillClose:` calls `closed()`, as the toolkit window's does; the resize, backing-properties and screen notifications call `sizeChanged()`. AppKit has no rule against closing a window from its own callbacks, so nothing is deferred.
+* **The `metal`, `vulkan` and `opengl` kinds** are built with the GPU engines. Every call they need is bound today.
+* **In an application that also runs the AppKit toolkit,** the session and the stager share the package's one `Appkit` object, held once for the process. Every event then passes through one dispatch, whoever pumps, and the application leaves the Dock only when the last of the two lets go.
 * **The demo:** the staged demo application with `WINDOW_DRIVER=appkit`, on the Mac.
 
 ## The order it is built in

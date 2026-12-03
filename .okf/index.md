@@ -13,6 +13,7 @@ okf_version: "0.2"
 * [Menu runtime](architecture/menu-runtime.md) - How a window's bar is worked out, shown and answered, what an adapter implements, and where a bad menu is caught. All four adapters have a bar.
 * [Graphics](architecture/graphics.md) - What exists of the Graphics component - the contracts and operand contracts, DrawList, the recorder manager with its php and c drivers, the rules every driver shares, what a driver supplies, and what both drivers measured.
 * [Pixel formats](architecture/formats.md) - The format vocabulary - FormatSpec, its parts and their defaults, what it refuses so that one format has one spelling, its palette's rules, equals(), key(), describe(), what its bytes address (granularity() and rowBytes()) and the four named formats.
+* [GPU](architecture/gpu.md) - What exists of the GPU component - the contracts of one abstract graphics card, the enums and the value classes, the manager, the facade and the config; no driver.
 * [Engines](architecture/engines.md) - What exists of the Engines component - the contracts, the request and the response, the drawing kernel and its pipelines, the rules a pipeline enforces, what a driver extends, the offscreen surface, and the config.
 * [Targets](architecture/targets.md) - What exists of the Targets component - the Target contract, the Presenter that draws a list on a target, ShowsDrawList, the pixel muxer's contract, its dither word, its two refusals and its config.
 * [Windows](architecture/windows.md) - What exists of the Windows component - the staged window and stager contracts, the abstract StagedWindow with its four hooks, WindowManager and the Windows facade, the stager poller on the event loop, the WindowClosed mail, the refusals and the config.
@@ -24,6 +25,7 @@ okf_version: "0.2"
 * [Engines](design/engines.md) - The design for the first engines, approved, with revision 2, approved: a frame drawn as a request through middleware to a driver, by a drawing kernel; Blend2D, PlutoVG and ThorVG as drivers, Vulkan and Mindbrix deferred; what an engine and its frame are, how an engine says what it cannot draw, the shader debt, and the stages.
 * [Graphics](design/graphics.md) - The design for the Graphics component, approved, with revision 3 (a path gives its memory; the php driver on FFI memory) and revision 2: a recorded frame as a program topside defines, operand contracts, DrawList, a recorder manager and its drivers, and the build stages.
 * [The places a frame goes](design/places.md) - The design for Targets, Windows, Panels and the toolkit canvas, a draft written one section at a time: what is agreed so far, and pixel muxing, approved - a format as a FormatSpec, the muxer with its c, php and auto drivers, when it joins a pipeline, how regions survive it, and how it converts.
+* [The GPU component](design/gpu.md) - The design for `Surface\Gpu`, approved 2026-12-02: one abstract graphics card with a driver for each GPU API, a shader handed over once for each language, presenting into a lent place and reading back, how an engine sits on it, the shader debt, and the stages.
 * [Menu bars](design/menus.md) - The design for menu bars, approved 2026-11-22 - definition DTOs, the runtime that shows them, how a window's bar is chosen, standard items, mail, the build stages, and the approved proposals.
 
 # Runbooks
@@ -32,4 +34,4 @@ okf_version: "0.2"
 
 # API
 
-* [Config](api/config.md) - config/toolkits.php, config/graphics.php, config/engines.php, config/targets.php, config/windows.php and config/presentation.php keys - which toolkit runs, which recorder records, which engine draws and the middleware every pipeline runs, the muxer and its dither, which stager opens staged windows, the first window's size.
+* [Config](api/config.md) - config/toolkits.php, config/graphics.php, config/engines.php, config/gpu.php, config/targets.php, config/windows.php and config/presentation.php keys - which toolkit runs, which recorder records, which engine draws and the middleware every pipeline runs, which GPU driver gives the device, the muxer and its dither, which stager opens staged windows, the first window's size.

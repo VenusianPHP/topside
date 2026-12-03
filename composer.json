@@ -36,6 +36,7 @@
     "replace": {
         "venusian-surface/contracts": "self.version",
         "venusian-surface/engines": "self.version",
+        "venusian-surface/gpu": "self.version",
         "venusian-surface/graphics": "self.version",
         "venusian-surface/nuts-and-bolts": "self.version",
         "venusian-surface/panels": "self.version",
