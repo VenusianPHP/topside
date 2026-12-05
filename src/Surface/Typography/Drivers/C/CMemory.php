@@ -9,6 +9,7 @@ use LetterKept;
 use Surface\Contracts\NutsAndBolts\FillRule;
 use Surface\Contracts\Typography\MaskDepth;
 use Surface\Contracts\Typography\TypographyException;
+use Surface\NutsAndBolts\FontSource;
 use Surface\NutsAndBolts\GlyphMask;
 use Surface\NutsAndBolts\OutlineMemory;
 use ValueError;
@@ -44,6 +45,26 @@ final class CMemory
             return $call();
         } catch (LetterException|ValueError $refusal) {
             throw new TypographyException($refusal->getMessage(), 0, $refusal);
+        }
+    }
+
+    /**
+     * What a call that reads a face's glyphs answers, its refusal as a TypographyException naming the face's source:
+     * "Cannot read <key>: <the extension's refusal>".
+     *
+     * @template T
+     *
+     * @param Closure(): T $call
+     * @return T
+     *
+     * @throws TypographyException When the extension refuses what it was handed.
+     */
+    public static function read(FontSource $source, Closure $call): mixed
+    {
+        try {
+            return $call();
+        } catch (LetterException|ValueError $refusal) {
+            throw new TypographyException("Cannot read {$source->key()}: {$refusal->getMessage()}", 0, $refusal);
         }
     }
 

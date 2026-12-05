@@ -5,7 +5,7 @@ namespace Surface\Typography\Drivers\PHP;
 use Surface\Contracts\Typography\TypographyException;
 
 /**
- * Horizontal metrics ('hmtx' + optional 'HVAR'), matching ext-letters' src/hmtx.c.
+ * Horizontal metrics, 'hmtx' with 'HVAR' at a variable face's coordinates, read as the c shaper reads them.
  */
 final class PHPHmtx
 {
@@ -37,14 +37,19 @@ final class PHPHmtx
             $ivsOff = $hvar->u32(4);
             $advOff = $hvar->u32(8);
             if ($version === 0x00010000 && ! is_null($ivsOff) && ! is_null($advOff) && $ivsOff < $hvar->length) {
+                // A store that does not hold leaves the advances as hmtx has them; a map that does not hold leaves
+                // the glyph number as the inner index, as the c shaper reads them.
                 try {
                     $hvarIvs = PHPItemVariationStore::read($hvar, $ivsOff, $axisCount, 'HVAR');
-                    if ($advOff !== 0 && $advOff < $hvar->length) {
-                        $advMap = $hvarIvs->readMap($hvar, $advOff, 'HVAR');
-                    }
                 } catch (TypographyException) {
                     $hvarIvs = null;
-                    $advMap = null;
+                }
+                if (! is_null($hvarIvs) && $advOff !== 0 && $advOff < $hvar->length) {
+                    try {
+                        $advMap = $hvarIvs->readMap($hvar, $advOff, 'HVAR');
+                    } catch (TypographyException) {
+                        $advMap = null;
+                    }
                 }
             }
         }

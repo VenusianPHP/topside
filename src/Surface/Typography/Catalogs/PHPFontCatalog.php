@@ -2,6 +2,7 @@
 
 namespace Surface\Typography\Catalogs;
 
+use Closure;
 use Surface\Contracts\Typography\FontCatalog;
 use Surface\Contracts\Typography\FontSlant;
 use Surface\Contracts\Typography\TypographyException;
@@ -15,7 +16,8 @@ use Surface\Typography\Drivers\PHP\PHPVariation;
 
 /**
  * Pure-PHP OpenType font catalog over typography.files: reads name, OS/2, head, fvar and cmap with the exact same
- * matching, covering and describe rules as ext-letters' LetterCatalog.
+ * matching, covering and describe rules as ext-letters' LetterCatalog. Files and directories are read through PHP's
+ * streams, so open_basedir holds; a directory is walked by name in byte order and entered once in a walk.
  */
 final class PHPFontCatalog implements FontCatalog
 {
@@ -40,17 +42,18 @@ final class PHPFontCatalog implements FontCatalog
     public function __construct(array $files = [])
     {
         foreach ($files as $path) {
-            if (! is_string($path) || $path === '') {
-                throw new TypographyException('Each catalog path must be a non-empty string.');
+            if (! is_string($path) || $path === '' || str_contains($path, "\0")) {
+                throw new TypographyException('Each catalog path is a string that is not empty and has no NUL byte.');
             }
+        }
+        foreach ($files as $path) {
             $this->add($path);
         }
     }
 
     public function match(FontRequest $request): FontSource
     {
-        foreach ($request->families as $family) {
-            $want = strtolower($family);
+        foreach (self::asked($request) as $want) {
             $best = null;
             $bestWd = 0.0;
             $bestWght = 0.0;
@@ -90,7 +93,7 @@ final class PHPFontCatalog implements FontCatalog
         if ($skip < 0) {
             throw new TypographyException("Skip {$skip} cannot be negative.");
         }
-        $wanted = array_map('strtolower', $request->families);
+        $wanted = self::asked($request);
         $nFamilies = count($wanted);
         $rows = [];
         foreach ($this->entries as $idx => $entry) {
@@ -123,20 +126,23 @@ final class PHPFontCatalog implements FontCatalog
 
     public function describe(FontSource $source): FontRequest
     {
+        if ($source->index > 0xFFFFFFFF || str_contains($source->path, "\0")) {
+            throw new TypographyException("Cannot describe {$source->key()}: a face is a path with no NUL byte and an index from 0 to 4294967295.");
+        }
         foreach ($this->entries as $entry) {
             if ($entry['index'] === $source->index && $entry['path'] === $source->path) {
                 return new FontRequest([$entry['family']], $entry['weight'], $entry['slant']);
             }
         }
         try {
-            $file = PHPFontBytes::readFile($source->path);
-            $sfnt = PHPSfnt::open($file, $source->index);
-            $head = $sfnt->table('head');
-            if (is_null($head) || is_null($head->u16(18)) || is_null($head->u16(44)) || is_null($head->i16(50))) {
-                throw new TypographyException("The face has no valid 'head' table.");
+            $bytes = self::read($source->path);
+            if (is_null($bytes)) {
+                throw new TypographyException("The file {$source->path} could not be opened.");
             }
+            $sfnt = PHPSfnt::open(PHPFontBytes::of($bytes), $source->index);
+            $macStyle = self::macStyle($sfnt);
             $family = PHPName::family($sfnt);
-            [$weight, $slant] = self::extractWeightSlant($sfnt, $head->u16(44));
+            [$weight, $slant] = self::extractWeightSlant($sfnt, $macStyle);
 
             return new FontRequest([$family], $weight, $slant);
         } catch (TypographyException $refusal) {
@@ -157,51 +163,76 @@ final class PHPFontCatalog implements FontCatalog
         return $list;
     }
 
+    /** Indexes one path of the constructor: a directory walked, or a file that must be a font. */
     private function add(string $path): void
     {
-        if (! file_exists($path)) {
-            throw new TypographyException("Cannot read '{$path}': no such file or directory.");
+        $stat = self::quietly(static fn (): array|false => stat($path));
+        if ($stat === false) {
+            throw new TypographyException("The file {$path} could not be opened.");
         }
-        if (is_dir($path)) {
-            $this->addDir($path);
+        if (($stat['mode'] & 0170000) === 0040000) {
+            $walk = [];
+            self::entered($walk, $stat);
+            $this->addDir($path, $walk);
 
             return;
         }
-        $this->addFile($path, true);
+        $bytes = self::read($path);
+        if (is_null($bytes)) {
+            throw new TypographyException("The file {$path} could not be opened.");
+        }
+        $this->addBytes($path, $bytes, true);
     }
 
-    private function addDir(string $dir): void
+    /**
+     * Indexes every font file under a directory, by name in byte order, a subdirectory where its name falls. A file
+     * that cannot be opened or is no font is passed over; a directory this walk entered already is not entered again.
+     *
+     * @param array<string, true> $walk the directories the walk has entered, by device and inode
+     */
+    private function addDir(string $dir, array &$walk): void
     {
-        $items = @scandir($dir);
-        if ($items === false) {
-            throw new TypographyException("Cannot open directory '{$dir}'.");
+        $handle = self::quietly(static fn (): mixed => opendir($dir));
+        if ($handle === false) {
+            throw new TypographyException("The directory {$dir} could not be opened.");
         }
-        sort($items, SORT_STRING);
-        $prefix = rtrim($dir, '/').'/';
-        foreach ($items as $name) {
-            if ($name === '.' || $name === '..') {
+        $names = [];
+        while (($name = readdir($handle)) !== false) {
+            if ($name !== '.' && $name !== '..') {
+                $names[] = $name;
+            }
+        }
+        closedir($handle);
+        usort($names, strcmp(...));
+        $prefix = $dir === '' || ! str_ends_with($dir, '/') ? $dir.'/' : $dir;
+        foreach ($names as $name) {
+            $child = $prefix.$name;
+            $stat = self::quietly(static fn (): array|false => stat($child));
+            if ($stat === false) {
                 continue;
             }
-            $child = $prefix.$name;
-            if (is_dir($child)) {
-                $this->addDir($child);
-            } elseif (is_file($child)) {
-                $this->addFile($child, false);
+            $type = $stat['mode'] & 0170000;
+            if ($type === 0040000) {
+                if (! self::entered($walk, $stat)) {
+                    $this->addDir($child, $walk);
+                }
+            } elseif ($type === 0100000) {
+                $bytes = self::read($child);
+                if (! is_null($bytes)) {
+                    $this->addBytes($child, $bytes, false);
+                }
             }
         }
     }
 
-    private function addFile(string $path, bool $strict): void
+    /**
+     * Indexes each face of a file's bytes that has a glyph table a face reads, a 'head' and a family name. A file that
+     * is no OpenType font or collection, or a collection whose bytes cannot hold the faces it says it has, is refused
+     * when it was given ($strict) and passed over when it was found in a directory.
+     */
+    private function addBytes(string $path, string $bytes, bool $strict): void
     {
-        try {
-            $file = PHPFontBytes::readFile($path);
-        } catch (TypographyException $refusal) {
-            if ($strict) {
-                throw $refusal;
-            }
-
-            return;
-        }
+        $file = PHPFontBytes::of($bytes);
         $magic = $file->u32(0);
         if (is_null($magic) || ! in_array($magic, [0x00010000, 0x4F54544F, 0x74727565, 0x74797031, 0x74746366], true)) {
             if ($strict) {
@@ -211,7 +242,7 @@ final class PHPFontCatalog implements FontCatalog
             return;
         }
         try {
-            $faces = $magic === 0x74746366 ? ($file->u32(8) ?? 0) : 1;
+            $faces = PHPSfnt::faceCount($file);
         } catch (TypographyException $refusal) {
             if ($strict) {
                 throw $refusal;
@@ -222,51 +253,133 @@ final class PHPFontCatalog implements FontCatalog
         for ($i = 0; $i < $faces; $i++) {
             try {
                 $sfnt = PHPSfnt::open($file, $i);
-                $head = $sfnt->table('head');
-                if (is_null($head) || is_null($head->u16(18)) || is_null($head->u16(44)) || is_null($head->i16(50))) {
+                $outlines = (! is_null($sfnt->table('glyf')) && ! is_null($sfnt->table('loca')))
+                    || ! is_null($sfnt->table('CFF '))
+                    || ! is_null($sfnt->table('CFF2'));
+                if (! $outlines) {
                     continue;
                 }
-                $upem = $head->u16(18);
-                if ($upem < 16 || $upem > 16384) {
-                    continue;
-                }
+                $macStyle = self::macStyle($sfnt);
                 $family = PHPName::family($sfnt);
-                [$weight, $slant] = self::extractWeightSlant($sfnt, $head->u16(44));
-                $hasWght = false;
-                $wghtMin = 0.0;
-                $wghtDef = 0.0;
-                $wghtMax = 0.0;
-                try {
-                    foreach (PHPVariation::readFvar($sfnt) as $axis) {
-                        if ($axis['tag'] === 0x77676874) {
-                            $hasWght = true;
-                            $wghtMin = $axis['minimum'] / 65536.0;
-                            $wghtDef = $axis['def'] / 65536.0;
-                            $wghtMax = $axis['maximum'] / 65536.0;
-                            break;
-                        }
-                    }
-                } catch (TypographyException) {
-                }
-                $cmap = PHPCmap::read($sfnt);
-                $ranges = is_null($cmap) ? [] : $cmap->ranges();
-                $this->entries[] = [
-                    'path' => $path,
-                    'index' => $i,
-                    'family' => $family,
-                    'familyLower' => strtolower($family),
-                    'weight' => $weight,
-                    'slant' => $slant,
-                    'hasWght' => $hasWght,
-                    'wghtMin' => $wghtMin,
-                    'wghtDef' => $wghtDef,
-                    'wghtMax' => $wghtMax,
-                    'ranges' => $ranges,
-                ];
             } catch (TypographyException) {
                 continue;
             }
+            [$weight, $slant] = self::extractWeightSlant($sfnt, $macStyle);
+            $hasWght = false;
+            $wghtMin = 0.0;
+            $wghtDef = 0.0;
+            $wghtMax = 0.0;
+            try {
+                foreach (PHPVariation::readFvar($sfnt) as $axis) {
+                    if ($axis['tag'] === 0x77676874) {
+                        $hasWght = true;
+                        $wghtMin = $axis['minimum'] / 65536.0;
+                        $wghtDef = $axis['def'] / 65536.0;
+                        $wghtMax = $axis['maximum'] / 65536.0;
+                        break;
+                    }
+                }
+            } catch (TypographyException) {
+                $hasWght = false;
+            }
+            $cmap = PHPCmap::read($sfnt);
+            $this->entries[] = [
+                'path' => $path,
+                'index' => $i,
+                'family' => $family,
+                'familyLower' => strtolower($family),
+                'weight' => $weight,
+                'slant' => $slant,
+                'hasWght' => $hasWght,
+                'wghtMin' => $wghtMin,
+                'wghtDef' => $wghtDef,
+                'wghtMax' => $wghtMax,
+                'ranges' => is_null($cmap) ? [] : $cmap->ranges(),
+            ];
         }
+    }
+
+    /** The bytes of the file at a path, read through PHP's streams; null when it cannot be opened. */
+    private static function read(string $path): ?string
+    {
+        $stream = self::quietly(static fn (): mixed => fopen($path, 'rb'));
+        if ($stream === false) {
+            return null;
+        }
+        $bytes = self::quietly(static fn (): string|false => stream_get_contents($stream));
+        fclose($stream);
+
+        return $bytes === false ? '' : $bytes;
+    }
+
+    /**
+     * What a stream call answers, its warnings unraised: a path that cannot be opened or stat()ed is answered by the
+     * call's false, as the C's stream calls answer it.
+     *
+     * @template T
+     *
+     * @param Closure(): T $call
+     * @return T
+     */
+    private static function quietly(Closure $call): mixed
+    {
+        set_error_handler(static fn (): bool => true);
+        try {
+            return $call();
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    /**
+     * Whether a walk has entered the directory of this stat() already, by its device and inode; if not, it is now
+     * counted as entered.
+     *
+     * @param array<string, true> $walk
+     * @param array{dev: int, ino: int} $stat
+     */
+    private static function entered(array &$walk, array $stat): bool
+    {
+        $key = $stat['dev'].':'.$stat['ino'];
+        if (isset($walk[$key])) {
+            return true;
+        }
+        $walk[$key] = true;
+
+        return false;
+    }
+
+    /**
+     * The 'head' table's macStyle, refused as ext-letters' head reader refuses a face: no 'head', one short of the
+     * fields it reads, or units per em outside 16 to 16384.
+     */
+    private static function macStyle(PHPSfnt $sfnt): int
+    {
+        $head = $sfnt->table('head');
+        if (is_null($head)) {
+            throw new TypographyException("The face has no 'head' table.");
+        }
+        $upem = $head->u16(18);
+        $macStyle = $head->u16(44);
+        if (is_null($upem) || is_null($macStyle) || is_null($head->i16(50))) {
+            throw new TypographyException("The 'head' table is {$head->length} bytes, short of the 54 it holds.");
+        }
+        if ($upem < 16 || $upem > 16384) {
+            throw new TypographyException("The 'head' table's units per em, {$upem}, lies outside 16 to 16384.");
+        }
+
+        return $macStyle;
+    }
+
+    /**
+     * The families a request asks for, in ASCII lower case, as the c catalog compares a family byte by byte, ASCII
+     * letters in either case.
+     *
+     * @return list<string>
+     */
+    private static function asked(FontRequest $request): array
+    {
+        return array_map(strtolower(...), $request->families);
     }
 
     /** @return array{int, FontSlant} */

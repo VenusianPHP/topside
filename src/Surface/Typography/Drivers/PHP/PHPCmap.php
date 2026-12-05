@@ -34,7 +34,10 @@ final class PHPCmap
             $platform = $t->u16($rec);
             $encoding = $t->u16($rec + 2);
             $offset = $t->u32($rec + 4);
-            if (is_null($offset) || $offset >= $t->length) {
+            if (is_null($offset)) {
+                break;
+            }
+            if ($offset >= $t->length) {
                 continue;
             }
             $sub = $t->sub($offset, $t->length - $offset);
@@ -71,7 +74,7 @@ final class PHPCmap
         return match ($this->format) {
             12 => $this->format12_13($cp, false),
             13 => $this->format12_13($cp, true),
-            4 => $this->format4($cp),
+            4 => $this->format4($this->format4Layout(), $cp),
             6 => $this->format6($cp),
             0 => $cp >= 0 && $cp < 256 ? ($this->subtable->u8(6 + $cp) ?? 0) : 0,
             default => 0,
@@ -158,14 +161,24 @@ final class PHPCmap
         return [0, 0];
     }
 
-    /** @return list<array{int, int}> Sorted merged inclusive [start, end] ranges mapped to non-zero glyphs. */
+    /**
+     * The code points the subtable maps to a glyph other than 0, as sorted inclusive [start, end] ranges joined where
+     * they touch, with ext-letters' src/cmap.c lt_cmap_ranges() in 32-bit arithmetic: format 12 and 13 by their groups,
+     * format 6 and 0 each code point, and format 4 each code point from 0 to 0xFFFF asked of glyph()'s lookup once, so
+     * its coverage is what that lookup maps and costs 65,536 lookups whatever the segments say.
+     *
+     * @return list<array{int, int}>
+     */
     public function ranges(): array
     {
         $raw = [];
         if ($this->format === 12 || $this->format === 13) {
-            $num = $this->subtable->u32(12) ?? 0;
+            $num = $this->subtable->u32(12);
+            if (is_null($num)) {
+                return [];
+            }
             if ($num * 12 + 16 > $this->subtable->length) {
-                $num = intdiv(max(0, $this->subtable->length - 16), 12);
+                $num = intdiv($this->subtable->length - 16, 12);
             }
             for ($i = 0; $i < $num; $i++) {
                 $at = 16 + $i * 12;
@@ -177,62 +190,32 @@ final class PHPCmap
                 }
                 if ($this->format === 13) {
                     if ($glyph !== 0) {
-                        $raw[] = [$start, $end];
+                        self::push($raw, $start, $end);
                     }
                 } else {
-                    $s = $glyph === 0 ? $start + 1 : $start;
-                    if ($s <= $end) {
-                        $raw[] = [$s, $end];
+                    // A group whose first code point maps to glyph 0 covers from the next; one of a single such code
+                    // point covers nothing.
+                    if ($glyph !== 0 || $start !== $end) {
+                        self::push($raw, $glyph === 0 ? $start + 1 : $start, $end);
                     }
                 }
             }
         } elseif ($this->format === 4) {
-            $segX2 = $this->subtable->u16(6);
-            if (! is_null($segX2) && $segX2 >= 2 && ($segX2 & 1) === 0) {
-                $segCount = intdiv($segX2, 2);
-                $endOff = 14;
-                $startOff = $endOff + $segCount * 2 + 2;
-                $deltaOff = $startOff + $segCount * 2;
-                $rangeOff = $deltaOff + $segCount * 2;
-                if ($rangeOff + $segCount * 2 <= $this->subtable->length) {
-                    for ($i = 0; $i < $segCount; $i++) {
-                        $start = $this->subtable->u16($startOff + $i * 2);
-                        $end = $this->subtable->u16($endOff + $i * 2);
-                        $delta = $this->subtable->u16($deltaOff + $i * 2);
-                        $roff = $this->subtable->u16($rangeOff + $i * 2);
-                        if ($start > $end || ($start === 0xFFFF && $end === 0xFFFF)) {
-                            continue;
-                        }
-                        if ($roff === 0) {
-                            $zero = (0 - $delta) & 0xFFFF;
-                            if ($zero >= $start && $zero <= $end) {
-                                if ($zero > $start) {
-                                    $raw[] = [$start, $zero - 1];
-                                }
-                                if ($zero < $end) {
-                                    $raw[] = [$zero + 1, $end];
-                                }
-                            } else {
-                                $raw[] = [$start, $end];
-                            }
-                        } else {
-                            $runStart = -1;
-                            for ($cp = $start; $cp <= $end; $cp++) {
-                                $gid = $this->subtable->u16($rangeOff + $i * 2 + $roff + ($cp - $start) * 2);
-                                $mapped = ! is_null($gid) && $gid !== 0 && (($gid + $delta) & 0xFFFF) !== 0;
-                                if ($mapped && $runStart < 0) {
-                                    $runStart = $cp;
-                                } elseif (! $mapped && $runStart >= 0) {
-                                    $raw[] = [$runStart, $cp - 1];
-                                    $runStart = -1;
-                                }
-                            }
-                            if ($runStart >= 0) {
-                                $raw[] = [$runStart, $end];
-                            }
-                        }
-                    }
+            $layout = $this->format4Layout();
+            $runStart = 0;
+            $inRun = false;
+            for ($cp = 0; $cp <= 0xFFFF; $cp++) {
+                $mapped = $this->format4($layout, $cp) !== 0;
+                if ($mapped && ! $inRun) {
+                    $runStart = $cp;
+                    $inRun = true;
+                } elseif (! $mapped && $inRun) {
+                    self::push($raw, $runStart, $cp - 1);
+                    $inRun = false;
                 }
+            }
+            if ($inRun) {
+                self::push($raw, $runStart, 0xFFFF);
             }
         } elseif ($this->format === 6) {
             $first = $this->subtable->u16(6);
@@ -241,7 +224,7 @@ final class PHPCmap
                 for ($i = 0; $i < $cnt; $i++) {
                     $gid = $this->subtable->u16(10 + $i * 2);
                     if (! is_null($gid) && $gid !== 0) {
-                        $raw[] = [$first + $i, $first + $i];
+                        self::push($raw, $first + $i, $first + $i);
                     }
                 }
             }
@@ -249,7 +232,7 @@ final class PHPCmap
             for ($cp = 0; $cp < 256; $cp++) {
                 $gid = $this->subtable->u8(6 + $cp);
                 if (! is_null($gid) && $gid !== 0) {
-                    $raw[] = [$cp, $cp];
+                    self::push($raw, $cp, $cp);
                 }
             }
         }
@@ -258,17 +241,18 @@ final class PHPCmap
             return $raw;
         }
         usort($raw, static fn (array $a, array $b): int => $a[0] <=> $b[0] ?: $a[1] <=> $b[1]);
-        $merged = [$raw[0]];
+        $w = 0;
         for ($i = 1, $n = count($raw); $i < $n; $i++) {
-            $last = count($merged) - 1;
-            if ($raw[$i][0] <= $merged[$last][1] + 1) {
-                $merged[$last][1] = max($merged[$last][1], $raw[$i][1]);
+            if ($raw[$i][0] <= $raw[$w][1] + 1) {
+                if ($raw[$i][1] > $raw[$w][1]) {
+                    $raw[$w][1] = $raw[$i][1];
+                }
             } else {
-                $merged[] = $raw[$i];
+                $raw[++$w] = $raw[$i];
             }
         }
 
-        return $merged;
+        return array_slice($raw, 0, $w + 1);
     }
 
     /** @param list<array{int, int}> $ranges */
@@ -327,14 +311,42 @@ final class PHPCmap
         return 0;
     }
 
-    private function format4(int $cp): int
+    /**
+     * A range [start, end] added to those found, joined with the last one where it touches or overlaps it, the end
+     * past it kept in 32 bits as src/cmap.c keeps it.
+     *
+     * @param list<array{int, int}> $ranges
+     */
+    private static function push(array &$ranges, int $start, int $end): void
     {
-        if ($cp < 0 || $cp > 0xFFFF) {
-            return 0;
+        if ($start > $end) {
+            return;
         }
+        $last = count($ranges) - 1;
+        if ($last >= 0 && $start <= $ranges[$last][1] + 1 && $end >= $ranges[$last][0]) {
+            if ($end > $ranges[$last][1]) {
+                $ranges[$last][1] = $end;
+            }
+            if ($start < $ranges[$last][0]) {
+                $ranges[$last][0] = $start;
+            }
+
+            return;
+        }
+        $ranges[] = [$start, $end];
+    }
+
+    /**
+     * Where a format 4 subtable's arrays start: the segment count and the offsets of endCode, startCode, idDelta and
+     * idRangeOffset; null when its segCountX2 is not even and 2 or more, or its arrays run past it.
+     *
+     * @return array{int, int, int, int, int}|null
+     */
+    private function format4Layout(): ?array
+    {
         $segX2 = $this->subtable->u16(6);
         if (is_null($segX2) || $segX2 < 2 || ($segX2 & 1) !== 0) {
-            return 0;
+            return null;
         }
         $segCount = intdiv($segX2, 2);
         $endOff = 14;
@@ -342,8 +354,24 @@ final class PHPCmap
         $deltaOff = $startOff + $segCount * 2;
         $rangeOff = $deltaOff + $segCount * 2;
         if ($rangeOff + $segCount * 2 > $this->subtable->length) {
+            return null;
+        }
+
+        return [$segCount, $endOff, $startOff, $deltaOff, $rangeOff];
+    }
+
+    /**
+     * The glyph of a code point in a format 4 subtable: the first segment whose end is at or past it, which must hold
+     * it, then idDelta, or the glyph id idRangeOffset points to and idDelta, each modulo 65536.
+     *
+     * @param array{int, int, int, int, int}|null $layout
+     */
+    private function format4(?array $layout, int $cp): int
+    {
+        if ($cp < 0 || $cp > 0xFFFF || is_null($layout)) {
             return 0;
         }
+        [$segCount, $endOff, $startOff, $deltaOff, $rangeOff] = $layout;
         $lo = 0;
         $hi = $segCount;
         while ($lo < $hi) {
@@ -398,7 +426,7 @@ final class PHPCmap
             } else {
                 $glyph = $this->subtable->u32($at + 8);
 
-                return $is13 ? $glyph : $glyph + ($cp - $start);
+                return $is13 ? $glyph : ($glyph + ($cp - $start)) & 0xFFFFFFFF;
             }
         }
 

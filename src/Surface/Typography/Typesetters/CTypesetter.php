@@ -129,7 +129,7 @@ final class CTypesetter implements Typesetter
         $glyphs = self::glyphs($run);
         $keep = $this->keep($run->face());
         $size = $run->size();
-        $path = CMemory::ask(static fn (): ?LetterPath => $glyphs->outline($keep, $size, $rule === FillRule::EVEN_ODD));
+        $path = CMemory::read($run->face()->source(), static fn (): ?LetterPath => $glyphs->outline($keep, $size, $rule === FillRule::EVEN_ODD));
 
         return is_null($path) ? null : new PathMemory($path->kindsAddress(), $path->segments(), $path->numbersAddress(), $path->count(), $path);
     }
@@ -142,7 +142,7 @@ final class CTypesetter implements Typesetter
         if (is_null($this->joined)) {
             $masks = $this->masks;
 
-            return CMemory::mask(CMemory::ask(static fn (): LetterCoverage => $glyphs->mask($keep, $masks, $size, $scale, $depth->value)));
+            return CMemory::mask(CMemory::read($run->face()->source(), static fn (): LetterCoverage => $glyphs->mask($keep, $masks, $size, $scale, $depth->value)));
         }
 
         return $this->joined->mask(
@@ -162,7 +162,7 @@ final class CTypesetter implements Typesetter
         $keep = $this->keep($run->face());
         $size = $run->size();
 
-        return CMemory::ask(static fn (): ?array => $glyphs->ink($keep, $size));
+        return CMemory::read($run->face()->source(), static fn (): ?array => $glyphs->ink($keep, $size));
     }
 
     /** What is kept of a face, made the first time it is asked for and gone with the face. */

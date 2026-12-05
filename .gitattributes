@@ -5,3 +5,4 @@
 /AGENTS.md export-ignore
 /.editorconfig export-ignore
 /.gitignore export-ignore
+/tools export-ignore

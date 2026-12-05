@@ -14,20 +14,23 @@ use Surface\Typography\Drivers\PHP\PHPGsub;
 use Surface\Typography\Drivers\PHP\PHPHmtx;
 use Surface\Typography\Drivers\PHP\PHPKern;
 use Surface\Typography\Drivers\PHP\PHPOpenTypeLayout;
-use Surface\Typography\Drivers\PHP\PHPScriptTable;
+use Surface\Typography\Drivers\PHP\PHPUnicodeTables;
 use Surface\Typography\Drivers\PHP\PHPSfnt;
 use Surface\Typography\Drivers\PHP\PHPShapedBuffer;
 use Surface\Typography\Drivers\PHP\PHPVariation;
 
 /**
- * Pure-PHP OpenType shaper (cmap + format 14 UVS, hmtx + HVAR, GDEF, all 8 GSUB lookup types, all 9 GPOS lookup types,
- * and OpenType/Apple kern fallback), matching the 'c' driver bit for bit without loading any C extension.
+ * OpenType shaping in PHP, step for step as the c shaper does it: cmap with format 14's variation sequences, glyph
+ * classes from GDEF or from the characters, GSUB, hmtx with HVAR, GPOS, the 'kern' table where GPOS has no 'kern'
+ * feature, marks and default-ignorables, attachments, the direction's order, and the scale, with the c shaper's
+ * bounds on what a font's lookups may make. Its runs live in memory of its own through FFI.
  */
 final class PHPFontShaper implements FontShaper
 {
     /**
      * @var array<string, array{
      *     unitsPerEm: int,
+     *     axes: int,
      *     cmap: ?PHPCmap,
      *     hmtx: PHPHmtx,
      *     gdef: PHPOpenTypeLayout,
@@ -50,129 +53,210 @@ final class PHPFontShaper implements FontShaper
         string $language,
     ): ShapedRun {
         $face = $this->open($source);
+        $key = $source->key();
         $len = strlen($text);
         if ($from < 0 || $from > $to || $to > $len) {
-            throw new TypographyException("A run is shaped from bytes inside its text: {$from} up to {$to} of {$len}.");
+            throw new TypographyException("Cannot shape {$key}: A run is shaped from bytes inside its text: {$from} up to {$to} of {$len}.");
         }
-        if (! is_finite($size) || $size <= 0.0 || $size > 32767.0) {
-            throw new TypographyException('Size must be above 0 and at most 32767.');
+        if (! is_null($script) && strlen($script) !== 4) {
+            throw new TypographyException("Cannot shape {$key}: A script is a four-letter ISO 15924 code or null.");
         }
+        if (! ($size > 0.0 && $size <= 32767.0)) {
+            throw new TypographyException("Cannot shape {$key}: Size must be above 0 and at most 32767.");
+        }
+        $rtl = $direction === TextDirection::RIGHT_TO_LEFT;
 
-        $buf = new PHPShapedBuffer(max(1, $to - $from));
-        if ($from === $to) {
-            return new PHPShapedRun($from, $to, 65536, $buf);
-        }
-
-        // Decode UTF-8 scalar values in [$from, $to), recording paragraph byte cluster for each.
+        // The range's characters, each with the paragraph byte it starts at as its cluster.
         $cps = [];
         $clusters = [];
         $at = $from;
         while ($at < $to) {
-            $start = $at;
+            $clusters[] = $at;
             $cps[] = self::utf8Next($text, $at, $to);
-            $clusters[] = $start;
+        }
+        $n = count($cps);
+        $buf = new PHPShapedBuffer($n, $rtl);
+        if ($n === 0) {
+            return new PHPShapedRun($from, $to, 65536, $buf);
         }
 
-        // Resolve ISO 15924 script: caller-supplied or first non-Common/Inherited/Unknown codepoint.
-        $isoScript = (! is_null($script) && strlen($script) === 4) ? $script : null;
-        if (is_null($isoScript)) {
-            $isoScript = 'Latn';
+        // The script: the one given, else the first of the range's characters whose script is not Common, Inherited
+        // or Unknown, else Common, which is OpenType's DFLT.
+        $iso = $script;
+        if (is_null($iso)) {
+            $iso = 'Zyyy';
             foreach ($cps as $cp) {
-                $sc = PHPScriptTable::script($cp);
+                $sc = PHPUnicodeTables::script($cp);
                 if ($sc !== 'Zyyy' && $sc !== 'Zinh' && $sc !== 'Zzzz') {
-                    $isoScript = $sc;
+                    $iso = $sc;
                     break;
                 }
             }
         }
 
-        // Map codepoints through cmap (including format 14 UVS).
+        // Characters to glyphs through cmap. A character followed by a variation selector takes the glyph of that
+        // sequence where format 14 has it, which takes the selector in; one it does not have stays a glyph of its own,
+        // and so do the selectors after the first. Each glyph's class is GDEF's for it when GDEF has a GlyphClassDef,
+        // and otherwise a mark for a nonspacing mark that is not default-ignorable and a base for any other.
         $cmap = $face['cmap'];
-        $nCp = count($cps);
-        for ($i = 0; $i < $nCp; $i++) {
+        $gdef = $face['gdef'];
+        for ($i = 0; $i < $n; $i++) {
+            $cp = $cps[$i];
             $cluster = $clusters[$i];
-            $gid = 0;
-            if (! is_null($cmap)) {
-                if ($i + 1 < $nCp && self::isVariationSelector($cps[$i + 1])) {
-                    [$kind, $vgid] = $cmap->variation($cps[$i], $cps[$i + 1]);
-                    if ($kind === 1) {
-                        $gid = $vgid;
-                        $i++;
-                    } elseif ($kind === 2) {
-                        $gid = $cmap->glyph($cps[$i]);
-                        $i++;
-                    } else {
-                        $gid = $cmap->glyph($cps[$i]);
-                    }
-                } else {
-                    $gid = $cmap->glyph($cps[$i]);
+            $ignorable = PHPUnicodeTables::ignorable($cp);
+            $glyph = is_null($cmap) ? 0 : $cmap->glyph($cp);
+            if ($i + 1 < $n && self::isVariationSelector($cps[$i + 1]) && ! self::isVariationSelector($cp)) {
+                [$kind, $variant] = is_null($cmap) ? [0, 0] : $cmap->variation($cp, $cps[$i + 1]);
+                if ($kind !== 0) {
+                    $glyph = $kind === 1 ? $variant : $glyph;
+                    $i++;
                 }
             }
-            $buf->push($gid, $cluster);
+            $klass = $gdef->hasGlyphClasses()
+                ? $gdef->glyphClass($glyph)
+                : (PHPUnicodeTables::nonspacingMark($cp) && ! $ignorable ? 3 : 1);
+            $buf->items[] = PHPShapedBuffer::glyph($glyph, $cluster, $cp, $klass, $ignorable);
         }
 
-        $rtl = $direction === TextDirection::RIGHT_TO_LEFT;
-
-        // Apply GSUB lookups for default features.
-        if (! is_null($face['gsub']) && $buf->count > 0) {
-            $gsubFeats = [
-                'rvrn', 'ccmp', 'locl', 'rlig', 'rclt', 'calt', 'clig', 'liga',
-                $rtl ? 'rtla' : 'ltra',
-                $rtl ? 'rtlm' : 'ltrm',
+        // GSUB: 'rvrn' alone first, then the default features with the required one, each pass in lookup order. The
+        // direction's features are 'ltra' and 'ltrm' left to right and 'rtla' right to left; 'rtlm', which applies to
+        // mirrored characters, is not on.
+        if (! is_null($face['gsub'])) {
+            $passes = [
+                [false, ['rvrn']],
+                [true, ['ccmp', 'locl', 'rlig', 'rclt', 'calt', 'clig', 'liga', ...($rtl ? ['rtla'] : ['ltra', 'ltrm'])]],
             ];
-            $collected = PHPOpenTypeLayout::collectLookups($face['gsub'], $isoScript, $language, $gsubFeats);
-            if ($collected['lookups'] !== []) {
-                PHPGsub::apply($face['gsub'], $face['gdef'], $buf, $collected['lookups']);
+            foreach ($passes as [$required, $features]) {
+                $collected = PHPOpenTypeLayout::collectLookups($face['gsub'], $iso, $language, $face['coords'], $face['axes'], $required, $features);
+                foreach ($collected['lookups'] as $lookup) {
+                    PHPGsub::applyLookup($face['gsub'], $gdef, $buf, $lookup);
+                }
             }
         }
+        self::refuseStopped($buf, $n, $key);
 
-        // Nominal horizontal advances from hmtx + HVAR.
-        for ($i = 0; $i < $buf->count; $i++) {
-            $buf->xAdvances[$i] = $face['hmtx']->advance((int) $buf->glyphs[$i], $face['coords']);
+        // Advances from hmtx and HVAR.
+        foreach ($buf->items as $i => $g) {
+            $buf->items[$i]['xAdvance'] = $face['hmtx']->advance($g['glyph'], $face['coords']);
         }
 
-        // Apply GPOS lookups, or fall back to legacy kern when no GPOS kern feature exists.
+        // GPOS's default features in lookup order; 'kern' where the script and language have no GPOS 'kern' feature,
+        // between each glyph that is not a mark and the next one that is not.
         $hasGposKern = false;
-        if (! is_null($face['gpos']) && $buf->count > 0) {
-            $gposFeats = ['abvm', 'blwm', 'curs', 'dist', 'kern', 'mark', 'mkmk'];
-            $collected = PHPOpenTypeLayout::collectLookups($face['gpos'], $isoScript, $language, $gposFeats);
+        if (! is_null($face['gpos']) && $buf->count() > 0) {
+            $collected = PHPOpenTypeLayout::collectLookups(
+                $face['gpos'], $iso, $language, $face['coords'], $face['axes'], true,
+                ['abvm', 'blwm', 'curs', 'dist', 'kern', 'mark', 'mkmk'],
+            );
             $hasGposKern = $collected['hasKern'];
-            if ($collected['lookups'] !== []) {
-                PHPGpos::apply($face['gpos'], $face['gdef'], $buf, $collected['lookups'], $face['coords']);
+            foreach ($collected['lookups'] as $lookup) {
+                PHPGpos::applyLookup($face['gpos'], $gdef, $face['coords'], $buf, $lookup);
             }
-            PHPGpos::resolveAttachments($buf);
         }
-
-        if (! $hasGposKern && $buf->count > 1) {
-            for ($i = 0; $i + 1 < $buf->count; $i++) {
-                $kv = $face['kern']->pair((int) $buf->glyphs[$i], (int) $buf->glyphs[$i + 1]);
-                if ($kv !== 0) {
-                    $buf->xAdvances[$i] = (int) $buf->xAdvances[$i] + $kv;
+        self::refuseStopped($buf, $n, $key);
+        $count = $buf->count();
+        if (! $hasGposKern && $face['kern']->present()) {
+            for ($i = 0; $i < $count; $i++) {
+                if ($buf->items[$i]['klass'] === 3) {
+                    continue;
+                }
+                $j = $i + 1;
+                while ($j < $count && $buf->items[$j]['klass'] === 3) {
+                    $j++;
+                }
+                if ($j < $count) {
+                    $buf->items[$i]['xAdvance'] += $face['kern']->pair($buf->items[$i]['glyph'], $buf->items[$j]['glyph']);
                 }
             }
         }
 
-        // Visual left-to-right order for RTL runs.
-        if ($rtl && $buf->count > 1) {
-            $buf->reverse();
+        // A mark advances nothing; with no GPOS and left to right, its offset first moves back by the advance it had,
+        // so it hangs over the glyph before it. A default-ignorable character's glyph that GSUB did not change is
+        // placed nowhere. Then attachments are added up.
+        foreach ($buf->items as $i => $g) {
+            if ($g['klass'] === 3) {
+                if (is_null($face['gpos']) && ! $rtl) {
+                    $g['xOffset'] -= $g['xAdvance'];
+                    $g['yOffset'] -= $g['yAdvance'];
+                }
+                $g['xAdvance'] = 0;
+                $g['yAdvance'] = 0;
+            }
+            if ($g['ignorable'] && ! $g['substituted']) {
+                $g['xAdvance'] = $g['yAdvance'] = $g['xOffset'] = $g['yOffset'] = 0;
+            }
+            $buf->items[$i] = $g;
+        }
+        PHPGpos::resolveAttachments($buf);
+
+        // Right to left, the run is put in drawing order, last glyph first.
+        if ($rtl) {
+            $buf->items = array_reverse($buf->items);
         }
 
-        // Scale font units to 1/65536 drawing units using the exact same mulDiv as ext-letters.
-        $scale = (int) round($size * 65536.0);
-        $upem = $face['unitsPerEm'];
-        for ($i = 0; $i < $buf->count; $i++) {
-            $buf->xAdvances[$i] = PHPFontBytes::mulDiv((int) $buf->xAdvances[$i], $scale, $upem);
-            $buf->yAdvances[$i] = PHPFontBytes::mulDiv((int) $buf->yAdvances[$i], $scale, $upem);
-            $buf->xOffsets[$i] = PHPFontBytes::mulDiv((int) $buf->xOffsets[$i], $scale, $upem);
-            $buf->yOffsets[$i] = PHPFontBytes::mulDiv((int) $buf->yOffsets[$i], $scale, $upem);
+        // A default-ignorable character's glyph that GSUB did not change becomes the font's space glyph, placed
+        // nowhere; with no space glyph it is taken out of the run.
+        $space = is_null($cmap) ? 0 : $cmap->glyph(0x20);
+        $kept = [];
+        foreach ($buf->items as $g) {
+            if ($g['ignorable'] && ! $g['substituted']) {
+                if ($space === 0) {
+                    continue;
+                }
+                $g['glyph'] = $space;
+            }
+            $kept[] = $g;
+        }
+        $buf->items = $kept;
+
+        // Scale into 1/65536 drawing units: s = size * 65536 rounded half away from zero, and each value
+        // (|v| * s + unitsPerEm / 2) / unitsPerEm with v's sign, each in 32 bits.
+        $units = $size * 65536.0;
+        $whole = floor($units);
+        $past = $buf->write((int) ($units - $whole >= 0.5 ? $whole + 1.0 : $whole), $face['unitsPerEm']);
+        if (! is_null($past)) {
+            throw new TypographyException(sprintf(
+                'Cannot shape %s: At size %s glyph %d of the run is placed past what 32 bits of 1/65536 units hold.',
+                $key, self::general($size), $past,
+            ));
         }
 
         return new PHPShapedRun($from, $to, 65536, $buf);
     }
 
+    /** Refuses a run whose buffer stopped, for a text of $n characters. */
+    private static function refuseStopped(PHPShapedBuffer $buf, int $n, string $key): void
+    {
+        if ($buf->stop === PHPShapedBuffer::OK) {
+            return;
+        }
+        $bound = PHPShapedBuffer::bound($n);
+        $plural = $n === 1 ? '' : 's';
+        throw new TypographyException($buf->stop === PHPShapedBuffer::TOO_LONG
+            ? "Cannot shape {$key}: The font's substitutions make more than {$bound} glyphs of {$n} character{$plural}."
+            : "Cannot shape {$key}: The font's lookups apply lookups from other lookups more than {$bound} times for {$n} character{$plural}.");
+    }
+
+    /**
+     * A size as the c shaper writes it, C's %g: six significant digits with no trailing zeros, with an exponent of at
+     * least two digits where it is below -4 or above 5.
+     */
+    private static function general(float $size): string
+    {
+        [$mantissa, $exponent] = explode('e', sprintf('%.5e', $size));
+        $exponent = (int) $exponent;
+        $trim = static fn (string $digits): string => str_contains($digits, '.') ? rtrim(rtrim($digits, '0'), '.') : $digits;
+        if ($exponent < -4 || $exponent > 5) {
+            return $trim($mantissa).sprintf('e%s%02d', $exponent < 0 ? '-' : '+', abs($exponent));
+        }
+
+        return $trim(sprintf('%.'.(5 - $exponent).'f', $size));
+    }
+
     /**
      * @return array{
      *     unitsPerEm: int,
+     *     axes: int,
      *     cmap: ?PHPCmap,
      *     hmtx: PHPHmtx,
      *     gdef: PHPOpenTypeLayout,
@@ -191,28 +275,79 @@ final class PHPFontShaper implements FontShaper
         if ($source->index < 0 || $source->index > 0xFFFFFFFF) {
             throw new TypographyException("Cannot open {$key}: Face index {$source->index} is out of range.");
         }
-        $sfnt = PHPSfnt::open(PHPFontBytes::readFile($source->path), $source->index);
-        $head = $sfnt->table('head');
-        $hhea = $sfnt->table('hhea');
-        $maxp = $sfnt->table('maxp');
-        if (is_null($head) || is_null($hhea) || is_null($maxp)) {
-            throw new TypographyException("Cannot open {$key}: missing head, hhea or maxp table.");
-        }
-        $unitsPerEm = $head->u16(18);
-        $numHMetrics = $hhea->u16(34);
-        $numGlyphs = $maxp->u16(4);
-        if (is_null($unitsPerEm) || $unitsPerEm < 16 || $unitsPerEm > 16384 || is_null($numHMetrics) || is_null($numGlyphs)) {
-            throw new TypographyException("Cannot open {$key}: invalid head, hhea or maxp table.");
+
+        try {
+            $face = self::read($source);
+        } catch (TypographyException $refusal) {
+            throw new TypographyException("Cannot open {$key}: {$refusal->getMessage()}", 0, $refusal);
         }
 
+        return $this->opened[$key] = $face;
+    }
+
+    /**
+     * The tables of a source's face, read as the c shaper reads them, with the same refusals.
+     *
+     * @return array{
+     *     unitsPerEm: int,
+     *     axes: int,
+     *     cmap: ?PHPCmap,
+     *     hmtx: PHPHmtx,
+     *     gdef: PHPOpenTypeLayout,
+     *     gsub: ?PHPFontBytes,
+     *     gpos: ?PHPFontBytes,
+     *     kern: PHPKern,
+     *     coords: ?list<int>,
+     * }
+     */
+    private static function read(FontSource $source): array
+    {
+        // Read through PHP's streams, as the c shaper reads; a file that cannot be opened is refused below, not warned of.
+        set_error_handler(static fn (): bool => true);
+        try {
+            $bytes = file_get_contents($source->path);
+        } finally {
+            restore_error_handler();
+        }
+        if ($bytes === false) {
+            throw new TypographyException("The file {$source->path} could not be opened.");
+        }
+        $sfnt = PHPSfnt::open(PHPFontBytes::of($bytes), $source->index);
+        $head = $sfnt->table('head');
+        if (is_null($head)) {
+            throw new TypographyException("The face has no 'head' table.");
+        }
+        $unitsPerEm = $head->u16(18);
+        if (is_null($unitsPerEm) || is_null($head->u16(44)) || is_null($head->i16(50))) {
+            throw new TypographyException("The 'head' table is {$head->length} bytes, short of the 54 it holds.");
+        }
+        if ($unitsPerEm < 16 || $unitsPerEm > 16384) {
+            throw new TypographyException("The 'head' table's units per em, {$unitsPerEm}, lies outside 16 to 16384.");
+        }
+        $maxp = $sfnt->table('maxp');
+        if (is_null($maxp)) {
+            throw new TypographyException("The face has no 'maxp' table.");
+        }
+        if (is_null($maxp->u16(4))) {
+            throw new TypographyException("The 'maxp' table is {$maxp->length} bytes, short of the 6 its glyph count needs.");
+        }
+        $hhea = $sfnt->table('hhea');
+        if (is_null($hhea)) {
+            throw new TypographyException("The face has no 'hhea' table.");
+        }
+        $longMetrics = $hhea->u16(34);
+        if (is_null($longMetrics)) {
+            throw new TypographyException("The 'hhea' table is {$hhea->length} bytes, short of the 36 it holds.");
+        }
         $axes = PHPVariation::readFvar($sfnt);
         $avar = PHPVariation::readAvar($sfnt, count($axes));
         $coords = PHPVariation::normalize($axes, $source->variations, $avar);
 
-        return $this->opened[$key] = [
+        return [
             'unitsPerEm' => $unitsPerEm,
+            'axes' => count($axes),
             'cmap' => PHPCmap::read($sfnt),
-            'hmtx' => PHPHmtx::read($sfnt, $numHMetrics, count($axes)),
+            'hmtx' => PHPHmtx::read($sfnt, $longMetrics, count($axes)),
             'gdef' => PHPOpenTypeLayout::readGdef($sfnt, count($axes)),
             'gsub' => $sfnt->table('GSUB'),
             'gpos' => $sfnt->table('GPOS'),

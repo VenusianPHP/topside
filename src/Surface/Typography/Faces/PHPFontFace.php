@@ -82,7 +82,6 @@ final class PHPFontFace implements FontFace
             $axisCount = count($axes);
             $avar = PHPVariation::readAvar($sfnt, $axisCount);
             $mvar = PHPVariation::readMvar($sfnt, $axisCount);
-            $gvar = PHPVariation::readGvar($sfnt, $axisCount);
             $os2 = self::readOs2($sfnt);
 
             $cff = null;
@@ -95,6 +94,18 @@ final class PHPFontFace implements FontFace
             if (is_null($cff) && is_null($glyf)) {
                 throw new TypographyException("Face {$source->index} has none of the glyph tables a face reads: 'glyf' with 'loca', 'CFF ' or 'CFF2'.");
             }
+            // 'gvar' is not read for a 'CFF2' face, and else only when coordinates are given: a header that does not
+            // hold refuses the face then, and is passed over when none are.
+            $gvar = null;
+            if (is_null($cff) || ! $cff->isCff2()) {
+                try {
+                    $gvar = PHPVariation::readGvar($sfnt, $axisCount);
+                } catch (TypographyException $refusal) {
+                    if ($source->variations !== []) {
+                        throw $refusal;
+                    }
+                }
+            }
 
             $normalized = PHPVariation::normalize($axes, $source->variations, $avar);
             $deltas = PHPVariation::mvarLineDeltas($mvar, $normalized);
@@ -102,9 +113,6 @@ final class PHPFontFace implements FontFace
 
             return new self($source, $unitsPerEm, $glyphCount, $ascender, $descender, $lineGap, $glyf, $cff, $gvar, $normalized);
         } catch (TypographyException $refusal) {
-            if (str_contains($refusal->getMessage(), $source->key())) {
-                throw $refusal;
-            }
             throw new TypographyException("Cannot open {$source->key()}: {$refusal->getMessage()}", 0, $refusal);
         }
     }
@@ -127,14 +135,14 @@ final class PHPFontFace implements FontFace
     public function metrics(float $size): FaceMetrics
     {
         if (! is_finite($size)) {
-            throw new TypographyException("The size {$size} is not finite.");
+            throw new TypographyException("Cannot read {$this->source->key()}: The size is a finite number, got {$size}.");
         }
-        $scale = $size / (float) $this->unitsPerEm;
+        $upem = (float) $this->unitsPerEm;
 
         return new FaceMetrics(
-            (float) $this->ascender * $scale,
-            -(float) $this->descender * $scale,
-            (float) $this->lineGap * $scale,
+            (float) $this->ascender * $size / $upem,
+            -(float) $this->descender * $size / $upem,
+            (float) $this->lineGap * $size / $upem,
         );
     }
 
@@ -151,13 +159,17 @@ final class PHPFontFace implements FontFace
     public function outline(int $glyph): ?OutlineMemory
     {
         if ($glyph < 0 || $glyph >= $this->glyphCount) {
-            throw new TypographyException("The face {$this->source->key()} has {$this->glyphCount} glyphs; there is no glyph {$glyph}.");
+            throw new TypographyException("Cannot read {$this->source->key()}: The face has {$this->glyphCount} glyphs; there is no glyph {$glyph}.");
         }
         $out = new PHPOutlineBuilder();
-        if (! is_null($this->cff)) {
-            $this->cff->outline($this->normalized, $glyph, $out);
-        } else {
-            $this->glyf->outline($this->gvar, $this->normalized, $glyph, $out);
+        try {
+            if (! is_null($this->cff)) {
+                $this->cff->outline($this->normalized, $glyph, $out);
+            } else {
+                $this->glyf->outline($this->gvar, $this->normalized, $glyph, $out);
+            }
+        } catch (TypographyException $refusal) {
+            throw new TypographyException("Cannot read {$this->source->key()}: {$refusal->getMessage()}", 0, $refusal);
         }
 
         return $out->memory($this->unitsPerEm * 64);

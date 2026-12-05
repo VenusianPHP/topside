@@ -5,11 +5,22 @@ namespace Surface\Typography\Drivers\PHP;
 use Surface\Contracts\Typography\TypographyException;
 
 /**
- * OpenType 'CFF ' and 'CFF2' table reader (INDEX, DICT, FontMatrix, FDArray/FDSelect, charset), matching ext-letters'
- * src/cff.c and FreeType 2.13.2 bit for bit.
+ * OpenType 'CFF ' and 'CFF2' table reader (INDEX, DICT, FontMatrix, FDArray/FDSelect, charset) and the placing of a
+ * glyph's points through its matrices, matching ext-letters' src/cff.c bit for bit.
  */
 final class PHPCff
 {
+    /** The most points an outline holds, as many as its 16-bit contour ends can number. */
+    private const int POINTS_MAX = 32767;
+
+    /** The Private DICT's initialRandomSeed for 0. */
+    private const int SEED = 987654321;
+
+    /** A wide integer's limb: 30 bits, so two multiplied with a carry stay inside 64. */
+    private const int LIMB_BITS = 30;
+
+    private const int LIMB_MASK = 0x3FFFFFFF;
+
     /**
      * @param array{count: int, offSize: int, offsets: ?PHPFontBytes, data: ?PHPFontBytes} $global
      * @param array{count: int, offSize: int, offsets: ?PHPFontBytes, data: ?PHPFontBytes} $charstrings
@@ -34,162 +45,157 @@ final class PHPCff
         private readonly ?PHPItemVariationStore $ivs,
     ) {}
 
+    /**
+     * Reads the face's 'CFF2' table, or its 'CFF ' table when it has no 'CFF2'; null when it has neither.
+     *
+     * @throws TypographyException When the table does not hold what it says.
+     */
     public static function read(PHPSfnt $sfnt, int $unitsPerEm, int $axes, int $glyphs): ?self
     {
-        $cff2 = false;
-        $t = $sfnt->table('CFF ');
+        $t = $sfnt->table('CFF2');
+        $owner = 'CFF2';
         if (is_null($t)) {
-            $t = $sfnt->table('CFF2');
+            $t = $sfnt->table('CFF ');
+            $owner = 'CFF ';
             if (is_null($t)) {
                 return null;
             }
-            $cff2 = true;
         }
-        $owner = $cff2 ? 'CFF2' : 'CFF ';
-        $major = $t->u8(0);
-        $minor = $t->u8(1);
-        $hdrSize = $t->u8(2);
-        if (is_null($major) || is_null($minor) || is_null($hdrSize) || $hdrSize > $t->length) {
-            throw new TypographyException("The '{$owner}' table's header does not fit in its {$t->length} bytes.");
-        }
-        if ($cff2 ? ($major !== 2 || $hdrSize < 5) : ($major !== 1 || $hdrSize < 4)) {
-            throw new TypographyException("The '{$owner}' table has major version {$major} and header size {$hdrSize}, which it does not read.");
-        }
+        $cff2 = $owner === 'CFF2';
         $maxstack = $cff2 ? 513 : 48;
+        $major = $t->u8(0);
+        $header = $t->u8(2);
+        if (is_null($major) || is_null($header)) {
+            throw new TypographyException("The '{$owner}' table is {$t->length} bytes, short of its header.");
+        }
         if ($cff2) {
-            $topLen = $t->u16(3);
-            if (is_null($topLen)) {
-                throw new TypographyException("The '{$owner}' table's header does not fit in its {$t->length} bytes.");
-            }
-            $topBytes = $t->sub($hdrSize, $topLen);
+            $length = $t->u16(3);
+            $topBytes = ($major !== 2 || $header < 5 || is_null($length)) ? null : $t->sub($header, $length);
             if (is_null($topBytes)) {
-                throw new TypographyException("The '{$owner}' table's Top DICT of {$topLen} bytes at byte {$hdrSize} lies past its {$t->length}.");
+                throw new TypographyException("The '{$owner}' table's header is not version 2 with at least 5 bytes and a Top DICT inside the table.");
             }
-            $end = 0;
-            $global = self::readIndex($t, $hdrSize + $topLen, true, $owner, 'Global Subr', $end);
+            $at = $header + $length;
         } else {
-            $at = 0;
-            $names = self::readIndex($t, $hdrSize, false, $owner, 'Name', $at);
-            if ($names['count'] !== 1) {
-                throw new TypographyException("The '{$owner}' table holds {$names['count']} fonts; an OpenType table holds one.");
+            $offSize = $t->u8(3);
+            if ($major !== 1 || $header < 4 || is_null($offSize) || $offSize < 1 || $offSize > 4) {
+                throw new TypographyException("The '{$owner}' table's header is not version 1 with at least 4 bytes and an offset size of 1 to 4.");
             }
+            $at = 0;
+            $names = self::readIndex($t, $header, false, $owner, 'Name', $at);
             $tops = self::readIndex($t, $at, false, $owner, 'Top DICT', $at);
-            if ($tops['count'] !== 1) {
-                throw new TypographyException("The '{$owner}' table holds {$tops['count']} Top DICTs; an OpenType table holds one.");
+            self::readIndex($t, $at, false, $owner, 'String', $at);
+            if ($names['count'] !== 1 || $tops['count'] !== 1) {
+                throw new TypographyException("The '{$owner}' table holds {$names['count']} fonts and {$tops['count']} Top DICTs; an OpenType font holds one of each.");
             }
             $topBytes = self::indexGet($tops, 0);
-            self::readIndex($t, $at, false, $owner, 'String', $at);
-            $global = self::readIndex($t, $at, false, $owner, 'Global Subr', $at);
         }
-
-        $top = self::readTopDict($cff2, $owner, $topBytes, $maxstack);
-        if (! $top['hasCharstrings']) {
-            throw new TypographyException("The '{$owner}' table's Top DICT has no CharStrings offset.");
+        $global = self::readIndex($t, $at, $cff2, $owner, 'Global Subr', $at);
+        $top = self::readDict($cff2, $owner, 'Top DICT', $topBytes, false, $maxstack);
+        if ($top['charstrings'] < 0) {
+            throw new TypographyException("The '{$owner}' table's Top DICT has no CharStrings.");
         }
-        if ($top['charstrings'] <= 0 || $top['charstrings'] > $t->length) {
-            throw new TypographyException("The '{$owner}' table's CharStrings at byte {$top['charstrings']} lie outside its {$t->length} bytes.");
-        }
-        $end = 0;
-        $charstrings = self::readIndex($t, $top['charstrings'], $cff2, $owner, 'CharStrings', $end);
+        $charstrings = self::readIndex($t, $top['charstrings'], $cff2, $owner, 'CharStrings', $at);
         if ($charstrings['count'] !== $glyphs) {
-            throw new TypographyException("The '{$owner}' table has {$charstrings['count']} charstrings; 'maxp' has {$glyphs} glyphs.");
+            throw new TypographyException("The '{$owner}' table's CharStrings INDEX holds {$charstrings['count']} glyphs; 'maxp' says {$glyphs}.");
         }
 
         $ivs = null;
-        if ($cff2 && $top['hasVstore']) {
-            if ($top['vstore'] <= 0 || $top['vstore'] + 2 > $t->length) {
-                throw new TypographyException("The '{$owner}' table's variation store at byte {$top['vstore']} lies outside its {$t->length} bytes.");
+        if ($top['vstore'] >= 0) {
+            $length = $t->u16($top['vstore']);
+            $store = is_null($length) ? null : $t->sub($top['vstore'] + 2, $length);
+            if (is_null($store)) {
+                throw new TypographyException("The '{$owner}' table's variation store at byte {$top['vstore']} lies past its bytes.");
             }
-            $vlen = $t->u16($top['vstore']);
-            if ($vlen === 0 || ! $t->fits($top['vstore'] + 2, $vlen)) {
-                throw new TypographyException("The '{$owner}' table's variation store of {$vlen} bytes at byte {$top['vstore']} lies past its {$t->length}.");
-            }
-            if ($axes > 0) {
-                $ivs = PHPItemVariationStore::read($t, $top['vstore'] + 2, $axes, $owner);
-            }
+            $ivs = PHPItemVariationStore::read($store, 0, $axes, $owner);
         }
 
-        $maxstack = $top['maxstack'];
-        $matrix = $top['matrix'];
         $cid = false;
         $fds = [];
         $hasFdselect = false;
         $fdselectFormat = 0;
         $fdselect = null;
-
-        if ($cff2 || $top['cid']) {
-            if (! $top['hasFdarray'] || $top['fdarray'] <= 0 || $top['fdarray'] > $t->length) {
-                throw new TypographyException("The '{$owner}' table has no Font DICT INDEX.");
+        if ($cff2 || $top['ros']) {
+            if ($top['fdarray'] < 0) {
+                throw new TypographyException("The '{$owner}' table's Top DICT has no FDArray.");
             }
-            $fdarray = self::readIndex($t, $top['fdarray'], $cff2, $owner, 'Font DICT', $end);
+            $fdarray = self::readIndex($t, $top['fdarray'], $cff2, $owner, 'FDArray', $at);
             if ($fdarray['count'] === 0) {
-                throw new TypographyException("The '{$owner}' table's Font DICT INDEX is empty.");
+                throw new TypographyException("The '{$owner}' table's FDArray holds no Font DICT.");
             }
-            // FreeType 2.13.2 CFF_MAX_CID_FONTS (256): ignore all Font DICTs and FDSelect when count > 256.
-            if ($fdarray['count'] > 256) {
-                $fds = [self::readPrivate($cff2, $owner, $maxstack, $ivs, $t, $top['privSize'], $top['privOffset'], 'Private DICT')];
-            } else {
+            // More than 256 Font DICTs: none of them is read, nor FDSelect, and every glyph takes the Top DICT's
+            // matrix and no private dictionary, which a CID-keyed or 'CFF2' Top DICT does not give.
+            if ($fdarray['count'] <= 256) {
                 $cid = true;
                 for ($i = 0; $i < $fdarray['count']; $i++) {
-                    $fontDict = self::readFontDict($cff2, $owner, self::indexGet($fdarray, $i), $maxstack);
-                    $fd = self::readPrivate($cff2, $owner, $maxstack, $ivs, $t, $fontDict['privSize'], $fontDict['privOffset'], 'Private DICT');
-                    $fd['matrix'] = $fontDict['matrix'];
+                    $font = self::readDict($cff2, $owner, 'Font DICT', self::indexGet($fdarray, $i), true, $maxstack);
+                    $fd = self::readPrivate($cff2, $owner, $maxstack, $ivs, $t, $font['privateSize'], $font['privateOffset'], 'Private DICT of a Font DICT');
+                    $fd['matrix'] = $font['matrix'];
                     $fds[] = $fd;
                 }
-                if ($top['hasFdselect']) {
+                // 'CFF2' omits FDSelect for one Font DICT, and one it names there is not read.
+                if (! $cff2 || $fdarray['count'] > 1) {
+                    if ($top['fdselect'] < 0) {
+                        throw new TypographyException("The '{$owner}' table's Top DICT has no FDSelect for its {$fdarray['count']} Font DICTs.");
+                    }
                     [$fdselectFormat, $fdselect] = self::readFdselect($t, $top['fdselect'], $owner, $glyphs);
                     $hasFdselect = true;
-                } elseif (count($fds) > 1) {
-                    throw new TypographyException("The '{$owner}' table has ".count($fds).' Font DICTs and no FDSelect.');
                 }
+            } else {
+                $fds[] = self::readPrivate($cff2, $owner, $maxstack, $ivs, $t, 0, 0, 'Private DICT');
             }
         } else {
-            $fds = [self::readPrivate($cff2, $owner, $maxstack, $ivs, $t, $top['privSize'], $top['privOffset'], 'Private DICT')];
+            $fd = self::readPrivate($cff2, $owner, $maxstack, $ivs, $t, $top['privateSize'], $top['privateOffset'], 'Private DICT');
+            $fds[] = $fd;
         }
-
         $charset = $cff2 ? [] : self::readCharset($t, $top['charset'], $glyphs, $owner);
 
         return new self(
             $cff2, $cid, $owner, $unitsPerEm, $maxstack,
-            $global, $charstrings, $matrix, $fds,
+            $global, $charstrings, $top['matrix'], $fds,
             $hasFdselect, $fdselectFormat, $fdselect, $charset, $ivs,
         );
     }
 
+    /** Whether the face's outlines are its 'CFF2' table's. */
+    public function isCff2(): bool
+    {
+        return $this->cff2;
+    }
+
     /**
-     * Loads a glyph outline in 26.6 font units directly into the builder.
+     * Loads a glyph's outline into the builder in 26.6 font units, each point put through the glyph's matrices.
      *
      * @param list<int>|null $normalized
+     *
+     * @throws TypographyException When the glyph's charstring breaks its limits, a point lies too far out for 26.6,
+     *                             or the outline holds more points than its contour ends can number.
      */
     public function outline(?array $normalized, int $glyph, PHPOutlineBuilder $out): void
     {
+        if ($glyph < 0 || $glyph >= $this->charstrings['count']) {
+            throw new TypographyException("Glyph {$glyph} lies past the {$this->charstrings['count']} of the '{$this->owner}' table's CharStrings INDEX.");
+        }
         $fdIndex = $this->fdOf($glyph);
         if ($fdIndex >= count($this->fds)) {
-            throw new TypographyException("Glyph {$glyph}'s FDSelect names Font DICT {$fdIndex} of ".count($this->fds).'.');
+            throw new TypographyException("The '{$this->owner}' table's FDSelect gives glyph {$glyph} Font DICT {$fdIndex} of ".count($this->fds).'.');
         }
         $fd = $this->fds[$fdIndex];
-        $cs = self::indexGet($this->charstrings, $glyph);
+        $placing = $this->placingOf($fd);
         PHPCffCharstring::run(
             $this->cff2, $this->maxstack, $this->global, $fd['subrs'],
             $this->charstrings, $this->charset, $this->ivs, $normalized,
-            $fd['seed'], $fd['vsindex'], $glyph, $cs, $out,
+            $fd['seed'], $fd['vsindex'], $glyph, self::indexGet($this->charstrings, $glyph), $out,
         );
-
-        $placing = $this->placingOf($fd);
-        $nPoints = $out->points();
-        for ($i = 0; $i < $nPoints; $i++) {
-            $x = PHPFontBytes::fixedTo26_6($out->x($i));
-            $y = PHPFontBytes::fixedTo26_6($out->y($i));
-            if ($placing['applied']) {
-                $nx = PHPFontBytes::mulFix($x, $placing['xx']) + PHPFontBytes::mulFix($y, $placing['xy']) + $placing['ox'];
-                $ny = PHPFontBytes::mulFix($x, $placing['yx']) + PHPFontBytes::mulFix($y, $placing['yy']) + $placing['oy'];
-                $x = $nx;
-                $y = $ny;
-            }
-            if ($x > 0x7FFFFFFF || $x < -0x80000000 || $y > 0x7FFFFFFF || $y < -0x80000000) {
+        $points = $out->points();
+        for ($i = 0; $i < $points; $i++) {
+            $xy = $this->place($placing, $out->x($i), $out->y($i));
+            if (is_null($xy)) {
                 throw new TypographyException("Glyph {$glyph}'s point {$i} lies too far out for 26.6.");
             }
-            $out->setXY($i, $x, $y);
+            if ($i >= self::POINTS_MAX) {
+                throw new TypographyException('Glyph '.$glyph.' has more than '.self::POINTS_MAX." points, the most an outline's 16-bit contour ends can number.");
+            }
+            $out->setXY($i, $xy[0], $xy[1]);
         }
     }
 
@@ -645,123 +651,93 @@ final class PHPCff
         return self::opNum($bytes, $ops[$i]);
     }
 
-    /** @return array<string, mixed> */
-    private static function readTopDict(bool $cff2, string $owner, PHPFontBytes $bytes, int $maxstack): array
+    /** @param list<array{kind: int, value: int, at: int}> $ops */
+    private static function args(array $ops, int $n, string $owner, string $name, string $opName): void
     {
-        $top = [
-            'hasCharstrings' => false,
-            'charstrings' => 0,
+        if (count($ops) !== $n) {
+            throw new TypographyException("The '{$owner}' table's {$name} gives {$opName} ".count($ops)." operands; it takes {$n}.");
+        }
+    }
+
+    /**
+     * Reads a Top DICT (`$fontDict` false) or an FDArray Font DICT: where its parts lie, -1 for one it does not
+     * name, whether it has ROS, and its matrix. A 'CFF2' Top DICT's maxstack is set in `$maxstack`.
+     *
+     * @return array{charstrings: int, charset: int, fdarray: int, fdselect: int, vstore: int, privateSize: int, privateOffset: int, ros: bool, matrix: array{set: bool, m: list<int>, u: int}}
+     */
+    private static function readDict(bool $cff2, string $owner, string $name, PHPFontBytes $bytes, bool $fontDict, int &$maxstack): array
+    {
+        $dict = [
+            'charstrings' => -1,
             'charset' => 0,
-            'privSize' => 0,
-            'privOffset' => 0,
-            'hasFdarray' => false,
-            'fdarray' => 0,
-            'hasFdselect' => false,
-            'fdselect' => 0,
-            'hasVstore' => false,
-            'vstore' => 0,
-            'cid' => false,
-            'maxstack' => $maxstack,
+            'fdarray' => -1,
+            'fdselect' => -1,
+            'vstore' => -1,
+            'privateSize' => 0,
+            'privateOffset' => 0,
+            'ros' => false,
             'matrix' => ['set' => false, 'm' => [0, 0, 0, 0, 0, 0], 'u' => 0],
         ];
         $at = 0;
         $ops = [];
         $limit = $cff2 ? 512 : 95;
-        while (($op = self::dictNext($bytes, $at, $ops, $limit, $owner, 'Top DICT')) >= 0) {
-            if ($op === 17) {
-                if (count($ops) !== 1) {
-                    throw new TypographyException("The '{$owner}' table's Top DICT gives CharStrings ".count($ops).' operands; it takes 1.');
-                }
-                $top['charstrings'] = self::requireInt($bytes, $ops, 0, $owner, 'Top DICT', 'CharStrings');
-                $top['hasCharstrings'] = true;
-            } elseif ($op === 15 && ! $cff2) {
-                if (count($ops) !== 1) {
-                    throw new TypographyException("The '{$owner}' table's Top DICT gives charset ".count($ops).' operands; it takes 1.');
-                }
-                $top['charset'] = self::requireInt($bytes, $ops, 0, $owner, 'Top DICT', 'charset');
-            } elseif ($op === 18 && ! $cff2) {
-                if (count($ops) !== 2) {
-                    throw new TypographyException("The '{$owner}' table's Top DICT gives Private ".count($ops).' operands; it takes 2.');
-                }
-                $top['privSize'] = self::requireInt($bytes, $ops, 0, $owner, 'Top DICT', 'Private');
-                $top['privOffset'] = self::requireInt($bytes, $ops, 1, $owner, 'Top DICT', 'Private');
-            } elseif ($op === (0x100 | 7)) {
-                $top['matrix'] = self::parseFontMatrix($bytes, $ops, $owner, 'Top DICT');
-            } elseif ($op === (0x100 | 6) && ! $cff2) {
-                if (count($ops) !== 1) {
-                    throw new TypographyException("The '{$owner}' table's Top DICT gives CharstringType ".count($ops).' operands; it takes 1.');
-                }
-                $csType = self::requireInt($bytes, $ops, 0, $owner, 'Top DICT', 'CharstringType');
-                if ($csType !== 2) {
-                    throw new TypographyException("The '{$owner}' table's CharstringType is {$csType}; it reads Type 2.");
-                }
-            } elseif ($op === (0x100 | 30) && ! $cff2) {
-                if (count($ops) !== 3) {
-                    throw new TypographyException("The '{$owner}' table's Top DICT gives ROS ".count($ops).' operands; it takes 3.');
-                }
-                $top['cid'] = true;
-            } elseif ($op === (0x100 | 36)) {
-                if (count($ops) !== 1) {
-                    throw new TypographyException("The '{$owner}' table's Top DICT gives FDArray ".count($ops).' operands; it takes 1.');
-                }
-                $top['fdarray'] = self::requireInt($bytes, $ops, 0, $owner, 'Top DICT', 'FDArray');
-                $top['hasFdarray'] = true;
-            } elseif ($op === (0x100 | 37)) {
-                if (count($ops) !== 1) {
-                    throw new TypographyException("The '{$owner}' table's Top DICT gives FDSelect ".count($ops).' operands; it takes 1.');
-                }
-                $top['fdselect'] = self::requireInt($bytes, $ops, 0, $owner, 'Top DICT', 'FDSelect');
-                $top['hasFdselect'] = true;
-            } elseif ($op === 24 && $cff2) {
-                if (count($ops) !== 1) {
-                    throw new TypographyException("The '{$owner}' table's Top DICT gives vstore ".count($ops).' operands; it takes 1.');
-                }
-                $top['vstore'] = self::requireInt($bytes, $ops, 0, $owner, 'Top DICT', 'vstore');
-                $top['hasVstore'] = true;
-            } elseif ($op === 25 && $cff2) {
-                if (count($ops) !== 1) {
-                    throw new TypographyException("The '{$owner}' table's Top DICT gives maxstack ".count($ops).' operands; it takes 1.');
-                }
-                $ms = self::requireInt($bytes, $ops, 0, $owner, 'Top DICT', 'maxstack');
-                if ($ms < 193 || $ms > 513) {
-                    throw new TypographyException("The '{$owner}' table's maxstack is {$ms}, outside 193 to 513.");
-                }
-                $top['maxstack'] = $ms;
-            }
-            $ops = [];
-        }
-
-        return $top;
-    }
-
-    /** @return array{privSize: int, privOffset: int, matrix: array{set: bool, m: list<int>, u: int}} */
-    private static function readFontDict(bool $cff2, string $owner, PHPFontBytes $bytes, int $maxstack): array
-    {
-        $out = [
-            'privSize' => 0,
-            'privOffset' => 0,
-            'matrix' => ['set' => false, 'm' => [0, 0, 0, 0, 0, 0], 'u' => 0],
-        ];
-        $at = 0;
-        $ops = [];
-        $limit = $cff2 ? $maxstack : 95;
-        while (($op = self::dictNext($bytes, $at, $ops, $limit, $owner, 'Font DICT')) >= 0) {
+        while (($op = self::dictNext($bytes, $at, $ops, $limit, $owner, $name)) >= 0) {
+            $slot = null;
+            $what = '';
             if ($op === 18) {
-                if (count($ops) !== 2) {
-                    throw new TypographyException("The '{$owner}' table's Font DICT gives Private ".count($ops).' operands; it takes 2.');
-                }
-                $out['privSize'] = self::requireInt($bytes, $ops, 0, $owner, 'Font DICT', 'Private');
-                $out['privOffset'] = self::requireInt($bytes, $ops, 1, $owner, 'Font DICT', 'Private');
+                self::args($ops, 2, $owner, $name, 'Private');
+                $dict['privateSize'] = self::requireInt($bytes, $ops, 0, $owner, $name, 'Private');
+                $dict['privateOffset'] = self::requireInt($bytes, $ops, 1, $owner, $name, 'Private');
             } elseif ($op === (0x100 | 7)) {
-                $out['matrix'] = self::parseFontMatrix($bytes, $ops, $owner, 'Font DICT');
+                $dict['matrix'] = self::parseFontMatrix($bytes, $ops, $owner, $name);
+            } elseif (! $fontDict) {
+                if ($op === 17) {
+                    [$slot, $what] = ['charstrings', 'CharStrings'];
+                } elseif ($op === (0x100 | 36)) {
+                    [$slot, $what] = ['fdarray', 'FDArray'];
+                } elseif ($op === (0x100 | 37)) {
+                    [$slot, $what] = ['fdselect', 'FDSelect'];
+                } elseif ($op === 15 && ! $cff2) {
+                    [$slot, $what] = ['charset', 'charset'];
+                } elseif ($op === 24 && $cff2) {
+                    [$slot, $what] = ['vstore', 'vstore'];
+                } elseif ($op === (0x100 | 6) && ! $cff2) {
+                    self::args($ops, 1, $owner, $name, 'CharstringType');
+                    $type = self::opNum($bytes, $ops[0]);
+                    if ($type !== 2) {
+                        throw new TypographyException("The '{$owner}' table's charstrings are type {$type}; it reads type 2.");
+                    }
+                } elseif ($op === (0x100 | 30) && ! $cff2) {
+                    self::args($ops, 3, $owner, $name, 'ROS');
+                    $dict['ros'] = true;
+                } elseif ($op === 25 && $cff2) {
+                    self::args($ops, 1, $owner, $name, 'maxstack');
+                    $v = self::requireInt($bytes, $ops, 0, $owner, $name, 'maxstack');
+                    if ($v < 1 || $v > 65535) {
+                        throw new TypographyException("The '{$owner}' table's maxstack is {$v}; it reads 1 to 65535.");
+                    }
+                    $maxstack = $v;
+                }
+            }
+            if (! is_null($slot)) {
+                self::args($ops, 1, $owner, $name, $what);
+                $dict[$slot] = self::requireInt($bytes, $ops, 0, $owner, $name, $what);
+                if ($dict[$slot] < 0) {
+                    throw new TypographyException("The '{$owner}' table's {$name} gives {$what} byte {$dict[$slot]}.");
+                }
             }
             $ops = [];
         }
 
-        return $out;
+        return $dict;
     }
 
-    /** @return array<string, mixed> */
+    /**
+     * Reads the Private DICT of `$size` bytes at `$offset` and its Subrs. Without one, a glyph has no Subrs and the
+     * default seed. A 'CFF2' blend is read at the default instance: each blended value is its default's 16.16.
+     *
+     * @return array{subrs: array{count: int, offSize: int, offsets: ?PHPFontBytes, data: ?PHPFontBytes}, seed: int, vsindex: int, matrix: array{set: bool, m: list<int>, u: int}}
+     */
     private static function readPrivate(
         bool $cff2,
         string $owner,
@@ -774,14 +750,14 @@ final class PHPCff
     ): array {
         $fd = [
             'subrs' => ['count' => 0, 'offSize' => 0, 'offsets' => null, 'data' => null],
-            'seed' => 987654321,
+            'seed' => self::SEED,
             'vsindex' => 0,
             'matrix' => ['set' => false, 'm' => [0, 0, 0, 0, 0, 0], 'u' => 0],
         ];
         if ($size === 0) {
             return $fd;
         }
-        $bytes = ($size > 0 && $offset > 0) ? $t->sub($offset, $size) : null;
+        $bytes = ($size < 0 || $offset <= 0) ? null : $t->sub($offset, $size);
         if (is_null($bytes)) {
             throw new TypographyException("The '{$owner}' table's {$name} of {$size} bytes at byte {$offset} lies outside its {$t->length} bytes.");
         }
@@ -793,30 +769,30 @@ final class PHPCff
         $blended = false;
         while (($op = self::dictNext($bytes, $at, $ops, $limit, $owner, $name)) >= 0) {
             if ($op === 19) {
-                if (count($ops) !== 1) {
-                    throw new TypographyException("The '{$owner}' table's {$name} gives Subrs ".count($ops).' operands; it takes 1.');
-                }
+                self::args($ops, 1, $owner, $name, 'Subrs');
                 $subrs = self::requireInt($bytes, $ops, 0, $owner, $name, 'Subrs');
+                if ($subrs <= 0) {
+                    throw new TypographyException("The '{$owner}' table's {$name} puts its Subrs at {$subrs}.");
+                }
             } elseif ($op === (0x100 | 19) && ! $cff2) {
-                if (count($ops) !== 1) {
-                    throw new TypographyException("The '{$owner}' table's {$name} gives initialRandomSeed ".count($ops).' operands; it takes 1.');
-                }
-                $seed = self::requireInt($bytes, $ops, 0, $owner, $name, 'initialRandomSeed');
+                self::args($ops, 1, $owner, $name, 'initialRandomSeed');
+                $seed = self::opNum($bytes, $ops[0]);
             } elseif ($op === 22 && $cff2) {
-                if (count($ops) !== 1) {
-                    throw new TypographyException("The '{$owner}' table's {$name} gives vsindex ".count($ops).' operands; it takes 1.');
+                if ($blended) {
+                    throw new TypographyException("The '{$owner}' table's {$name} sets vsindex after a blend.");
                 }
+                self::args($ops, 1, $owner, $name, 'vsindex');
                 $v = self::requireInt($bytes, $ops, 0, $owner, $name, 'vsindex');
-                if ($blended || is_null($ivs) || $v < 0 || $v >= count($ivs->data)) {
-                    throw new TypographyException("The '{$owner}' table's {$name} sets vsindex {$v}, after a blend or past the store.");
+                if (is_null($ivs) || $v < 0 || $v >= count($ivs->data)) {
+                    throw new TypographyException("The '{$owner}' table's {$name} sets vsindex {$v}, which the variation store lacks.");
                 }
                 $fd['vsindex'] = $v;
             } elseif ($op === 23 && $cff2) {
                 if (is_null($ivs)) {
                     throw new TypographyException("The '{$owner}' table's {$name} blends with no variation store.");
                 }
-                if (count($ops) < 1) {
-                    throw new TypographyException("The '{$owner}' table's {$name} gives blend 0 operands; it takes 1.");
+                if ($ops === []) {
+                    self::args($ops, 1, $owner, $name, 'blend');
                 }
                 $n = self::requireInt($bytes, $ops, count($ops) - 1, $owner, $name, 'blend');
                 $operands = $n < 0 ? PHP_INT_MAX : $n * ($ivs->data[$fd['vsindex']]['regions'] + 1);
@@ -830,53 +806,66 @@ final class PHPCff
                 }
                 $ops = array_slice($ops, 0, $base + $n);
                 $blended = true;
+
                 continue;
             }
             $ops = [];
         }
-        $seed32 = PHPFontBytes::toInt32($seed);
-        if ($seed32 !== 0) {
-            $fd['seed'] = $seed32 < 0 ? (-$seed32 & 0xFFFFFFFF) : ($seed32 & 0xFFFFFFFF);
+        // A negative seed is negated, and 0 is taken as the default.
+        if ($seed < 0) {
+            $seed = -$seed;
         }
-        if ($subrs !== 0) {
-            if ($subrs < 0 || $offset + $subrs > $t->length) {
-                $abs = $offset + $subrs;
-                throw new TypographyException("The '{$owner}' table's Local Subr INDEX at byte {$abs} lies outside its {$t->length} bytes.");
-            }
+        $fd['seed'] = $seed === 0 ? self::SEED : $seed & 0xFFFFFFFF;
+        if ($subrs > 0) {
             $end = 0;
-            $fd['subrs'] = self::readIndex($t, $offset + $subrs, $cff2, $owner, 'Local Subr', $end);
+            $fd['subrs'] = self::readIndex($t, $offset + $subrs, $cff2, $owner, 'Subrs', $end);
         }
 
         return $fd;
     }
 
-    /** @return array{int, PHPFontBytes} */
+    /**
+     * FDSelect: format 0, one Font DICT byte a glyph, or format 3, 16-bit ranges, at least one. Only that its
+     * bytes lie in the table is checked here; a glyph's Font DICT is checked when the glyph is loaded.
+     *
+     * @return array{int, PHPFontBytes} the format, and the bytes after the format byte
+     */
     private static function readFdselect(PHPFontBytes $t, int $offset, string $owner, int $glyphs): array
     {
-        if ($offset <= 0 || $offset >= $t->length) {
-            throw new TypographyException("The '{$owner}' table's FDSelect at byte {$offset} lies outside its {$t->length} bytes.");
+        $format = $offset <= 0 ? null : $t->u8($offset);
+        if (is_null($format)) {
+            throw new TypographyException("The '{$owner}' table's FDSelect at byte {$offset} lies outside it.");
         }
-        $format = $t->u8($offset);
+        $at = $offset + 1;
         if ($format === 0) {
-            $body = $t->sub($offset + 1, $glyphs);
+            $body = $t->sub($at, $glyphs);
             if (is_null($body)) {
-                throw new TypographyException("The '{$owner}' table's FDSelect format 0 lies past its bytes.");
+                throw new TypographyException("The '{$owner}' table's FDSelect lies past its bytes.");
             }
 
             return [0, $body];
         }
         if ($format === 3) {
-            $ranges = $t->u16($offset + 1);
-            $body = is_null($ranges) ? null : $t->sub($offset + 1, 2 + $ranges * 3 + 2);
+            $ranges = $t->u16($at);
+            $body = is_null($ranges) ? null : $t->sub($at, 2 + $ranges * 3 + 2);
             if (is_null($body)) {
-                throw new TypographyException("The '{$owner}' table's FDSelect format 3 lies past its bytes.");
+                throw new TypographyException("The '{$owner}' table's FDSelect ranges lie past its bytes.");
+            }
+            if ($ranges === 0) {
+                throw new TypographyException("The '{$owner}' table's FDSelect of format 3 has no ranges.");
             }
 
             return [3, $body];
         }
-        throw new TypographyException("The '{$owner}' table's FDSelect has format {$format}, which it does not read.");
+        throw new TypographyException("The '{$owner}' table's FDSelect has format {$format}; it reads 0 and 3.");
     }
 
+    /**
+     * The Font DICT of a glyph: 0 when there is no FDSelect. In format 3, from the first range: a glyph before the
+     * range's first is Font DICT 0 and the search stops; else a glyph before the next range's first, which ends
+     * this one, is this range's; else the search goes on from that first, until the sentinel. May be past the
+     * Font DICTs; the caller checks.
+     */
     private function fdOf(int $glyph): int
     {
         if (! $this->hasFdselect) {
@@ -886,35 +875,40 @@ final class PHPCff
             return $this->fdselect->u8($glyph);
         }
         $ranges = $this->fdselect->u16(0);
-        if ($ranges === 0) {
-            return 0;
-        }
         $first = $this->fdselect->u16(2);
-        if ($glyph < $first) {
-            return 0;
-        }
-        for ($i = 0; $i < $ranges; $i++) {
-            $next = $this->fdselect->u16(2 + ($i + 1) * 3);
-            if ($glyph < $next) {
-                return $this->fdselect->u8(2 + $i * 3 + 2);
+        for ($r = 0; $r < $ranges; $r++) {
+            if ($glyph < $first) {
+                return 0;
             }
+            $limit = $this->fdselect->u16(2 + $r * 3 + 3);
+            if ($glyph < $limit) {
+                return $this->fdselect->u8(2 + $r * 3 + 2);
+            }
+            $first = $limit;
         }
 
         return 0;
     }
 
-    /** @return list<int> */
+    /**
+     * The charset: each glyph's SID (a CID-keyed font's CIDs), glyph 0's being 0. Offsets 0, 1 and 2 name the
+     * ISOAdobe, Expert and Expert Subset charsets, which hold 229, 166 and 87 glyphs.
+     *
+     * @return list<int>
+     */
     private static function readCharset(PHPFontBytes $t, int $offset, int $glyphs, string $owner): array
     {
-        $charset = array_fill(0, $glyphs, 0);
-        if ($offset === 0) {
-            for ($g = 1; $g < $glyphs; $g++) {
-                $charset[$g] = $g;
-            }
-
-            return $charset;
+        if ($glyphs === 0) {
+            return [];
         }
-        if ($offset === 1 || $offset === 2) {
+        if ($offset >= 0 && $offset <= 2) {
+            $size = [229, 166, 87][$offset];
+            if ($glyphs > $size) {
+                throw new TypographyException("The '{$owner}' table names predefined charset {$offset} of {$size} glyphs for its {$glyphs}.");
+            }
+            if ($offset === 0) {
+                return range(0, $glyphs - 1);
+            }
             $preset = $offset === 1
                 ? [
                     0, 1, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 13, 14, 15, 99,
@@ -937,23 +931,19 @@ final class PHPCff
                     150, 164, 169, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339,
                     340, 341, 342, 343, 344, 345, 346,
                 ];
-            $limit = min($glyphs, count($preset));
-            for ($g = 1; $g < $limit; $g++) {
-                $charset[$g] = $preset[$g];
-            }
 
-            return $charset;
+            return array_slice($preset, 0, $glyphs);
         }
-        $format = ($offset > 0 && $offset < $t->length) ? $t->u8($offset) : null;
+        $format = $offset < 0 ? null : $t->u8($offset);
         if (is_null($format)) {
-            throw new TypographyException("The '{$owner}' table's charset at byte {$offset} lies outside its {$t->length} bytes.");
+            throw new TypographyException("The '{$owner}' table's charset at byte {$offset} lies outside it.");
         }
-        $at = $offset + 1;
+        $charset = array_fill(0, $glyphs, 0);
         if ($format === 0) {
-            for ($g = 1; $g < $glyphs; $g++, $at += 2) {
-                $sid = $t->u16($at);
+            for ($g = 1; $g < $glyphs; $g++) {
+                $sid = $t->u16($offset + 1 + ($g - 1) * 2);
                 if (is_null($sid)) {
-                    throw new TypographyException("The '{$owner}' table's charset format 0 lies past its bytes.");
+                    throw new TypographyException("The '{$owner}' table's charset lies past its bytes at glyph {$g}.");
                 }
                 $charset[$g] = $sid;
             }
@@ -961,17 +951,19 @@ final class PHPCff
             return $charset;
         }
         if ($format === 1 || $format === 2) {
-            $g = 1;
+            $at = $offset + 1;
             $size = $format === 1 ? 1 : 2;
-            while ($g < $glyphs) {
+            for ($g = 1; $g < $glyphs; $at += 2 + $size) {
                 $first = $t->u16($at);
                 $left = $t->uint($at + 2, $size);
                 if (is_null($first) || is_null($left)) {
-                    throw new TypographyException("The '{$owner}' table's charset format {$format} lies past its bytes.");
+                    throw new TypographyException("The '{$owner}' table's charset lies past its bytes at glyph {$g}.");
                 }
-                $at += 2 + $size;
-                for ($k = 0; $k <= $left && $g < $glyphs; $k++, $g++) {
-                    $charset[$g] = ($first + $k) & 0xFFFF;
+                if ($first + $left > 0xFFFF || $g + $left + 1 > $glyphs) {
+                    throw new TypographyException("The '{$owner}' table's charset range at glyph {$g} runs past SID 65535 or past the {$glyphs} glyphs.");
+                }
+                for ($k = 0; $k <= $left; $k++) {
+                    $charset[$g++] = $first + $k;
                 }
             }
 
@@ -981,85 +973,409 @@ final class PHPCff
     }
 
     /**
-     * @param array{set: bool, m: list<int>, u: int} $mat
-     * @return array{xx: int, xy: int, yx: int, yy: int, ox: int, oy: int, upem: int}
-     */
-    private static function normalizeMatrix(array $mat): array
-    {
-        $temp = abs($mat['m'][3]) > abs($mat['m'][1]) ? abs($mat['m'][3]) : abs($mat['m'][1]);
-        $upem = ($temp > 0 && $mat['u'] > 0) ? PHPFontBytes::divFix($mat['u'], $temp) : 0;
-        if ($temp !== 0x10000 && $temp > 0) {
-            $xx = PHPFontBytes::divFix($mat['m'][0], $temp);
-            $yx = PHPFontBytes::divFix($mat['m'][1], $temp);
-            $xy = PHPFontBytes::divFix($mat['m'][2], $temp);
-            $yy = PHPFontBytes::divFix($mat['m'][3], $temp);
-            $ox = PHPFontBytes::divFix($mat['m'][4], $temp);
-            $oy = PHPFontBytes::divFix($mat['m'][5], $temp);
-        } else {
-            [$xx, $yx, $xy, $yy, $ox, $oy] = $mat['m'];
-        }
-
-        return ['xx' => $xx, 'xy' => $xy, 'yx' => $yx, 'yy' => $yy, 'ox' => $ox >> 16, 'oy' => $oy >> 16, 'upem' => $upem];
-    }
-
-    /**
-     * @param array<string, mixed> $fd
-     * @return array{applied: bool, xx: int, xy: int, yx: int, yy: int, ox: int, oy: int}
+     * A glyph's matrix and offset, as the letters extension's lt_cff_placing_of works them, in 16.16 head units.
+     * A matrix is six values a (xx), b (yx), c (xy), d (yy), e, f, 16.16 times u. Each matrix and its offset are
+     * divided through by n, its |d| (|b| when d is 0), which keeps its shape and drops its scale, and the offset is
+     * then floored to whole units. With D(a, b) a / b rounded a half away from zero and F(v) v floored to a multiple
+     * of 65536:
+     *   kind 0, no matrix for the glyph: P = X, Q = Y.
+     *   kind 1, a sub-font matrix s under the font's t, m being |b_t c_s + d_t d_s| (|b_t a_s + d_t b_s| when that
+     *     is 0): x = a_s X + c_s Y, y = b_s X + d_s Y, P = D(a_t x + c_t y, 65536 u_s n_t) + D(F(D(65536 (a_t e_s
+     *     + c_t f_s), m)) m, 65536 u_s n_t), and Q likewise with b_t, d_t.
+     *   kind 2, a sub-font matrix s with no font matrix, H head's units per em: P = D(H (a_s X + c_s Y), 65536 u_s)
+     *     + D(F(D(65536 e_s, n_s)) H n_s, 65536 u_s), and Q likewise.
+     *   kind 3, the font's matrix t alone: P = D(a_t X + c_t Y, n_t) + F(D(65536 e_t, n_t)), and Q likewise; a
+     *     sub-font of a CID-keyed or 'CFF2' font taking the font's matrix has each F(v) as F(F(v) / 65536).
+     * Every step is an exact integer, however wide.
+     *
+     * @param array{subrs: array<string, mixed>, seed: int, vsindex: int, matrix: array{set: bool, m: list<int>, u: int}} $fd
+     * @return array{kind: int, s: list<array{int, list<int>}>, t: list<array{int, list<int>}>, d: array{int, list<int>}, offset: list<array{int, list<int>}>}
      */
     private function placingOf(array $fd): array
     {
-        $top = $this->matrix['set']
-            ? self::normalizeMatrix($this->matrix)
-            : ['xx' => 0x10000, 'xy' => 0, 'yx' => 0, 'yy' => 0x10000, 'ox' => 0, 'oy' => 0, 'upem' => $this->unitsPerEm];
-
-        if ($this->cid) {
-            if ($fd['matrix']['set']) {
-                $sub = self::normalizeMatrix($fd['matrix']);
-                $m = [
-                    'xx' => PHPFontBytes::mulFix($sub['xx'], $top['xx']) + PHPFontBytes::mulFix($sub['yx'], $top['xy']),
-                    'xy' => PHPFontBytes::mulFix($sub['xy'], $top['xx']) + PHPFontBytes::mulFix($sub['yy'], $top['xy']),
-                    'yx' => PHPFontBytes::mulFix($sub['xx'], $top['yx']) + PHPFontBytes::mulFix($sub['yx'], $top['yy']),
-                    'yy' => PHPFontBytes::mulFix($sub['xy'], $top['yx']) + PHPFontBytes::mulFix($sub['yy'], $top['yy']),
-                    'ox' => $sub['ox'] + $top['ox'],
-                    'oy' => $sub['oy'] + $top['oy'],
-                    'upem' => $sub['upem'] > 0 ? $sub['upem'] : $top['upem'],
-                ];
-                if ($this->matrix['set']) {
-                    $m['upem'] = PHPFontBytes::mulDiv($top['upem'], $sub['upem'], 1000);
-                }
-            } else {
-                $m = $top;
-                $m['ox'] >>= 16;
-                $m['oy'] >>= 16;
+        $one = self::wide(65536);
+        $sub = $fd['matrix'];
+        $font = $this->matrix;
+        $s = array_map(self::wide(...), $sub['m']);
+        $t = array_map(self::wide(...), $font['m']);
+        if ($sub['set'] && $font['set']) {
+            $m = self::wideAbs(self::wideAdd(self::wideMul($t[1], $s[2]), self::wideMul($t[3], $s[3])));
+            if ($m[0] === 0) {
+                $m = self::wideAbs(self::wideAdd(self::wideMul($t[1], $s[0]), self::wideMul($t[3], $s[1])));
             }
-            $scale = ($m['upem'] > 0 && $m['upem'] !== $top['upem'])
-                ? PHPFontBytes::divFix($top['upem'], $m['upem'])
-                : 0x10000;
-            $applied = $m['xx'] !== 0x10000 || $m['yy'] !== 0x10000 || $m['xy'] !== 0 || $m['yx'] !== 0
-                || $m['ox'] !== 0 || $m['oy'] !== 0 || $scale !== 0x10000;
+            $d = self::wideMul(self::wideMul($one, self::wide($sub['u'])), self::norm($font));
+            $offset = [];
+            foreach ([[$t[0], $t[2]], [$t[1], $t[3]]] as [$a, $c]) {
+                $moved = self::wideMul($one, self::wideAdd(self::wideMul($a, $s[4]), self::wideMul($c, $s[5])));
+                $offset[] = self::wideDivRound(self::wideMul(self::wideFloorUnit(self::wideDivRound($moved, $m)), $m), $d);
+            }
 
-            return [
-                'applied' => $applied,
-                'xx' => PHPFontBytes::mulFix($m['xx'], $scale),
-                'xy' => PHPFontBytes::mulFix($m['xy'], $scale),
-                'yx' => PHPFontBytes::mulFix($m['yx'], $scale),
-                'yy' => PHPFontBytes::mulFix($m['yy'], $scale),
-                'ox' => PHPFontBytes::mulFix($m['ox'] * 64, $scale),
-                'oy' => PHPFontBytes::mulFix($m['oy'] * 64, $scale),
-            ];
+            return ['kind' => 1, 's' => $s, 't' => $t, 'd' => $d, 'offset' => $offset];
+        }
+        if ($sub['set']) {
+            $n = self::norm($sub);
+            $h = self::wide($this->unitsPerEm);
+            $d = self::wideMul($one, self::wide($sub['u']));
+            $offset = [];
+            foreach ([$s[4], $s[5]] as $e) {
+                $floored = self::wideFloorUnit(self::wideDivRound(self::wideMul($one, $e), $n));
+                $offset[] = self::wideDivRound(self::wideMul(self::wideMul($floored, $h), $n), $d);
+            }
+
+            return ['kind' => 2, 's' => $s, 't' => [$h], 'd' => $d, 'offset' => $offset];
+        }
+        if ($font['set']) {
+            $n = self::norm($font);
+            $offset = [];
+            foreach ([$t[4], $t[5]] as $e) {
+                $floored = self::wideFloorUnit(self::wideDivRound(self::wideMul($one, $e), $n));
+                $offset[] = $this->cid ? self::wideFloorUnit(self::wideDivTrunc($floored, $one)) : $floored;
+            }
+
+            return ['kind' => 3, 's' => [], 't' => $t, 'd' => $n, 'offset' => $offset];
         }
 
-        $applied = $top['xx'] !== 0x10000 || $top['yy'] !== 0x10000 || $top['xy'] !== 0 || $top['yx'] !== 0
-            || $top['ox'] !== 0 || $top['oy'] !== 0;
+        return ['kind' => 0, 's' => [], 't' => [], 'd' => $one, 'offset' => []];
+    }
 
-        return [
-            'applied' => $applied,
-            'xx' => $top['xx'],
-            'xy' => $top['xy'],
-            'yx' => $top['yx'],
-            'yy' => $top['yy'],
-            'ox' => $top['ox'] * 64,
-            'oy' => $top['oy'] * 64,
-        ];
+    /**
+     * A 16.16 point put through a placing and moved by its offset, then brought to 26.6 as (P + 512) >> 10; null
+     * when either coordinate does not fit 32 bits.
+     *
+     * @param array{kind: int, s: list<array{int, list<int>}>, t: list<array{int, list<int>}>, d: array{int, list<int>}, offset: list<array{int, list<int>}>} $placing
+     * @return array{int, int}|null
+     */
+    private function place(array $placing, int $x, int $y): ?array
+    {
+        if ($placing['kind'] === 0) {
+            return [($x + 512) >> 10, ($y + 512) >> 10];
+        }
+        $p = self::wide($x);
+        $q = self::wide($y);
+        [$s, $t, $d] = [$placing['s'], $placing['t'], $placing['d']];
+        if ($placing['kind'] === 1) {
+            $sx = self::wideAdd(self::wideMul($s[0], $p), self::wideMul($s[2], $q));
+            $sy = self::wideAdd(self::wideMul($s[1], $p), self::wideMul($s[3], $q));
+            $p = self::wideDivRound(self::wideAdd(self::wideMul($t[0], $sx), self::wideMul($t[2], $sy)), $d);
+            $q = self::wideDivRound(self::wideAdd(self::wideMul($t[1], $sx), self::wideMul($t[3], $sy)), $d);
+        } elseif ($placing['kind'] === 2) {
+            $px = $p;
+            $p = self::wideDivRound(self::wideMul($t[0], self::wideAdd(self::wideMul($s[0], $px), self::wideMul($s[2], $q))), $d);
+            $q = self::wideDivRound(self::wideMul($t[0], self::wideAdd(self::wideMul($s[1], $px), self::wideMul($s[3], $q))), $d);
+        } else {
+            $px = $p;
+            $p = self::wideDivRound(self::wideAdd(self::wideMul($t[0], $px), self::wideMul($t[2], $q)), $d);
+            $q = self::wideDivRound(self::wideAdd(self::wideMul($t[1], $px), self::wideMul($t[3], $q)), $d);
+        }
+        $out = [];
+        foreach ([$p, $q] as $k => $v) {
+            $r = self::wideToInt(self::wideShift10(self::wideAdd($v, $placing['offset'][$k])));
+            if (is_null($r) || $r > 0x7FFFFFFF || $r < -0x80000000) {
+                return null;
+            }
+            $out[] = $r;
+        }
+
+        return [$out[0], $out[1]];
+    }
+
+    /**
+     * The |yy| a matrix is divided through by, |yx| when yy is 0.
+     *
+     * @param array{set: bool, m: list<int>, u: int} $matrix
+     * @return array{int, list<int>}
+     */
+    private static function norm(array $matrix): array
+    {
+        $v = $matrix['m'][3] !== 0 ? $matrix['m'][3] : $matrix['m'][1];
+
+        return self::wide($v < 0 ? -$v : $v);
+    }
+
+    /**
+     * A wide integer: its sign, -1, 0 or 1, and its magnitude's 30-bit limbs, the lowest first and the highest not 0.
+     *
+     * @return array{int, list<int>}
+     */
+    private static function wide(int $v): array
+    {
+        if ($v === 0) {
+            return [0, []];
+        }
+        if ($v === PHP_INT_MIN) {
+            return [-1, [0, 0, 8]];
+        }
+        $sign = $v < 0 ? -1 : 1;
+        $limbs = [];
+        for ($m = $v < 0 ? -$v : $v; $m > 0; $m >>= self::LIMB_BITS) {
+            $limbs[] = $m & self::LIMB_MASK;
+        }
+
+        return [$sign, $limbs];
+    }
+
+    /**
+     * @param array{int, list<int>} $v
+     * @return array{int, list<int>}
+     */
+    private static function wideAbs(array $v): array
+    {
+        return [$v[0] === 0 ? 0 : 1, $v[1]];
+    }
+
+    /**
+     * @param array{int, list<int>} $a
+     * @param array{int, list<int>} $b
+     * @return array{int, list<int>}
+     */
+    private static function wideAdd(array $a, array $b): array
+    {
+        if ($a[0] === 0) {
+            return $b;
+        }
+        if ($b[0] === 0) {
+            return $a;
+        }
+        if ($a[0] === $b[0]) {
+            return [$a[0], self::magnitudeAdd($a[1], $b[1])];
+        }
+        $order = self::magnitudeCompare($a[1], $b[1]);
+        if ($order === 0) {
+            return [0, []];
+        }
+
+        return $order > 0
+            ? [$a[0], self::magnitudeSub($a[1], $b[1])]
+            : [$b[0], self::magnitudeSub($b[1], $a[1])];
+    }
+
+    /**
+     * @param array{int, list<int>} $a
+     * @param array{int, list<int>} $b
+     * @return array{int, list<int>}
+     */
+    private static function wideMul(array $a, array $b): array
+    {
+        if ($a[0] === 0 || $b[0] === 0) {
+            return [0, []];
+        }
+
+        return [$a[0] * $b[0], self::magnitudeMul($a[1], $b[1])];
+    }
+
+    /**
+     * a / b for b above 0, rounded to the nearest with a half away from zero: (|a| + b / 2) / b with a's sign.
+     *
+     * @param array{int, list<int>} $a
+     * @param array{int, list<int>} $b
+     * @return array{int, list<int>}
+     */
+    private static function wideDivRound(array $a, array $b): array
+    {
+        [$half] = self::magnitudeDivide($b[1], [2]);
+        [$q] = self::magnitudeDivide(self::magnitudeAdd($a[1], $half), $b[1]);
+
+        return [$q === [] ? 0 : ($a[0] < 0 ? -1 : 1), $q];
+    }
+
+    /**
+     * a / b for b above 0, toward zero.
+     *
+     * @param array{int, list<int>} $a
+     * @param array{int, list<int>} $b
+     * @return array{int, list<int>}
+     */
+    private static function wideDivTrunc(array $a, array $b): array
+    {
+        [$q] = self::magnitudeDivide($a[1], $b[1]);
+
+        return [$q === [] ? 0 : $a[0], $q];
+    }
+
+    /**
+     * A 16.16 value floored to a multiple of 65536, whole units.
+     *
+     * @param array{int, list<int>} $v
+     * @return array{int, list<int>}
+     */
+    private static function wideFloorUnit(array $v): array
+    {
+        $unit = [65536];
+        [$q, $r] = self::magnitudeDivide($v[1], $unit);
+        if ($v[0] < 0 && $r !== []) {
+            $q = self::magnitudeAdd($q, [1]);
+        }
+        $m = self::magnitudeMul($q, $unit);
+
+        return [$m === [] ? 0 : $v[0], $m];
+    }
+
+    /**
+     * (v + 512) >> 10, the shift an arithmetic one: v + 512 divided by 1024 and floored.
+     *
+     * @param array{int, list<int>} $v
+     * @return array{int, list<int>}
+     */
+    private static function wideShift10(array $v): array
+    {
+        $s = self::wideAdd($v, self::wide(512));
+        [$q, $r] = self::magnitudeDivide($s[1], [1024]);
+        if ($s[0] < 0 && $r !== []) {
+            $q = self::magnitudeAdd($q, [1]);
+        }
+
+        return [$q === [] ? 0 : $s[0], $q];
+    }
+
+    /**
+     * The value when it fits two limbs, 60 bits; else null.
+     *
+     * @param array{int, list<int>} $v
+     */
+    private static function wideToInt(array $v): ?int
+    {
+        if (count($v[1]) > 2) {
+            return null;
+        }
+        $m = ($v[1][0] ?? 0) | (($v[1][1] ?? 0) << self::LIMB_BITS);
+
+        return $v[0] < 0 ? -$m : $m;
+    }
+
+    /**
+     * @param list<int> $a
+     * @param list<int> $b
+     */
+    private static function magnitudeCompare(array $a, array $b): int
+    {
+        if (count($a) !== count($b)) {
+            return count($a) <=> count($b);
+        }
+        for ($i = count($a) - 1; $i >= 0; $i--) {
+            if ($a[$i] !== $b[$i]) {
+                return $a[$i] <=> $b[$i];
+            }
+        }
+
+        return 0;
+    }
+
+    /**
+     * @param list<int> $a
+     * @param list<int> $b
+     * @return list<int>
+     */
+    private static function magnitudeAdd(array $a, array $b): array
+    {
+        $out = [];
+        $carry = 0;
+        for ($i = 0, $n = max(count($a), count($b)); $i < $n; $i++) {
+            $sum = ($a[$i] ?? 0) + ($b[$i] ?? 0) + $carry;
+            $out[] = $sum & self::LIMB_MASK;
+            $carry = $sum >> self::LIMB_BITS;
+        }
+        if ($carry > 0) {
+            $out[] = $carry;
+        }
+
+        return $out;
+    }
+
+    /**
+     * a - b for a at least b.
+     *
+     * @param list<int> $a
+     * @param list<int> $b
+     * @return list<int>
+     */
+    private static function magnitudeSub(array $a, array $b): array
+    {
+        $out = [];
+        $borrow = 0;
+        for ($i = 0, $n = count($a); $i < $n; $i++) {
+            $diff = $a[$i] - ($b[$i] ?? 0) - $borrow;
+            $borrow = $diff < 0 ? 1 : 0;
+            $out[] = $diff + ($borrow << self::LIMB_BITS);
+        }
+
+        return self::magnitudeTrim($out);
+    }
+
+    /**
+     * @param list<int> $a
+     * @param list<int> $b
+     * @return list<int>
+     */
+    private static function magnitudeMul(array $a, array $b): array
+    {
+        if ($a === [] || $b === []) {
+            return [];
+        }
+        $out = array_fill(0, count($a) + count($b), 0);
+        foreach ($a as $i => $ai) {
+            $carry = 0;
+            foreach ($b as $j => $bj) {
+                $t = $out[$i + $j] + $ai * $bj + $carry;
+                $out[$i + $j] = $t & self::LIMB_MASK;
+                $carry = $t >> self::LIMB_BITS;
+            }
+            for ($k = $i + count($b); $carry > 0; $k++) {
+                $t = $out[$k] + $carry;
+                $out[$k] = $t & self::LIMB_MASK;
+                $carry = $t >> self::LIMB_BITS;
+            }
+        }
+
+        return self::magnitudeTrim($out);
+    }
+
+    /**
+     * The quotient and remainder of a / b for b above 0.
+     *
+     * @param list<int> $a
+     * @param list<int> $b
+     * @return array{list<int>, list<int>}
+     */
+    private static function magnitudeDivide(array $a, array $b): array
+    {
+        $q = array_fill(0, count($a), 0);
+        if (count($b) === 1) {
+            $r = 0;
+            for ($i = count($a) - 1; $i >= 0; $i--) {
+                $cur = ($r << self::LIMB_BITS) | $a[$i];
+                $q[$i] = intdiv($cur, $b[0]);
+                $r = $cur % $b[0];
+            }
+
+            return [self::magnitudeTrim($q), $r === 0 ? [] : [$r]];
+        }
+        $r = [];
+        for ($i = count($a) - 1; $i >= 0; $i--) {
+            for ($bit = self::LIMB_BITS - 1; $bit >= 0; $bit--) {
+                $r = self::magnitudeAdd($r, $r);
+                if ((($a[$i] >> $bit) & 1) !== 0) {
+                    $r = self::magnitudeAdd($r, [1]);
+                }
+                if (self::magnitudeCompare($r, $b) >= 0) {
+                    $r = self::magnitudeSub($r, $b);
+                    $q[$i] |= 1 << $bit;
+                }
+            }
+        }
+
+        return [self::magnitudeTrim($q), $r];
+    }
+
+    /**
+     * @param list<int> $m
+     * @return list<int>
+     */
+    private static function magnitudeTrim(array $m): array
+    {
+        while ($m !== [] && $m[count($m) - 1] === 0) {
+            array_pop($m);
+        }
+
+        return $m;
     }
 }

@@ -138,7 +138,8 @@ final class PHPVariation
     }
 
     /**
-     * Reads avar (version 1 or 2).
+     * Reads avar (version 1 or 2). One of another version or axis count, or with an axis whose pairs alone are
+     * longer than the table, is passed over: the face has none.
      *
      * @return array{maps: list<PHPFontBytes>, store: ?PHPItemVariationStore, map: ?array<string, mixed>}|null
      */
@@ -153,16 +154,19 @@ final class PHPVariation
         if (is_null($version) || is_null($count)) {
             throw new TypographyException("The 'avar' table is {$t->length} bytes, short of its 8-byte header.");
         }
+        // A version other than 1 or 2, or an axis count other than the face's, and the table is passed over.
         if (($version !== 0x00010000 && $version !== 0x00020000) || $count !== $axes) {
-            throw new TypographyException(sprintf(
-                "The 'avar' table is version 0x%08X for %d axes; it reads versions 1 and 2 for the face's %d.",
-                $version, $count, $axes,
-            ));
+            return null;
         }
         $at = 8;
         $maps = [];
         for ($i = 0; $i < $axes; $i++) {
             $pairs = $t->u16($at);
+            // An axis whose pairs alone are longer than the table passes the table over; pairs that start in the
+            // table and run past it are refused.
+            if (! is_null($pairs) && $pairs * 4 > $t->length) {
+                return null;
+            }
             $sub = is_null($pairs) ? null : $t->sub($at + 2, $pairs * 4);
             if (is_null($sub)) {
                 throw new TypographyException("The 'avar' table's map for axis {$i} lies past its bytes.");

@@ -5,7 +5,7 @@ namespace Surface\Typography\Drivers\PHP;
 use Surface\Contracts\Typography\TypographyException;
 
 /**
- * Type 2 and CFF2 charstring interpreter, matching ext-letters' src/charstring.c (and FreeType 2.13.2) bit for bit.
+ * Type 2 and CFF2 charstring interpreter, matching ext-letters' src/charstring.c bit for bit.
  */
 final class PHPCffCharstring
 {
@@ -216,17 +216,18 @@ final class PHPCffCharstring
 
         for (;;) {
             if ($instructions === 0) {
-                throw new TypographyException("Glyph {$glyph}'s charstring runs past FreeType's 20000000 instructions.");
+                throw new TypographyException("Glyph {$glyph}'s charstring runs past its 20000000 instructions.");
             }
             $instructions--;
             $buf = &$levels[$level];
+            // The end of a subroutine's bytes is its return, and the end of the charstring's its endchar.
             if ($buf['at'] === $buf['bytes']->length) {
                 unset($buf);
-                if ($level > 0 && $cff2) {
+                if ($level > 0) {
                     $level--;
                     continue;
                 }
-                if ($level === 0 && $cff2) {
+                if ($cff2) {
                     if ($stack !== []) {
                         throw new TypographyException("Glyph {$glyph}'s charstring ends with numbers no operator takes.");
                     }
@@ -234,11 +235,10 @@ final class PHPCffCharstring
 
                     return;
                 }
-                throw new TypographyException($level > 0
-                    ? "Glyph {$glyph}'s charstring ends a subroutine without return or endchar."
-                    : "Glyph {$glyph}'s charstring ends without endchar.");
+                $op = 14;
+            } else {
+                $op = $buf['bytes']->u8($buf['at']++);
             }
-            $op = $buf['bytes']->u8($buf['at']++);
             if ($op >= 32 || $op === 28) {
                 if ($op === 28) {
                     $b1 = $readByte($buf);

@@ -6,7 +6,7 @@ use Surface\Contracts\Typography\ShapedRun;
 use Surface\NutsAndBolts\ShapedMemory;
 use Surface\Typography\Drivers\PHP\PHPShapedBuffer;
 
-/** A shaped run backed directly by a pure-PHP FFI-owned PHPShapedBuffer. */
+/** A run the php shaper made, its glyphs in the 32-bit memory its buffer holds through FFI. */
 final class PHPShapedRun implements ShapedRun
 {
     public function __construct(
@@ -28,7 +28,7 @@ final class PHPShapedRun implements ShapedRun
 
     public function count(): int
     {
-        return $this->buffer->count;
+        return $this->buffer->count();
     }
 
     public function memory(): ShapedMemory

@@ -37,7 +37,8 @@ it('keys a request by its families, weight and slant', function (): void {
 
 it('refuses a request with no family, an empty family, or a weight outside 1 to 1000', function (): void {
     expect(fn () => new FontRequest([]))->toThrow(TypographyException::class, 'A font request names at least one family, as a list.')
-        ->and(fn () => new FontRequest(['Sans', ' ']))->toThrow(TypographyException::class, "A font request's families are strings that are not empty.")
+        ->and(fn () => new FontRequest(['Sans', ' ']))->toThrow(TypographyException::class, "A font request's families are strings that are not empty and have no NUL byte.")
+        ->and(fn () => new FontRequest(["Sans\0Serif"]))->toThrow(TypographyException::class, "A font request's families are strings that are not empty and have no NUL byte.")
         ->and(fn () => new FontRequest(['Sans'], 0))->toThrow(TypographyException::class, 'A font weight is 1 to 1000, got 0.')
         ->and(fn () => new FontRequest(['Sans'], 1001))->toThrow(TypographyException::class, 'A font weight is 1 to 1000, got 1001.');
 });

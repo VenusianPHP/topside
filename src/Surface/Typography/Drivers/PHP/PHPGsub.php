@@ -3,937 +3,568 @@
 namespace Surface\Typography\Drivers\PHP;
 
 /**
- * OpenType GSUB execution across all 8 lookup types (Single, Multiple, Alternate, Ligature, Context, Chaining Context,
- * Extension, Reverse Chaining Single), matching ext-letters' src/gsub.c.
+ * OpenType GSUB lookups, as the c shaper applies them: Single (1), Multiple (2), Alternate (3), Ligature (4), Context
+ * (5), Chaining Context (6), Extension (7) and Reverse Chaining Single (8).
  */
 final class PHPGsub
 {
+    private const int MAX_DEPTH = 64;
+
     /**
-     * @param list<int> $lookups
+     * A lookup applied over the whole buffer: from the last glyph back to the first for Reverse Chaining (8), else from
+     * the first on. A subtable that applies says where the lookup goes on, past what it matched or made; where none
+     * applies, the lookup goes on at the next glyph. Each step leaves fewer glyphs ahead of the place than before, so
+     * the pass ends.
      */
-    public static function apply(PHPFontBytes $gsub, PHPOpenTypeLayout $gdef, PHPShapedBuffer $buf, array $lookups): void
+    public static function applyLookup(PHPFontBytes $gsub, PHPOpenTypeLayout $gdef, PHPShapedBuffer $buf, int $index): void
     {
-        $llOff = $gsub->u16(8);
-        if (is_null($llOff) || $llOff >= $gsub->length) {
+        $info = $buf->stop === PHPShapedBuffer::OK && $buf->count() > 0 ? PHPOpenTypeLayout::lookup($gsub, $index) : null;
+        if (is_null($info)) {
             return;
         }
-        $lookupList = $gsub->from($llOff);
-        if (is_null($lookupList)) {
+        ['type' => $type, 'flag' => $flag, 'markSet' => $markSet, 'lookup' => $lookup, 'subtables' => $subtables] = $info;
+        $lookupType = PHPOpenTypeLayout::lookupType($type, 7, $lookup, $subtables);
+        if ($lookupType === 0) {
             return;
         }
+        if ($lookupType === 8) {
+            for ($i = $buf->count(); $i > 0; $i--) {
+                $pos = $i - 1;
+                if (! $gdef->skip($flag, $markSet, $buf->items[$pos]['glyph'], $buf->items[$pos]['klass'])) {
+                    self::try($gsub, $gdef, $buf, $type, $lookupType, $lookup, $subtables, $flag, $markSet, $pos, 0);
+                }
+            }
 
-        foreach ($lookups as $lookupIndex) {
-            self::applyLookup($lookupList, $gdef, $buf, $lookupIndex, 0);
+            return;
         }
-    }
-
-    private static function nextMatch(
-        PHPShapedBuffer $buf,
-        PHPOpenTypeLayout $gdef,
-        int $from,
-        int $flag,
-        int $mfs,
-    ): int {
-        for ($i = $from; $i < $buf->count; $i++) {
-            if (! $gdef->skipGlyph((int) $buf->glyphs[$i], $flag, $mfs)) {
-                return $i;
+        $pos = 0;
+        while ($pos < $buf->count() && $buf->stop === PHPShapedBuffer::OK) {
+            if ($gdef->skip($flag, $markSet, $buf->items[$pos]['glyph'], $buf->items[$pos]['klass'])
+                || ! self::try($gsub, $gdef, $buf, $type, $lookupType, $lookup, $subtables, $flag, $markSet, $pos, 0)) {
+                $pos++;
             }
         }
-
-        return -1;
     }
 
-    private static function prevMatch(
-        PHPShapedBuffer $buf,
-        PHPOpenTypeLayout $gdef,
-        int $from,
-        int $flag,
-        int $mfs,
-    ): int {
-        for ($i = $from; $i >= 0; $i--) {
-            if (! $gdef->skipGlyph((int) $buf->glyphs[$i], $flag, $mfs)) {
-                return $i;
-            }
-        }
-
-        return -1;
-    }
-
-    private static function lookupHeader(PHPFontBytes $lookupList, int $index): ?array
+    /**
+     * A lookup applied at one place from a context or chaining rule. Each such application spends one of the buffer's
+     * ops; with none left the buffer stops. A Reverse Chaining lookup is applied only on its own, never from a rule.
+     */
+    private static function applyAt(PHPFontBytes $gsub, PHPOpenTypeLayout $gdef, PHPShapedBuffer $buf, int $index, int &$pos, int $depth): bool
     {
-        $count = $lookupList->u16(0);
-        if (is_null($count) || $index < 0 || $index >= $count) {
-            return null;
+        if ($buf->stop !== PHPShapedBuffer::OK || $depth >= self::MAX_DEPTH || $pos >= $buf->count()) {
+            return false;
         }
-        $off = $lookupList->u16(2 + $index * 2);
-        if (is_null($off) || $off >= $lookupList->length) {
-            return null;
+        if ($buf->opsLeft === 0) {
+            $buf->stop = PHPShapedBuffer::TOO_DEEP;
+
+            return false;
         }
-        $lkp = $lookupList->from($off);
-        if (is_null($lkp)) {
-            return null;
+        $buf->opsLeft--;
+        $info = PHPOpenTypeLayout::lookup($gsub, $index);
+        if (is_null($info)) {
+            return false;
         }
-        $type = $lkp->u16(0);
-        $flag = $lkp->u16(2);
-        $subCount = $lkp->u16(4);
-        if (is_null($type) || is_null($flag) || is_null($subCount)) {
-            return null;
-        }
-        $mfs = 0;
-        if (($flag & 0x0010) !== 0) {
-            $mfs = $lkp->u16(6 + $subCount * 2) ?? 0;
+        ['type' => $type, 'flag' => $flag, 'markSet' => $markSet, 'lookup' => $lookup, 'subtables' => $subtables] = $info;
+        $lookupType = PHPOpenTypeLayout::lookupType($type, 7, $lookup, $subtables);
+        if ($lookupType === 0 || $lookupType === 8
+            || $gdef->skip($flag, $markSet, $buf->items[$pos]['glyph'], $buf->items[$pos]['klass'])) {
+            return false;
         }
 
-        return ['table' => $lkp, 'type' => $type, 'flag' => $flag, 'subCount' => $subCount, 'mfs' => $mfs];
+        return self::try($gsub, $gdef, $buf, $type, $lookupType, $lookup, $subtables, $flag, $markSet, $pos, $depth);
     }
 
-    private static function applyLookup(
-        PHPFontBytes $lookupList,
-        PHPOpenTypeLayout $gdef,
-        PHPShapedBuffer $buf,
-        int $lookupIndex,
-        int $depth,
-    ): void {
-        if ($depth > 8 || $buf->count === 0) {
-            return;
-        }
-        $hdr = self::lookupHeader($lookupList, $lookupIndex);
-        if (is_null($hdr)) {
-            return;
-        }
-        $lkp = $hdr['table'];
-        $type = $hdr['type'];
-        $flag = $hdr['flag'];
-        $subCount = $hdr['subCount'];
-        $mfs = $hdr['mfs'];
-
-        if ($type === 8) {
-            for ($i = $buf->count - 1; $i >= 0; $i--) {
-                if ($gdef->skipGlyph((int) $buf->glyphs[$i], $flag, $mfs)) {
-                    continue;
-                }
-                for ($s = 0; $s < $subCount; $s++) {
-                    $stOff = $lkp->u16(6 + $s * 2);
-                    if (is_null($stOff) || $stOff >= $lkp->length) {
-                        continue;
-                    }
-                    $st = $lkp->from($stOff);
-                    if (! is_null($st) && self::reverseChainSingle($st, $gdef, $buf, $i, $flag, $mfs)) {
-                        break;
-                    }
-                }
-            }
-
-            return;
-        }
-
-        $i = 0;
-        while ($i < $buf->count) {
-            if ($gdef->skipGlyph((int) $buf->glyphs[$i], $flag, $mfs)) {
-                $i++;
-                continue;
-            }
-            $advance = 0;
-            for ($s = 0; $s < $subCount; $s++) {
-                $stOff = $lkp->u16(6 + $s * 2);
-                if (is_null($stOff) || $stOff >= $lkp->length) {
-                    continue;
-                }
-                $st = $lkp->from($stOff);
-                if (is_null($st)) {
-                    continue;
-                }
-                $advance = self::applySubtable($lookupList, $gdef, $buf, $type, $st, $i, $flag, $mfs, $depth);
-                if ($advance > 0) {
-                    break;
-                }
-            }
-            $i += $advance > 0 ? $advance : 1;
-        }
-    }
-
-    private static function applyLookupAt(
-        PHPFontBytes $lookupList,
-        PHPOpenTypeLayout $gdef,
-        PHPShapedBuffer $buf,
-        int $lookupIndex,
-        int $pos,
-        int $depth,
-    ): int {
-        if ($depth > 8 || $pos < 0 || $pos >= $buf->count) {
-            return 0;
-        }
-        $hdr = self::lookupHeader($lookupList, $lookupIndex);
-        if (is_null($hdr)) {
-            return 0;
-        }
-        $lkp = $hdr['table'];
-        $type = $hdr['type'];
-        $flag = $hdr['flag'];
-        $subCount = $hdr['subCount'];
-        $mfs = $hdr['mfs'];
-        if ($gdef->skipGlyph((int) $buf->glyphs[$pos], $flag, $mfs)) {
-            return 0;
-        }
-        for ($s = 0; $s < $subCount; $s++) {
-            $stOff = $lkp->u16(6 + $s * 2);
-            if (is_null($stOff) || $stOff >= $lkp->length) {
-                continue;
-            }
-            $st = $lkp->from($stOff);
-            if (is_null($st)) {
-                continue;
-            }
-            if ($type === 8) {
-                if (self::reverseChainSingle($st, $gdef, $buf, $pos, $flag, $mfs)) {
-                    return 1;
-                }
-            } else {
-                $adv = self::applySubtable($lookupList, $gdef, $buf, $type, $st, $pos, $flag, $mfs, $depth);
-                if ($adv > 0) {
-                    return $adv;
-                }
-            }
-        }
-
-        return 0;
-    }
-
-    private static function applySubtable(
-        PHPFontBytes $lookupList,
+    /** Tries a lookup's subtables at $pos, in order, until one applies; each subtable as the lookup's type. */
+    private static function try(
+        PHPFontBytes $gsub,
         PHPOpenTypeLayout $gdef,
         PHPShapedBuffer $buf,
         int $type,
-        PHPFontBytes $st,
-        int $pos,
+        int $lookupType,
+        PHPFontBytes $lookup,
+        int $subtables,
         int $flag,
-        int $mfs,
+        int $markSet,
+        int &$pos,
         int $depth,
-    ): int {
-        if ($type === 7) {
-            $fmt = $st->u16(0);
-            $extType = $st->u16(2);
-            $extOff = $st->u32(4);
-            if ($fmt !== 1 || is_null($extType) || $extType === 7 || is_null($extOff) || $extOff >= $st->length) {
-                return 0;
+    ): bool {
+        for ($s = 0; $s < $subtables; $s++) {
+            $sub = PHPOpenTypeLayout::subtable($lookup, $s);
+            if (is_null($sub)) {
+                continue;
             }
-            $inner = $st->from($extOff);
-            if (is_null($inner)) {
-                return 0;
+            [$resolved, $inner] = PHPOpenTypeLayout::resolved($type, 7, $sub);
+            if ($resolved !== $lookupType) {
+                continue;
             }
-            if ($extType === 8) {
-                return self::reverseChainSingle($inner, $gdef, $buf, $pos, $flag, $mfs) ? 1 : 0;
+            $applied = match ($lookupType) {
+                1 => self::single($inner, $gdef, $buf, $pos),
+                2 => self::multiple($inner, $gdef, $buf, $pos),
+                3 => self::alternate($inner, $gdef, $buf, $pos),
+                4 => self::ligature($inner, $gdef, $flag, $markSet, $buf, $pos),
+                5 => self::context($gsub, $inner, $gdef, $flag, $markSet, $buf, $pos, $depth),
+                6 => self::chaining($gsub, $inner, $gdef, $flag, $markSet, $buf, $pos, $depth),
+                8 => self::reverseChain($inner, $gdef, $flag, $markSet, $buf, $pos),
+                default => false,
+            };
+            if ($applied) {
+                return true;
             }
-
-            return self::applySubtable($lookupList, $gdef, $buf, $extType, $inner, $pos, $flag, $mfs, $depth);
         }
 
-        return match ($type) {
-            1 => self::single($st, $buf, $pos),
-            2 => self::multiple($st, $buf, $pos),
-            3 => self::alternate($st, $buf, $pos),
-            4 => self::ligature($st, $gdef, $buf, $pos, $flag, $mfs),
-            5 => self::context($lookupList, $gdef, $buf, $st, $pos, $flag, $mfs, $depth),
-            6 => self::chainingContext($lookupList, $gdef, $buf, $st, $pos, $flag, $mfs, $depth),
-            default => 0,
-        };
+        return false;
     }
 
-    private static function single(PHPFontBytes $st, PHPShapedBuffer $buf, int $pos): int
+    /**
+     * Gives a glyph a new glyph number from a substitution. It is marked substituted, and its class is the new
+     * glyph's in GDEF when GDEF has a GlyphClassDef; without one it is $guess when that is not 0, and else stays.
+     *
+     * @param array<string, int|bool> $g
+     * @return array<string, int|bool>
+     */
+    private static function set(array $g, int $glyph, PHPOpenTypeLayout $gdef, int $guess): array
     {
-        $fmt = $st->u16(0);
-        $covOff = $st->u16(2);
-        if (is_null($fmt) || is_null($covOff) || $covOff >= $st->length) {
-            return 0;
+        $g['glyph'] = $glyph;
+        $g['substituted'] = true;
+        if ($gdef->hasGlyphClasses()) {
+            $g['klass'] = $gdef->glyphClass($glyph);
+        } elseif ($guess !== 0) {
+            $g['klass'] = $guess;
         }
-        $g = (int) $buf->glyphs[$pos];
-        $ci = PHPOpenTypeLayout::coverage($st->from($covOff), $g);
+
+        return $g;
+    }
+
+    private static function single(PHPFontBytes $sub, PHPOpenTypeLayout $gdef, PHPShapedBuffer $buf, int &$pos): bool
+    {
+        $fmt = $sub->u16(0);
+        $covOff = $sub->u16(2);
+        if (is_null($fmt) || is_null($covOff) || $covOff >= $sub->length) {
+            return false;
+        }
+        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
         if ($ci < 0) {
-            return 0;
+            return false;
         }
         if ($fmt === 1) {
-            $delta = $st->i16(4);
+            $delta = $sub->i16(4);
             if (is_null($delta)) {
-                return 0;
+                return false;
             }
-            $buf->glyphs[$pos] = ($g + $delta) & 0xFFFF;
+            $buf->items[$pos] = self::set($buf->items[$pos], ($buf->items[$pos]['glyph'] + $delta) & 0xFFFF, $gdef, 0);
+            $pos++;
 
-            return 1;
+            return true;
         }
         if ($fmt === 2) {
-            $count = $st->u16(4);
-            if (is_null($count) || $ci >= $count) {
-                return 0;
+            $count = $sub->u16(4);
+            $gid = is_null($count) || $ci >= $count ? null : $sub->u16(6 + $ci * 2);
+            if (is_null($gid)) {
+                return false;
             }
-            $sub = $st->u16(6 + $ci * 2);
-            if (is_null($sub)) {
-                return 0;
-            }
-            $buf->glyphs[$pos] = $sub;
+            $buf->items[$pos] = self::set($buf->items[$pos], $gid, $gdef, 0);
+            $pos++;
 
-            return 1;
+            return true;
         }
 
-        return 0;
+        return false;
     }
 
-    private static function multiple(PHPFontBytes $st, PHPShapedBuffer $buf, int $pos): int
+    private static function multiple(PHPFontBytes $sub, PHPOpenTypeLayout $gdef, PHPShapedBuffer $buf, int &$pos): bool
     {
-        $fmt = $st->u16(0);
-        $covOff = $st->u16(2);
-        $count = $st->u16(4);
-        if ($fmt !== 1 || is_null($covOff) || is_null($count) || $covOff >= $st->length) {
-            return 0;
+        $covOff = $sub->u16(2);
+        $seqCount = $sub->u16(4);
+        if ($sub->u16(0) !== 1 || is_null($covOff) || is_null($seqCount) || $covOff >= $sub->length) {
+            return false;
         }
-        $ci = PHPOpenTypeLayout::coverage($st->from($covOff), (int) $buf->glyphs[$pos]);
-        if ($ci < 0 || $ci >= $count) {
-            return 0;
+        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+        $seqOff = $ci < 0 || $ci >= $seqCount ? null : $sub->u16(6 + $ci * 2);
+        if (is_null($seqOff) || $seqOff >= $sub->length) {
+            return false;
         }
-        $seqOff = $st->u16(6 + $ci * 2);
-        if (is_null($seqOff) || $seqOff >= $st->length) {
-            return 0;
+        $seq = $sub->from($seqOff);
+        $count = $seq->u16(0);
+        if (is_null($count) || 2 + $count * 2 > $seq->length) {
+            return false;
         }
-        $seq = $st->from($seqOff);
-        $gc = is_null($seq) ? null : $seq->u16(0);
-        if (is_null($seq) || is_null($gc) || $gc === 0 || 2 + $gc * 2 > $seq->length) {
-            return 0;
-        }
-        $glyphs = [];
-        for ($k = 0; $k < $gc; $k++) {
-            $glyphs[] = $seq->u16(2 + $k * 2) ?? 0;
-        }
-        $buf->replace($pos, $glyphs);
+        $orig = $buf->items[$pos];
+        if ($count === 0) {
+            $buf->splice($pos, 1, []);
 
-        return $gc;
+            return true;
+        }
+        $insert = [];
+        for ($i = 0; $i < $count; $i++) {
+            $insert[] = self::set($orig, $seq->u16(2 + $i * 2), $gdef, 0);
+        }
+        if (! $buf->splice($pos, 1, $insert)) {
+            return false;
+        }
+        $pos += $count;
+
+        return true;
     }
 
-    private static function alternate(PHPFontBytes $st, PHPShapedBuffer $buf, int $pos): int
+    private static function alternate(PHPFontBytes $sub, PHPOpenTypeLayout $gdef, PHPShapedBuffer $buf, int &$pos): bool
     {
-        $fmt = $st->u16(0);
-        $covOff = $st->u16(2);
-        $count = $st->u16(4);
-        if ($fmt !== 1 || is_null($covOff) || is_null($count) || $covOff >= $st->length) {
-            return 0;
+        $covOff = $sub->u16(2);
+        $setCount = $sub->u16(4);
+        if ($sub->u16(0) !== 1 || is_null($covOff) || is_null($setCount) || $covOff >= $sub->length) {
+            return false;
         }
-        $ci = PHPOpenTypeLayout::coverage($st->from($covOff), (int) $buf->glyphs[$pos]);
-        if ($ci < 0 || $ci >= $count) {
-            return 0;
+        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+        $setOff = $ci < 0 || $ci >= $setCount ? null : $sub->u16(6 + $ci * 2);
+        if (is_null($setOff) || $setOff >= $sub->length) {
+            return false;
         }
-        $setOff = $st->u16(6 + $ci * 2);
-        if (is_null($setOff) || $setOff >= $st->length) {
-            return 0;
+        $set = $sub->from($setOff);
+        $count = $set->u16(0);
+        $gid = $set->u16(2);
+        if (is_null($count) || $count === 0 || is_null($gid)) {
+            return false;
         }
-        $set = $st->from($setOff);
-        $gc = is_null($set) ? null : $set->u16(0);
-        if (is_null($set) || is_null($gc) || $gc === 0) {
-            return 0;
-        }
-        $alt = $set->u16(2);
-        if (is_null($alt)) {
-            return 0;
-        }
-        $buf->glyphs[$pos] = $alt;
+        $buf->items[$pos] = self::set($buf->items[$pos], $gid, $gdef, 0);
+        $pos++;
 
-        return 1;
+        return true;
     }
 
-    private static function ligature(
-        PHPFontBytes $st,
-        PHPOpenTypeLayout $gdef,
-        PHPShapedBuffer $buf,
-        int $pos,
-        int $flag,
-        int $mfs,
-    ): int {
-        $fmt = $st->u16(0);
-        $covOff = $st->u16(2);
-        $setCount = $st->u16(4);
-        if ($fmt !== 1 || is_null($covOff) || is_null($setCount) || $covOff >= $st->length) {
-            return 0;
+    private static function ligature(PHPFontBytes $sub, PHPOpenTypeLayout $gdef, int $flag, int $markSet, PHPShapedBuffer $buf, int &$pos): bool
+    {
+        $covOff = $sub->u16(2);
+        $setCount = $sub->u16(4);
+        if ($sub->u16(0) !== 1 || is_null($covOff) || is_null($setCount) || $covOff >= $sub->length) {
+            return false;
         }
-        $ci = PHPOpenTypeLayout::coverage($st->from($covOff), (int) $buf->glyphs[$pos]);
-        if ($ci < 0 || $ci >= $setCount) {
-            return 0;
+        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+        $setOff = $ci < 0 || $ci >= $setCount ? null : $sub->u16(6 + $ci * 2);
+        if (is_null($setOff) || $setOff >= $sub->length) {
+            return false;
         }
-        $setOff = $st->u16(6 + $ci * 2);
-        if (is_null($setOff) || $setOff >= $st->length) {
-            return 0;
+        $set = $sub->from($setOff);
+        $ligCount = $set->u16(0);
+        if (is_null($ligCount)) {
+            return false;
         }
-        $ligSet = $st->from($setOff);
-        $ligCount = is_null($ligSet) ? null : $ligSet->u16(0);
-        if (is_null($ligSet) || is_null($ligCount)) {
-            return 0;
-        }
-
-        for ($l = 0; $l < $ligCount; $l++) {
-            $ligOff = $ligSet->u16(2 + $l * 2);
-            if (is_null($ligOff) || $ligOff >= $ligSet->length) {
+        for ($i = 0; $i < $ligCount; $i++) {
+            $ligOff = $set->u16(2 + $i * 2);
+            if (is_null($ligOff) || $ligOff >= $set->length) {
                 continue;
             }
-            $lig = $ligSet->from($ligOff);
-            $ligGlyph = is_null($lig) ? null : $lig->u16(0);
-            $compCount = is_null($lig) ? null : $lig->u16(2);
-            if (is_null($lig) || is_null($ligGlyph) || is_null($compCount) || $compCount < 1) {
-                continue;
-            }
-            if (4 + ($compCount - 1) * 2 > $lig->length) {
+            $lig = $set->from($ligOff);
+            $ligGlyph = $lig->u16(0);
+            $compCount = $lig->u16(2);
+            if (is_null($ligGlyph) || is_null($compCount) || $compCount < 1 || 4 + ($compCount - 1) * 2 > $lig->length) {
                 continue;
             }
             $matched = [$pos];
-            $cur = $pos;
             $ok = true;
+            $cur = $pos;
             for ($c = 1; $c < $compCount; $c++) {
-                $want = $lig->u16(4 + ($c - 1) * 2);
-                $nxt = self::nextMatch($buf, $gdef, $cur + 1, $flag, $mfs);
-                if ($nxt < 0 || (int) $buf->glyphs[$nxt] !== $want) {
+                $next = $buf->next($gdef, $flag, $markSet, $cur + 1);
+                if ($next < 0 || $buf->items[$next]['glyph'] !== $lig->u16(4 + ($c - 1) * 2)) {
                     $ok = false;
                     break;
                 }
-                $matched[] = $nxt;
-                $cur = $nxt;
+                $matched[] = $next;
+                $cur = $next;
             }
             if (! $ok) {
                 continue;
             }
-
-            $minCluster = (int) $buf->clusters[$pos];
-            for ($c = 1; $c < $compCount; $c++) {
-                $cl = (int) $buf->clusters[$matched[$c]];
-                if ($cl < $minCluster) {
-                    $minCluster = $cl;
+            // The ligature takes the first component's place and the lowest cluster; it is a ligature unless all its
+            // components were marks.
+            $minCluster = $buf->items[$matched[0]]['cluster'];
+            $marksOnly = true;
+            $buf->nextLigId = ($buf->nextLigId + 1) & 0xFFFF;
+            if ($buf->nextLigId === 0) {
+                $buf->nextLigId = 1;
+            }
+            $ligId = $buf->nextLigId;
+            foreach ($matched as $m) {
+                $minCluster = min($minCluster, $buf->items[$m]['cluster']);
+                $marksOnly = $marksOnly && $buf->items[$m]['klass'] === 3;
+            }
+            $first = self::set($buf->items[$matched[0]], $ligGlyph, $gdef, $marksOnly ? 0 : 2);
+            $first['cluster'] = $minCluster;
+            $first['ligId'] = $ligId;
+            $first['ligComp'] = 0;
+            $buf->items[$matched[0]] = $first;
+            // Marks skipped between components take the ligature's id and the number, from 1, of the component they
+            // follow; 0 is the ligature's own.
+            for ($c = 0; $c + 1 < $compCount; $c++) {
+                for ($k = $matched[$c] + 1; $k < $matched[$c + 1]; $k++) {
+                    $buf->items[$k]['ligId'] = $ligId;
+                    $buf->items[$k]['ligComp'] = $c + 1;
+                    $buf->items[$k]['cluster'] = min($buf->items[$k]['cluster'], $minCluster);
                 }
             }
-
-            $ligId = $buf->nextLigId++;
-            $buf->glyphs[$pos] = $ligGlyph;
-            $buf->clusters[$pos] = $minCluster;
-            $buf->ligId[$pos] = $ligId;
-            $buf->ligComp[$pos] = 0;
-
-            // Tag intervening marks between components with (ligId, component index)
-            for ($c = 0; $c < $compCount - 1; $c++) {
-                for ($m = $matched[$c] + 1; $m < $matched[$c + 1]; $m++) {
-                    $buf->ligId[$m] = $ligId;
-                    $buf->ligComp[$m] = $c + 1;
-                    if ((int) $buf->clusters[$m] > $minCluster) {
-                        $buf->clusters[$m] = $minCluster;
-                    }
-                }
+            for ($c = $compCount; $c > 1; $c--) {
+                $buf->splice($matched[$c - 1], 1, []);
             }
-            // Delete matched components from last to second
-            for ($c = $compCount - 1; $c >= 1; $c--) {
-                $buf->delete($matched[$c]);
-            }
+            $pos++;
 
-            return 1;
+            return true;
         }
 
-        return 0;
+        return false;
     }
 
     /**
-     * Applies sequence lookup records to matched input positions.
+     * Applies a rule's SequenceLookupRecords at the matched input glyphs, and answers where the lookup goes on: the
+     * glyph after the input. The glyphs after the input are counted before the records run, and the place is the
+     * buffer's length less that count after them, or 0 when fewer than that are left.
      *
-     * @param list<int> $positions
+     * @param list<int> $matched
      */
-    private static function applySeqLookups(
-        PHPFontBytes $lookupList,
+    private static function records(
+        PHPFontBytes $gsub,
         PHPOpenTypeLayout $gdef,
         PHPShapedBuffer $buf,
-        array $positions,
+        array $matched,
         PHPFontBytes $records,
-        int $recordCount,
+        int $at,
+        int $count,
         int $depth,
-    ): void {
-        for ($r = 0; $r < $recordCount; $r++) {
-            $seqIdx = $records->u16($r * 4);
-            $lkpIdx = $records->u16($r * 4 + 2);
-            if (is_null($seqIdx) || is_null($lkpIdx) || $seqIdx >= count($positions)) {
+    ): int {
+        $n = count($matched);
+        $after = $buf->count() - ($matched[$n - 1] + 1);
+        for ($r = 0; $r < $count && $buf->stop === PHPShapedBuffer::OK; $r++) {
+            $seqIndex = $records->u16($at + $r * 4);
+            $lookupIndex = $records->u16($at + $r * 4 + 2);
+            if (is_null($seqIndex) || is_null($lookupIndex)) {
+                break;
+            }
+            if ($seqIndex >= $n || $matched[$seqIndex] >= $buf->count()) {
                 continue;
             }
-            $target = $positions[$seqIdx];
-            $before = $buf->count;
-            self::applyLookupAt($lookupList, $gdef, $buf, $lkpIdx, $target, $depth + 1);
-            $delta = $buf->count - $before;
-            if ($delta !== 0) {
-                for ($k = $seqIdx + 1; $k < count($positions); $k++) {
-                    $positions[$k] += $delta;
+            $oldCount = $buf->count();
+            $place = $matched[$seqIndex];
+            if (self::applyAt($gsub, $gdef, $buf, $lookupIndex, $place, $depth + 1)) {
+                $delta = $buf->count() - $oldCount;
+                if ($delta !== 0) {
+                    for ($k = $seqIndex + 1; $k < $n; $k++) {
+                        $matched[$k] = max(0, $matched[$k] + $delta);
+                    }
                 }
             }
         }
+
+        return $buf->count() >= $after ? $buf->count() - $after : 0;
     }
 
     private static function context(
-        PHPFontBytes $lookupList,
+        PHPFontBytes $gsub,
+        PHPFontBytes $sub,
         PHPOpenTypeLayout $gdef,
-        PHPShapedBuffer $buf,
-        PHPFontBytes $st,
-        int $pos,
         int $flag,
-        int $mfs,
+        int $markSet,
+        PHPShapedBuffer $buf,
+        int &$pos,
         int $depth,
-    ): int {
-        $fmt = $st->u16(0);
-        if ($fmt === 1) {
-            $covOff = $st->u16(2);
-            $setCount = $st->u16(4);
-            if (is_null($covOff) || is_null($setCount) || $covOff >= $st->length) {
-                return 0;
-            }
-            $ci = PHPOpenTypeLayout::coverage($st->from($covOff), (int) $buf->glyphs[$pos]);
-            if ($ci < 0 || $ci >= $setCount) {
-                return 0;
-            }
-            $setOff = $st->u16(6 + $ci * 2);
-            $set = (! is_null($setOff) && $setOff < $st->length) ? $st->from($setOff) : null;
-            $ruleCount = is_null($set) ? null : $set->u16(0);
-            if (is_null($set) || is_null($ruleCount)) {
-                return 0;
-            }
-            for ($r = 0; $r < $ruleCount; $r++) {
-                $rOff = $set->u16(2 + $r * 2);
-                $rule = (! is_null($rOff) && $rOff < $set->length) ? $set->from($rOff) : null;
-                $gc = is_null($rule) ? null : $rule->u16(0);
-                $sc = is_null($rule) ? null : $rule->u16(2);
-                if (is_null($rule) || is_null($gc) || is_null($sc) || $gc < 1) {
-                    continue;
-                }
-                $positions = [$pos];
-                $cur = $pos;
-                $ok = true;
-                for ($k = 1; $k < $gc; $k++) {
-                    $want = $rule->u16(4 + ($k - 1) * 2);
-                    $nxt = self::nextMatch($buf, $gdef, $cur + 1, $flag, $mfs);
-                    if ($nxt < 0 || (int) $buf->glyphs[$nxt] !== $want) {
-                        $ok = false;
-                        break;
-                    }
-                    $positions[] = $nxt;
-                    $cur = $nxt;
-                }
-                if (! $ok) {
-                    continue;
-                }
-                $recs = $rule->from(4 + ($gc - 1) * 2);
-                if (! is_null($recs)) {
-                    self::applySeqLookups($lookupList, $gdef, $buf, $positions, $recs, $sc, $depth);
-                }
-
-                return 1;
-            }
-
-            return 0;
-        }
-        if ($fmt === 2) {
-            $covOff = $st->u16(2);
-            $cdOff = $st->u16(4);
-            $setCount = $st->u16(6);
-            if (is_null($covOff) || is_null($cdOff) || is_null($setCount)) {
-                return 0;
-            }
-            if (PHPOpenTypeLayout::coverage($st->from($covOff), (int) $buf->glyphs[$pos]) < 0) {
-                return 0;
-            }
-            $cdef = $st->from($cdOff);
-            $cls = PHPOpenTypeLayout::classDef($cdef, (int) $buf->glyphs[$pos]);
-            if ($cls >= $setCount) {
-                return 0;
-            }
-            $setOff = $st->u16(8 + $cls * 2);
-            if (is_null($setOff) || $setOff === 0 || $setOff >= $st->length) {
-                return 0;
-            }
-            $set = $st->from($setOff);
-            $ruleCount = is_null($set) ? null : $set->u16(0);
-            if (is_null($set) || is_null($ruleCount)) {
-                return 0;
-            }
-            for ($r = 0; $r < $ruleCount; $r++) {
-                $rOff = $set->u16(2 + $r * 2);
-                $rule = (! is_null($rOff) && $rOff < $set->length) ? $set->from($rOff) : null;
-                $gc = is_null($rule) ? null : $rule->u16(0);
-                $sc = is_null($rule) ? null : $rule->u16(2);
-                if (is_null($rule) || is_null($gc) || is_null($sc) || $gc < 1) {
-                    continue;
-                }
-                $positions = [$pos];
-                $cur = $pos;
-                $ok = true;
-                for ($k = 1; $k < $gc; $k++) {
-                    $want = $rule->u16(4 + ($k - 1) * 2);
-                    $nxt = self::nextMatch($buf, $gdef, $cur + 1, $flag, $mfs);
-                    if ($nxt < 0 || PHPOpenTypeLayout::classDef($cdef, (int) $buf->glyphs[$nxt]) !== $want) {
-                        $ok = false;
-                        break;
-                    }
-                    $positions[] = $nxt;
-                    $cur = $nxt;
-                }
-                if (! $ok) {
-                    continue;
-                }
-                $recs = $rule->from(4 + ($gc - 1) * 2);
-                if (! is_null($recs)) {
-                    self::applySeqLookups($lookupList, $gdef, $buf, $positions, $recs, $sc, $depth);
-                }
-
-                return 1;
-            }
-
-            return 0;
-        }
-        if ($fmt === 3) {
-            $gc = $st->u16(2);
-            $sc = $st->u16(4);
-            if (is_null($gc) || is_null($sc) || $gc < 1) {
-                return 0;
-            }
-            $positions = [];
-            $cur = $pos;
-            for ($k = 0; $k < $gc; $k++) {
-                if ($k > 0) {
-                    $cur = self::nextMatch($buf, $gdef, $cur + 1, $flag, $mfs);
-                    if ($cur < 0) {
-                        return 0;
-                    }
-                }
-                $cOff = $st->u16(6 + $k * 2);
-                if (is_null($cOff) || PHPOpenTypeLayout::coverage($st->from($cOff), (int) $buf->glyphs[$cur]) < 0) {
-                    return 0;
-                }
-                $positions[] = $cur;
-            }
-            $recs = $st->from(6 + $gc * 2);
-            if (! is_null($recs)) {
-                self::applySeqLookups($lookupList, $gdef, $buf, $positions, $recs, $sc, $depth);
-            }
-
-            return 1;
-        }
-
-        return 0;
-    }
-
-    private static function chainingContext(
-        PHPFontBytes $lookupList,
-        PHPOpenTypeLayout $gdef,
-        PHPShapedBuffer $buf,
-        PHPFontBytes $st,
-        int $pos,
-        int $flag,
-        int $mfs,
-        int $depth,
-    ): int {
-        $fmt = $st->u16(0);
-        if ($fmt === 1) {
-            $covOff = $st->u16(2);
-            $setCount = $st->u16(4);
-            if (is_null($covOff) || is_null($setCount)) {
-                return 0;
-            }
-            $ci = PHPOpenTypeLayout::coverage($st->from($covOff), (int) $buf->glyphs[$pos]);
-            if ($ci < 0 || $ci >= $setCount) {
-                return 0;
-            }
-            $setOff = $st->u16(6 + $ci * 2);
-            $set = (! is_null($setOff) && $setOff < $st->length) ? $st->from($setOff) : null;
-            $ruleCount = is_null($set) ? null : $set->u16(0);
-            if (is_null($set) || is_null($ruleCount)) {
-                return 0;
-            }
-            for ($r = 0; $r < $ruleCount; $r++) {
-                $rOff = $set->u16(2 + $r * 2);
-                $rule = (! is_null($rOff) && $rOff < $set->length) ? $set->from($rOff) : null;
-                if (is_null($rule)) {
-                    continue;
-                }
-                $at = 0;
-                $bc = $rule->u16($at);
-                if (is_null($bc)) {
-                    continue;
-                }
-                $at += 2;
-                $cur = $pos;
-                $ok = true;
-                for ($k = 0; $k < $bc; $k++) {
-                    $want = $rule->u16($at + $k * 2);
-                    $cur = self::prevMatch($buf, $gdef, $cur - 1, $flag, $mfs);
-                    if ($cur < 0 || (int) $buf->glyphs[$cur] !== $want) {
-                        $ok = false;
-                        break;
-                    }
-                }
-                if (! $ok) {
-                    continue;
-                }
-                $at += $bc * 2;
-                $ic = $rule->u16($at);
-                if (is_null($ic) || $ic < 1) {
-                    continue;
-                }
-                $at += 2;
-                $positions = [$pos];
-                $cur = $pos;
-                for ($k = 1; $k < $ic; $k++) {
-                    $want = $rule->u16($at + ($k - 1) * 2);
-                    $cur = self::nextMatch($buf, $gdef, $cur + 1, $flag, $mfs);
-                    if ($cur < 0 || (int) $buf->glyphs[$cur] !== $want) {
-                        $ok = false;
-                        break;
-                    }
-                    $positions[] = $cur;
-                }
-                if (! $ok) {
-                    continue;
-                }
-                $at += ($ic - 1) * 2;
-                $lc = $rule->u16($at);
-                if (is_null($lc)) {
-                    continue;
-                }
-                $at += 2;
-                for ($k = 0; $k < $lc; $k++) {
-                    $want = $rule->u16($at + $k * 2);
-                    $cur = self::nextMatch($buf, $gdef, $cur + 1, $flag, $mfs);
-                    if ($cur < 0 || (int) $buf->glyphs[$cur] !== $want) {
-                        $ok = false;
-                        break;
-                    }
-                }
-                if (! $ok) {
-                    continue;
-                }
-                $at += $lc * 2;
-                $sc = $rule->u16($at);
-                $recs = $rule->from($at + 2);
-                if (! is_null($sc) && ! is_null($recs)) {
-                    self::applySeqLookups($lookupList, $gdef, $buf, $positions, $recs, $sc, $depth);
-                }
-
-                return 1;
-            }
-
-            return 0;
-        }
-        if ($fmt === 2) {
-            $covOff = $st->u16(2);
-            $bcdOff = $st->u16(4);
-            $icdOff = $st->u16(6);
-            $lcdOff = $st->u16(8);
-            $setCount = $st->u16(10);
-            if (is_null($covOff) || is_null($bcdOff) || is_null($icdOff) || is_null($lcdOff) || is_null($setCount)) {
-                return 0;
-            }
-            if (PHPOpenTypeLayout::coverage($st->from($covOff), (int) $buf->glyphs[$pos]) < 0) {
-                return 0;
-            }
-            $bcd = $bcdOff !== 0 ? $st->from($bcdOff) : null;
-            $icd = $icdOff !== 0 ? $st->from($icdOff) : null;
-            $lcd = $lcdOff !== 0 ? $st->from($lcdOff) : null;
-            $cls = PHPOpenTypeLayout::classDef($icd, (int) $buf->glyphs[$pos]);
-            if ($cls >= $setCount) {
-                return 0;
-            }
-            $setOff = $st->u16(12 + $cls * 2);
-            if (is_null($setOff) || $setOff === 0 || $setOff >= $st->length) {
-                return 0;
-            }
-            $set = $st->from($setOff);
-            $ruleCount = is_null($set) ? null : $set->u16(0);
-            if (is_null($set) || is_null($ruleCount)) {
-                return 0;
-            }
-            for ($r = 0; $r < $ruleCount; $r++) {
-                $rOff = $set->u16(2 + $r * 2);
-                $rule = (! is_null($rOff) && $rOff < $set->length) ? $set->from($rOff) : null;
-                if (is_null($rule)) {
-                    continue;
-                }
-                $at = 0;
-                $bc = $rule->u16($at);
-                if (is_null($bc)) {
-                    continue;
-                }
-                $at += 2;
-                $cur = $pos;
-                $ok = true;
-                for ($k = 0; $k < $bc; $k++) {
-                    $want = $rule->u16($at + $k * 2);
-                    $cur = self::prevMatch($buf, $gdef, $cur - 1, $flag, $mfs);
-                    if ($cur < 0 || PHPOpenTypeLayout::classDef($bcd, (int) $buf->glyphs[$cur]) !== $want) {
-                        $ok = false;
-                        break;
-                    }
-                }
-                if (! $ok) {
-                    continue;
-                }
-                $at += $bc * 2;
-                $ic = $rule->u16($at);
-                if (is_null($ic) || $ic < 1) {
-                    continue;
-                }
-                $at += 2;
-                $positions = [$pos];
-                $cur = $pos;
-                for ($k = 1; $k < $ic; $k++) {
-                    $want = $rule->u16($at + ($k - 1) * 2);
-                    $cur = self::nextMatch($buf, $gdef, $cur + 1, $flag, $mfs);
-                    if ($cur < 0 || PHPOpenTypeLayout::classDef($icd, (int) $buf->glyphs[$cur]) !== $want) {
-                        $ok = false;
-                        break;
-                    }
-                    $positions[] = $cur;
-                }
-                if (! $ok) {
-                    continue;
-                }
-                $at += ($ic - 1) * 2;
-                $lc = $rule->u16($at);
-                if (is_null($lc)) {
-                    continue;
-                }
-                $at += 2;
-                for ($k = 0; $k < $lc; $k++) {
-                    $want = $rule->u16($at + $k * 2);
-                    $cur = self::nextMatch($buf, $gdef, $cur + 1, $flag, $mfs);
-                    if ($cur < 0 || PHPOpenTypeLayout::classDef($lcd, (int) $buf->glyphs[$cur]) !== $want) {
-                        $ok = false;
-                        break;
-                    }
-                }
-                if (! $ok) {
-                    continue;
-                }
-                $at += $lc * 2;
-                $sc = $rule->u16($at);
-                $recs = $rule->from($at + 2);
-                if (! is_null($sc) && ! is_null($recs)) {
-                    self::applySeqLookups($lookupList, $gdef, $buf, $positions, $recs, $sc, $depth);
-                }
-
-                return 1;
-            }
-
-            return 0;
-        }
-        if ($fmt === 3) {
-            $at = 2;
-            $bc = $st->u16($at);
-            if (is_null($bc)) {
-                return 0;
-            }
-            $at += 2;
-            $cur = $pos;
-            for ($k = 0; $k < $bc; $k++) {
-                $cOff = $st->u16($at + $k * 2);
-                $cur = self::prevMatch($buf, $gdef, $cur - 1, $flag, $mfs);
-                if ($cur < 0 || is_null($cOff) || PHPOpenTypeLayout::coverage($st->from($cOff), (int) $buf->glyphs[$cur]) < 0) {
-                    return 0;
-                }
-            }
-            $at += $bc * 2;
-            $ic = $st->u16($at);
-            if (is_null($ic) || $ic < 1) {
-                return 0;
-            }
-            $at += 2;
-            $positions = [];
-            $cur = $pos;
-            for ($k = 0; $k < $ic; $k++) {
-                if ($k > 0) {
-                    $cur = self::nextMatch($buf, $gdef, $cur + 1, $flag, $mfs);
-                    if ($cur < 0) {
-                        return 0;
-                    }
-                }
-                $cOff = $st->u16($at + $k * 2);
-                if (is_null($cOff) || PHPOpenTypeLayout::coverage($st->from($cOff), (int) $buf->glyphs[$cur]) < 0) {
-                    return 0;
-                }
-                $positions[] = $cur;
-            }
-            $at += $ic * 2;
-            $lc = $st->u16($at);
-            if (is_null($lc)) {
-                return 0;
-            }
-            $at += 2;
-            for ($k = 0; $k < $lc; $k++) {
-                $cOff = $st->u16($at + $k * 2);
-                $cur = self::nextMatch($buf, $gdef, $cur + 1, $flag, $mfs);
-                if ($cur < 0 || is_null($cOff) || PHPOpenTypeLayout::coverage($st->from($cOff), (int) $buf->glyphs[$cur]) < 0) {
-                    return 0;
-                }
-            }
-            $at += $lc * 2;
-            $sc = $st->u16($at);
-            $recs = $st->from($at + 2);
-            if (! is_null($sc) && ! is_null($recs)) {
-                self::applySeqLookups($lookupList, $gdef, $buf, $positions, $recs, $sc, $depth);
-            }
-
-            return 1;
-        }
-
-        return 0;
-    }
-
-    private static function reverseChainSingle(
-        PHPFontBytes $st,
-        PHPOpenTypeLayout $gdef,
-        PHPShapedBuffer $buf,
-        int $pos,
-        int $flag,
-        int $mfs,
     ): bool {
-        $fmt = $st->u16(0);
-        $covOff = $st->u16(2);
-        if ($fmt !== 1 || is_null($covOff) || $covOff >= $st->length) {
-            return false;
-        }
-        $ci = PHPOpenTypeLayout::coverage($st->from($covOff), (int) $buf->glyphs[$pos]);
-        if ($ci < 0) {
-            return false;
-        }
-        $at = 4;
-        $bc = $st->u16($at);
-        if (is_null($bc)) {
-            return false;
-        }
-        $at += 2;
-        $cur = $pos;
-        for ($k = 0; $k < $bc; $k++) {
-            $cOff = $st->u16($at + $k * 2);
-            $cur = self::prevMatch($buf, $gdef, $cur - 1, $flag, $mfs);
-            if ($cur < 0 || is_null($cOff) || PHPOpenTypeLayout::coverage($st->from($cOff), (int) $buf->glyphs[$cur]) < 0) {
+        $fmt = $sub->u16(0);
+        if ($fmt === 1 || $fmt === 2) {
+            $covOff = $sub->u16(2);
+            if (is_null($covOff) || $covOff >= $sub->length) {
                 return false;
             }
-        }
-        $at += $bc * 2;
-        $lc = $st->u16($at);
-        if (is_null($lc)) {
-            return false;
-        }
-        $at += 2;
-        $cur = $pos;
-        for ($k = 0; $k < $lc; $k++) {
-            $cOff = $st->u16($at + $k * 2);
-            $cur = self::nextMatch($buf, $gdef, $cur + 1, $flag, $mfs);
-            if ($cur < 0 || is_null($cOff) || PHPOpenTypeLayout::coverage($st->from($cOff), (int) $buf->glyphs[$cur]) < 0) {
+            $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+            if ($ci < 0) {
                 return false;
             }
-        }
-        $at += $lc * 2;
-        $subCount = $st->u16($at);
-        if (is_null($subCount) || $ci >= $subCount) {
+            $classDef = null;
+            $setIndex = $ci;
+            if ($fmt === 2) {
+                $cdOff = $sub->u16(4);
+                $setCount = $sub->u16(6);
+                if (is_null($cdOff) || $cdOff >= $sub->length || is_null($setCount)) {
+                    return false;
+                }
+                $classDef = $sub->from($cdOff);
+                $setIndex = PHPOpenTypeLayout::classDef($classDef, $buf->items[$pos]['glyph']);
+            } else {
+                $setCount = $sub->u16(4);
+                if (is_null($setCount)) {
+                    return false;
+                }
+            }
+            $setOff = $setIndex >= $setCount ? null : $sub->u16(($fmt === 1 ? 6 : 8) + $setIndex * 2);
+            if (is_null($setOff) || $setOff === 0 || $setOff >= $sub->length) {
+                return false;
+            }
+            $set = $sub->from($setOff);
+            $ruleCount = $set->u16(0);
+            if (is_null($ruleCount)) {
+                return false;
+            }
+            for ($r = 0; $r < $ruleCount; $r++) {
+                $ruleOff = $set->u16(2 + $r * 2);
+                if (is_null($ruleOff) || $ruleOff >= $set->length) {
+                    continue;
+                }
+                $rule = $set->from($ruleOff);
+                $inputCount = $rule->u16(0);
+                $recordCount = $rule->u16(2);
+                if (is_null($inputCount) || is_null($recordCount) || $inputCount === 0
+                    || 4 + ($inputCount - 1) * 2 + $recordCount * 4 > $rule->length) {
+                    continue;
+                }
+                $matched = $buf->input($gdef, $flag, $markSet, $pos, $fmt, $classDef, $rule, 4, $inputCount);
+                if (! is_null($matched)) {
+                    $pos = self::records($gsub, $gdef, $buf, $matched, $rule, 4 + ($inputCount - 1) * 2, $recordCount, $depth);
+
+                    return true;
+                }
+            }
+
             return false;
         }
-        $sub = $st->u16($at + 2 + $ci * 2);
-        if (is_null($sub)) {
+        if ($fmt === 3) {
+            $inputCount = $sub->u16(2);
+            $recordCount = $sub->u16(4);
+            if (is_null($inputCount) || is_null($recordCount) || $inputCount === 0
+                || 6 + $inputCount * 2 + $recordCount * 4 > $sub->length) {
+                return false;
+            }
+            $matched = $buf->coverages($gdef, $flag, $markSet, $pos, $sub, 6, $inputCount);
+            if (! is_null($matched)) {
+                $pos = self::records($gsub, $gdef, $buf, $matched, $sub, 6 + $inputCount * 2, $recordCount, $depth);
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function chaining(
+        PHPFontBytes $gsub,
+        PHPFontBytes $sub,
+        PHPOpenTypeLayout $gdef,
+        int $flag,
+        int $markSet,
+        PHPShapedBuffer $buf,
+        int &$pos,
+        int $depth,
+    ): bool {
+        $fmt = $sub->u16(0);
+        if ($fmt === 1 || $fmt === 2) {
+            $covOff = $sub->u16(2);
+            if (is_null($covOff) || $covOff >= $sub->length) {
+                return false;
+            }
+            $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+            if ($ci < 0) {
+                return false;
+            }
+            $btClasses = $inClasses = $laClasses = null;
+            $setIndex = $ci;
+            if ($fmt === 2) {
+                $btOff = $sub->u16(4);
+                $inOff = $sub->u16(6);
+                $laOff = $sub->u16(8);
+                $setCount = $sub->u16(10);
+                if (is_null($btOff) || is_null($inOff) || is_null($laOff) || is_null($setCount)) {
+                    return false;
+                }
+                $btClasses = $btOff < $sub->length ? $sub->from($btOff) : null;
+                $inClasses = $inOff < $sub->length ? $sub->from($inOff) : null;
+                $laClasses = $laOff < $sub->length ? $sub->from($laOff) : null;
+                $setIndex = PHPOpenTypeLayout::classDef($inClasses, $buf->items[$pos]['glyph']);
+            } else {
+                $setCount = $sub->u16(4);
+                if (is_null($setCount)) {
+                    return false;
+                }
+            }
+            $setOff = $setIndex >= $setCount ? null : $sub->u16(($fmt === 1 ? 6 : 12) + $setIndex * 2);
+            if (is_null($setOff) || $setOff === 0 || $setOff >= $sub->length) {
+                return false;
+            }
+            $set = $sub->from($setOff);
+            $ruleCount = $set->u16(0);
+            if (is_null($ruleCount)) {
+                return false;
+            }
+            for ($r = 0; $r < $ruleCount; $r++) {
+                $ruleOff = $set->u16(2 + $r * 2);
+                if (is_null($ruleOff) || $ruleOff >= $set->length) {
+                    continue;
+                }
+                $rule = $set->from($ruleOff);
+                $parts = PHPOpenTypeLayout::chainParts($rule, 0, false);
+                if (is_null($parts)) {
+                    continue;
+                }
+                [$btCount, $btAt, $inCount, $inAt, $laCount, $laAt, $recordCount, $recordsAt] = $parts;
+                $matched = $buf->input($gdef, $flag, $markSet, $pos, $fmt, $inClasses, $rule, $inAt, $inCount);
+                if (! is_null($matched)
+                    && $buf->backtrack($gdef, $flag, $markSet, $pos, $sub, $btCount, $rule, $btAt, $fmt, $btClasses)
+                    && $buf->lookahead($gdef, $flag, $markSet, $matched[$inCount - 1], $sub, $laCount, $rule, $laAt, $fmt, $laClasses)) {
+                    $pos = self::records($gsub, $gdef, $buf, $matched, $rule, $recordsAt, $recordCount, $depth);
+
+                    return true;
+                }
+            }
+
             return false;
         }
-        $buf->glyphs[$pos] = $sub;
+        if ($fmt === 3) {
+            $parts = PHPOpenTypeLayout::chainParts($sub, 2, true);
+            if (is_null($parts)) {
+                return false;
+            }
+            [$btCount, $btAt, $inCount, $inAt, $laCount, $laAt, $recordCount, $recordsAt] = $parts;
+            $matched = $buf->coverages($gdef, $flag, $markSet, $pos, $sub, $inAt, $inCount);
+            if (! is_null($matched)
+                && $buf->backtrack($gdef, $flag, $markSet, $pos, $sub, $btCount, $sub, $btAt, 3, null)
+                && $buf->lookahead($gdef, $flag, $markSet, $matched[$inCount - 1], $sub, $laCount, $sub, $laAt, 3, null)) {
+                $pos = self::records($gsub, $gdef, $buf, $matched, $sub, $recordsAt, $recordCount, $depth);
+
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static function reverseChain(PHPFontBytes $sub, PHPOpenTypeLayout $gdef, int $flag, int $markSet, PHPShapedBuffer $buf, int $pos): bool
+    {
+        $covOff = $sub->u16(2);
+        if ($sub->u16(0) !== 1 || is_null($covOff) || $covOff >= $sub->length) {
+            return false;
+        }
+        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+        $btCount = $sub->u16(4);
+        if ($ci < 0 || is_null($btCount)) {
+            return false;
+        }
+        $at = 6;
+        if ($at + $btCount * 2 + 2 > $sub->length) {
+            return false;
+        }
+        $btAt = $at;
+        $at += $btCount * 2;
+        $laCount = $sub->u16($at);
+        $at += 2;
+        if ($at + $laCount * 2 + 2 > $sub->length) {
+            return false;
+        }
+        $laAt = $at;
+        $at += $laCount * 2;
+        $subCount = $sub->u16($at);
+        $at += 2;
+        if ($ci >= $subCount || $at + $subCount * 2 > $sub->length) {
+            return false;
+        }
+        if (! $buf->backtrack($gdef, $flag, $markSet, $pos, $sub, $btCount, $sub, $btAt, 3, null)
+            || ! $buf->lookahead($gdef, $flag, $markSet, $pos, $sub, $laCount, $sub, $laAt, 3, null)) {
+            return false;
+        }
+        $buf->items[$pos] = self::set($buf->items[$pos], $sub->u16($at + $ci * 2), $gdef, 0);
 
         return true;
     }

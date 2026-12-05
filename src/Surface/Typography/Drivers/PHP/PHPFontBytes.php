@@ -231,11 +231,11 @@ final readonly class PHPFontBytes
     public static function readFile(string $path): self
     {
         if (! is_file($path) || ! is_readable($path)) {
-            throw new TypographyException("Cannot open {$path}: the file cannot be read.");
+            throw new TypographyException("The file {$path} could not be opened.");
         }
         $raw = @file_get_contents($path);
         if ($raw === false) {
-            throw new TypographyException("Cannot open {$path}: the file cannot be read.");
+            throw new TypographyException("The file {$path} could not be opened.");
         }
 
         return self::of($raw);

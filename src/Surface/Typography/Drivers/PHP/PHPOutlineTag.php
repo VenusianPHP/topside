@@ -2,7 +2,7 @@
 
 namespace Surface\Typography\Drivers\PHP;
 
-/** Outline point tag bits matching ext-letters and FreeType. */
+/** Outline point tag bits matching ext-letters. */
 enum PHPOutlineTag: int
 {
     case QUADRATIC = 0;

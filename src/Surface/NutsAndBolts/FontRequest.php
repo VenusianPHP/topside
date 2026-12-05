@@ -12,7 +12,8 @@ readonly class FontRequest
      * @param list<string> $families
      * @param int $weight 1 to 1000, 400 regular, 700 bold
      *
-     * @throws TypographyException When no family is named, a name is empty, or the weight is outside 1 to 1000.
+     * @throws TypographyException When no family is named, a name is empty or has a NUL byte, or the weight is outside
+     *                             1 to 1000.
      */
     public function __construct(
         public array $families,
@@ -23,8 +24,8 @@ readonly class FontRequest
             throw new TypographyException('A font request names at least one family, as a list.');
         }
         foreach ($families as $family) {
-            if (! is_string($family) || trim($family) === '') {
-                throw new TypographyException("A font request's families are strings that are not empty.");
+            if (! is_string($family) || trim($family) === '' || str_contains($family, "\0")) {
+                throw new TypographyException("A font request's families are strings that are not empty and have no NUL byte.");
             }
         }
         if ($weight < 1 || $weight > 1000) {

@@ -47,7 +47,7 @@ final class CFontFace implements FontFace
 
     public function metrics(float $size): FaceMetrics
     {
-        [$ascent, $descent, $lineGap] = CMemory::ask(fn (): array => $this->face->metrics($size));
+        [$ascent, $descent, $lineGap] = CMemory::read($this->source, fn (): array => $this->face->metrics($size));
 
         return new FaceMetrics($ascent, $descent, $lineGap);
     }
@@ -67,7 +67,7 @@ final class CFontFace implements FontFace
         if (! $this->outlines()) {
             return null;
         }
-        $outline = CMemory::ask(fn (): LetterOutline => $this->face->outline($glyph));
+        $outline = CMemory::read($this->source, fn (): LetterOutline => $this->face->outline($glyph));
 
         return new OutlineMemory(
             $outline->points(),

@@ -3,147 +3,152 @@
 namespace Surface\Typography\Drivers\PHP;
 
 /**
- * Legacy 'kern' table (OpenType v0 and Apple AAT v1.0, formats 0 and 2), matching ext-letters' src/kern.c.
+ * The 'kern' table, OpenType version 0 and Apple version 1.0, formats 0 and 2, read as the c shaper reads it.
  */
 final class PHPKern
 {
     private function __construct(
         private readonly ?PHPFontBytes $table,
-        private readonly bool $apple,
-        private readonly int $subtableCount,
     ) {}
 
     public static function read(PHPSfnt $sfnt): self
     {
-        $t = $sfnt->table('kern');
-        if (is_null($t) || $t->length < 4) {
-            return new self(null, false, 0);
-        }
-        $v16 = $t->u16(0);
-        if ($v16 === 0) {
-            $n = $t->u16(2) ?? 0;
-
-            return new self($t, false, $n);
-        }
-        $v32 = $t->u32(0);
-        if ($v32 === 0x00010000 && $t->length >= 8) {
-            $n = $t->u32(4) ?? 0;
-
-            return new self($t, true, $n);
-        }
-
-        return new self(null, false, 0);
+        return new self($sfnt->table('kern'));
     }
 
+    /** Whether the face has a 'kern' table. */
+    public function present(): bool
+    {
+        return ! is_null($this->table);
+    }
+
+    /** The kerning of a pair of glyphs, in font units. */
     public function pair(int $left, int $right): int
     {
-        if (is_null($this->table) || $this->subtableCount === 0) {
+        $t = $this->table;
+        if (is_null($t) || $left > 0xFFFF || $right > 0xFFFF) {
+            return 0;
+        }
+        $version = $t->u16(0);
+        if (is_null($version)) {
             return 0;
         }
         $total = 0;
-        $pos = $this->apple ? 8 : 4;
-
-        for ($i = 0; $i < $this->subtableCount && $pos < $this->table->length; $i++) {
-            if ($this->apple) {
-                $len = $this->table->u32($pos);
-                $cov = $this->table->u16($pos + 4);
-                if (is_null($len) || is_null($cov) || $len < 8 || $pos + $len > $this->table->length) {
+        if ($version === 0) {
+            // The last subtable runs to the end of the table whatever its 16-bit length says: a subtable longer than
+            // 65535 bytes has a length that wrapped.
+            $count = $t->u16(2);
+            if (is_null($count)) {
+                return 0;
+            }
+            $at = 4;
+            for ($i = 0; $i < $count && $at + 6 <= $t->length; $i++) {
+                $length = $t->u16($at + 2);
+                $coverage = $t->u16($at + 4);
+                if ($i + 1 === $count) {
+                    return self::subtable0($t->from($at), $coverage, $left, $right, $total);
+                }
+                if ($length < 6 || $at + $length > $t->length) {
                     break;
                 }
-                $fmt = $cov & 0x00FF;
-                $isHoriz = ($cov & 0x8000) === 0;
-                $isCross = ($cov & 0x4000) !== 0;
-                $isOverride = false;
-                $isMin = false;
-                $data = $this->table->sub($pos + 8, $len - 8);
-                $pos += $len;
-            } else {
-                $len = $this->table->u16($pos + 2);
-                $cov = $this->table->u16($pos + 4);
-                if (is_null($len) || is_null($cov) || $len < 6 || $pos + $len > $this->table->length) {
-                    break;
-                }
-                $fmt = ($cov >> 8) & 0xFF;
-                $isHoriz = ($cov & 0x0001) !== 0;
-                $isMin = ($cov & 0x0002) !== 0;
-                $isCross = ($cov & 0x0004) !== 0;
-                $isOverride = ($cov & 0x0008) !== 0;
-                $data = $this->table->sub($pos + 6, $len - 6);
-                $pos += $len;
+                $total = self::subtable0($t->sub($at, $length), $coverage, $left, $right, $total);
+                $at += $length;
             }
 
-            if (! $isHoriz || $isCross || is_null($data)) {
-                continue;
+            return $total;
+        }
+        $count = $t->u32(4);
+        if ($t->u32(0) !== 0x00010000 || is_null($count)) {
+            return 0;
+        }
+        $at = 8;
+        for ($i = 0; $i < $count && $at + 8 <= $t->length; $i++) {
+            $length = $t->u32($at);
+            $coverage = $t->u16($at + 4);
+            if ($length < 8 || $at + $length > $t->length) {
+                break;
             }
-
-            $val = match ($fmt) {
-                0 => self::format0($data, $left, $right),
-                2 => self::format2($data, $left, $right),
-                default => null,
-            };
-            if (is_null($val)) {
-                continue;
-            }
-            if ($isMin) {
-                if ($val > $total) {
-                    $total = $val;
+            // Horizontal only, and neither cross-stream nor a variation.
+            if (($coverage & 0xE000) === 0) {
+                $sub = $t->sub($at, $length);
+                $format = $coverage & 0x00FF;
+                if ($format === 0) {
+                    $total += self::format0($sub->from(8), $left, $right);
+                } elseif ($format === 2) {
+                    $total += self::format2($sub, 8, $left, $right);
                 }
-            } elseif ($isOverride) {
-                $total = $val;
-            } else {
-                $total += $val;
             }
+            $at += $length;
         }
 
         return $total;
     }
 
-    private static function format0(PHPFontBytes $data, int $left, int $right): ?int
+    /**
+     * One OpenType version 0 subtable's kerning for the pair added to $total, or put in its place for an override
+     * one: horizontal subtables only, and neither a minimum nor a cross-stream one.
+     */
+    private static function subtable0(PHPFontBytes $sub, int $coverage, int $left, int $right, int $total): int
     {
-        $nPairs = $data->u16(0);
-        if (is_null($nPairs) || 8 + $nPairs * 6 > $data->length) {
-            return null;
+        if (($coverage & 0x0001) === 0 || ($coverage & 0x0002) !== 0 || ($coverage & 0x0004) !== 0 || $sub->length < 6) {
+            return $total;
         }
-        $key = (($left & 0xFFFF) << 16) | ($right & 0xFFFF);
+        $v = match ($coverage >> 8) {
+            0 => self::format0($sub->from(6), $left, $right),
+            2 => self::format2($sub, 6, $left, $right),
+            default => 0,
+        };
+
+        return ($coverage & 0x0008) !== 0 ? $v : $total + $v;
+    }
+
+    private static function format0(PHPFontBytes $body, int $left, int $right): int
+    {
+        $count = $body->u16(0);
+        if (is_null($count) || 8 + $count * 6 > $body->length) {
+            return 0;
+        }
+        $key = ($left << 16) | ($right & 0xFFFF);
         $lo = 0;
-        $hi = $nPairs;
+        $hi = $count;
         while ($lo < $hi) {
             $mid = $lo + intdiv($hi - $lo, 2);
-            $k = $data->u32(8 + $mid * 6);
-            if ($key < $k) {
+            $pair = $body->u32(8 + $mid * 6);
+            if ($key < $pair) {
                 $hi = $mid;
-            } elseif ($key > $k) {
+            } elseif ($key > $pair) {
                 $lo = $mid + 1;
             } else {
-                return $data->i16(8 + $mid * 6 + 4);
+                return $body->i16(8 + $mid * 6 + 4);
             }
         }
 
-        return null;
+        return 0;
     }
 
-    private static function format2(PHPFontBytes $data, int $left, int $right): ?int
+    /**
+     * Format 2: the class tables and the array are at offsets from the subtable's start, read after its header of
+     * $header bytes; a left class is the offset of its row, a right class that of its column in the row.
+     */
+    private static function format2(PHPFontBytes $sub, int $header, int $left, int $right): int
     {
-        $lOff = $data->u16(2);
-        $rOff = $data->u16(4);
-        $arrOff = $data->u16(6);
-        if (is_null($lOff) || is_null($rOff) || is_null($arrOff)) {
-            return null;
+        $leftOff = $sub->u16($header + 2);
+        $rightOff = $sub->u16($header + 4);
+        $arrayOff = $sub->u16($header + 6);
+        if (is_null($leftOff) || is_null($rightOff) || is_null($arrayOff)) {
+            return 0;
         }
-        $lFirst = $data->u16($lOff);
-        $lCount = $data->u16($lOff + 2);
-        $rFirst = $data->u16($rOff);
-        $rCount = $data->u16($rOff + 2);
-        if (is_null($lFirst) || is_null($lCount) || is_null($rFirst) || is_null($rCount)) {
-            return null;
-        }
-        $lClass = ($left >= $lFirst && $left < $lFirst + $lCount)
-            ? ($data->u16($lOff + 4 + ($left - $lFirst) * 2) ?? 0)
-            : 0;
-        $rClass = ($right >= $rFirst && $right < $rFirst + $rCount)
-            ? ($data->u16($rOff + 4 + ($right - $rFirst) * 2) ?? 0)
+        $leftFirst = $sub->u16($leftOff);
+        $leftCount = $sub->u16($leftOff + 2);
+        $row = ! is_null($leftFirst) && ! is_null($leftCount) && $left >= $leftFirst && $left < $leftFirst + $leftCount
+            ? ($sub->u16($leftOff + 4 + ($left - $leftFirst) * 2) ?? 0)
+            : $arrayOff;
+        $rightFirst = $sub->u16($rightOff);
+        $rightCount = $sub->u16($rightOff + 2);
+        $column = ! is_null($rightFirst) && ! is_null($rightCount) && $right >= $rightFirst && $right < $rightFirst + $rightCount
+            ? ($sub->u16($rightOff + 4 + ($right - $rightFirst) * 2) ?? 0)
             : 0;
 
-        return $data->i16($arrOff + $lClass + $rClass);
+        return $sub->i16($row + $column) ?? 0;
     }
 }

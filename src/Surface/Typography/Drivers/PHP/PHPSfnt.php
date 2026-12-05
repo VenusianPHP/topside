@@ -27,6 +27,11 @@ final class PHPSfnt
             if (is_null($count)) {
                 throw new TypographyException("The collection's header does not fit in its {$file->length} bytes.");
             }
+            // No faces, more than one for each 32 bytes of the file (a 12-byte face header with one 16-byte table
+            // record, and its 4-byte offset), or an offset table that runs past the file, is refused.
+            if ($count === 0 || $count > intdiv($file->length, 32) || 12 + $count * 4 > $file->length) {
+                throw new TypographyException("The collection says it has {$count} faces, which its {$file->length} bytes cannot hold.");
+            }
 
             return $count;
         }

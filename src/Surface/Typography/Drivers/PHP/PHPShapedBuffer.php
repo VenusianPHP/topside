@@ -2,221 +2,342 @@
 
 namespace Surface\Typography\Drivers\PHP;
 
-use FFI;
 use FFI\CData;
 use Surface\NutsAndBolts\ShapedMemory;
 
 /**
- * Growable FFI-backed shaped glyph buffer mirroring ext-letters' lt_sbuf: glyphs, clusters, advances and offsets live
- * directly in contiguous 32-bit C arrays throughout shaping so ShapedMemory exposes them with zero copy.
+ * The glyphs being shaped, as the c shaper keeps them: each glyph's number, cluster, character, class, whether a
+ * substitution changed it, whether its character is default-ignorable, its advances and offsets in font units as PHP
+ * integers, its attachment and its place in a ligature. A font's lookups are held to two bounds: at most maxLength
+ * glyphs, and at most opsLeft lookups applied from other lookups. Once either is passed, stop says which and no lookup
+ * changes the buffer again. write() puts the finished run in 32-bit memory of its own for ShapedMemory.
+ *
+ * @phpstan-type Glyph array{
+ *     glyph: int,
+ *     cluster: int,
+ *     cp: int,
+ *     klass: int,
+ *     substituted: bool,
+ *     ignorable: bool,
+ *     xAdvance: int,
+ *     yAdvance: int,
+ *     xOffset: int,
+ *     yOffset: int,
+ *     attachTo: int,
+ *     attachType: int,
+ *     ligId: int,
+ *     ligComp: int,
+ * }
  */
 final class PHPShapedBuffer
 {
-    public CData $glyphs;
+    public const int OK = 0;
 
-    public CData $clusters;
+    /** A substitution would make more than maxLength glyphs. */
+    public const int TOO_LONG = 1;
 
-    public CData $xAdvances;
+    /** Nested lookups asked for more than opsLeft applications. */
+    public const int TOO_DEEP = 2;
 
-    public CData $yAdvances;
+    /** @var list<Glyph> */
+    public array $items = [];
 
-    public CData $xOffsets;
+    public int $nextLigId = 0;
 
-    public CData $yOffsets;
+    public int $stop = self::OK;
 
-    /** @var list<int> */
-    public array $ligId = [];
+    public int $maxLength;
 
-    /** @var list<int> */
-    public array $ligComp = [];
+    public int $opsLeft;
 
-    /** @var list<int> 0=none, 1=mark, 2=cursive */
-    public array $attachType = [];
+    private CData $glyphs;
 
-    /** @var list<int> relative offset to attached glyph */
-    public array $attachChain = [];
+    private CData $clusters;
 
-    public int $count = 0;
+    private CData $xAdvances;
 
-    public int $nextLigId = 1;
+    private CData $yAdvances;
 
-    private int $cap;
+    private CData $xOffsets;
 
-    public function __construct(int $initialCap = 32)
+    private CData $yOffsets;
+
+    /** @param int $characters the characters of the range, which set both bounds */
+    public function __construct(int $characters, public readonly bool $rtl)
     {
-        $this->cap = max(1, $initialCap);
-        $this->glyphs = PHPMemory::owned('uint32_t', $this->cap);
-        $this->clusters = PHPMemory::owned('uint32_t', $this->cap);
-        $this->xAdvances = PHPMemory::owned('int32_t', $this->cap);
-        $this->yAdvances = PHPMemory::owned('int32_t', $this->cap);
-        $this->xOffsets = PHPMemory::owned('int32_t', $this->cap);
-        $this->yOffsets = PHPMemory::owned('int32_t', $this->cap);
+        $this->maxLength = self::bound($characters);
+        $this->opsLeft = self::bound($characters);
+        $this->write(0, 1);
     }
 
-    public function reserve(int $need): void
+    /** The bound on glyphs and on nested lookup applications for a text of n characters: 64 n, at least 16384. */
+    public static function bound(int $characters): int
     {
-        if ($need <= $this->cap) {
-            return;
-        }
-        $newCap = $this->cap;
-        while ($newCap < $need) {
-            $newCap *= 2;
-        }
-        $nG = PHPMemory::owned('uint32_t', $newCap);
-        $nC = PHPMemory::owned('uint32_t', $newCap);
-        $nXa = PHPMemory::owned('int32_t', $newCap);
-        $nYa = PHPMemory::owned('int32_t', $newCap);
-        $nXo = PHPMemory::owned('int32_t', $newCap);
-        $nYo = PHPMemory::owned('int32_t', $newCap);
-        if ($this->count > 0) {
-            $bytes = $this->count * 4;
-            FFI::memcpy($nG, $this->glyphs, $bytes);
-            FFI::memcpy($nC, $this->clusters, $bytes);
-            FFI::memcpy($nXa, $this->xAdvances, $bytes);
-            FFI::memcpy($nYa, $this->yAdvances, $bytes);
-            FFI::memcpy($nXo, $this->xOffsets, $bytes);
-            FFI::memcpy($nYo, $this->yOffsets, $bytes);
-        }
-        $this->glyphs = $nG;
-        $this->clusters = $nC;
-        $this->xAdvances = $nXa;
-        $this->yAdvances = $nYa;
-        $this->xOffsets = $nXo;
-        $this->yOffsets = $nYo;
-        $this->cap = $newCap;
+        return $characters > 256 ? $characters * 64 : 16384;
     }
 
-    public function push(int $glyph, int $cluster): void
+    /** @return Glyph */
+    public static function glyph(int $glyph, int $cluster, int $cp, int $klass, bool $ignorable): array
     {
-        $i = $this->count;
-        $this->reserve($i + 1);
-        $this->glyphs[$i] = $glyph;
-        $this->clusters[$i] = $cluster;
-        $this->xAdvances[$i] = 0;
-        $this->yAdvances[$i] = 0;
-        $this->xOffsets[$i] = 0;
-        $this->yOffsets[$i] = 0;
-        $this->ligId[$i] = 0;
-        $this->ligComp[$i] = 0;
-        $this->attachType[$i] = 0;
-        $this->attachChain[$i] = 0;
-        $this->count = $i + 1;
+        return [
+            'glyph' => $glyph,
+            'cluster' => $cluster,
+            'cp' => $cp,
+            'klass' => $klass,
+            'substituted' => false,
+            'ignorable' => $ignorable,
+            'xAdvance' => 0,
+            'yAdvance' => 0,
+            'xOffset' => 0,
+            'yOffset' => 0,
+            'attachTo' => 0,
+            'attachType' => 0,
+            'ligId' => 0,
+            'ligComp' => 0,
+        ];
+    }
+
+    public function count(): int
+    {
+        return count($this->items);
     }
 
     /**
-     * Replaces element at $pos with $newGlyphs (preserving cluster and ligature metadata).
+     * Replaces the glyphs from $pos, $remove of them, with $insert. False, and nothing changed, when the buffer has
+     * stopped, or when it would grow past maxLength, which stops it.
      *
-     * @param list<int> $newGlyphs
+     * @param list<Glyph> $insert
      */
-    public function replace(int $pos, array $newGlyphs): void
+    public function splice(int $pos, int $remove, array $insert): bool
     {
-        $n = count($newGlyphs);
-        if ($n === 0) {
-            $this->delete($pos);
+        $count = count($this->items);
+        if ($pos > $count || $pos + $remove > $count || $this->stop !== self::OK) {
+            return false;
+        }
+        $add = count($insert);
+        if ($count - $remove + $add > $this->maxLength && $add > $remove) {
+            $this->stop = self::TOO_LONG;
 
-            return;
+            return false;
         }
-        $cluster = (int) $this->clusters[$pos];
-        $ligId = $this->ligId[$pos];
-        $ligComp = $this->ligComp[$pos];
-        if ($n === 1) {
-            $this->glyphs[$pos] = $newGlyphs[0];
+        array_splice($this->items, $pos, $remove, $insert);
 
-            return;
-        }
-        $extra = $n - 1;
-        $this->reserve($this->count + $extra);
-        for ($i = $this->count - 1; $i > $pos; $i--) {
-            $dst = $i + $extra;
-            $this->glyphs[$dst] = $this->glyphs[$i];
-            $this->clusters[$dst] = $this->clusters[$i];
-            $this->xAdvances[$dst] = $this->xAdvances[$i];
-            $this->yAdvances[$dst] = $this->yAdvances[$i];
-            $this->xOffsets[$dst] = $this->xOffsets[$i];
-            $this->yOffsets[$dst] = $this->yOffsets[$i];
-            $this->ligId[$dst] = $this->ligId[$i];
-            $this->ligComp[$dst] = $this->ligComp[$i];
-            $this->attachType[$dst] = $this->attachType[$i];
-            $this->attachChain[$dst] = $this->attachChain[$i];
-        }
-        for ($k = 0; $k < $n; $k++) {
-            $dst = $pos + $k;
-            $this->glyphs[$dst] = $newGlyphs[$k];
-            $this->clusters[$dst] = $cluster;
-            $this->xAdvances[$dst] = 0;
-            $this->yAdvances[$dst] = 0;
-            $this->xOffsets[$dst] = 0;
-            $this->yOffsets[$dst] = 0;
-            $this->ligId[$dst] = $ligId;
-            $this->ligComp[$dst] = $ligComp;
-            $this->attachType[$dst] = 0;
-            $this->attachChain[$dst] = 0;
-        }
-        $this->count += $extra;
+        return true;
     }
 
-    public function delete(int $pos): void
+    /** The first glyph from $from on that the lookup flag does not skip, or -1. */
+    public function next(PHPOpenTypeLayout $gdef, int $flag, int $markSet, int $from): int
     {
-        for ($i = $pos; $i + 1 < $this->count; $i++) {
-            $this->glyphs[$i] = $this->glyphs[$i + 1];
-            $this->clusters[$i] = $this->clusters[$i + 1];
-            $this->xAdvances[$i] = $this->xAdvances[$i + 1];
-            $this->yAdvances[$i] = $this->yAdvances[$i + 1];
-            $this->xOffsets[$i] = $this->xOffsets[$i + 1];
-            $this->yOffsets[$i] = $this->yOffsets[$i + 1];
-            $this->ligId[$i] = $this->ligId[$i + 1];
-            $this->ligComp[$i] = $this->ligComp[$i + 1];
-            $this->attachType[$i] = $this->attachType[$i + 1];
-            $this->attachChain[$i] = $this->attachChain[$i + 1];
+        $count = count($this->items);
+        for ($i = $from; $i < $count; $i++) {
+            if (! $gdef->skip($flag, $markSet, $this->items[$i]['glyph'], $this->items[$i]['klass'])) {
+                return $i;
+            }
         }
-        $this->count--;
-        unset(
-            $this->ligId[$this->count],
-            $this->ligComp[$this->count],
-            $this->attachType[$this->count],
-            $this->attachChain[$this->count],
-        );
+
+        return -1;
     }
 
-    public function reverse(): void
+    /** The last glyph from $from back that the lookup flag does not skip, or -1. */
+    public function prev(PHPOpenTypeLayout $gdef, int $flag, int $markSet, int $from): int
     {
-        $n = $this->count;
-        for ($lo = 0, $hi = $n - 1; $lo < $hi; $lo++, $hi--) {
-            $tg = (int) $this->glyphs[$lo];
-            $this->glyphs[$lo] = $this->glyphs[$hi];
-            $this->glyphs[$hi] = $tg;
-
-            $tc = (int) $this->clusters[$lo];
-            $this->clusters[$lo] = $this->clusters[$hi];
-            $this->clusters[$hi] = $tc;
-
-            $txa = (int) $this->xAdvances[$lo];
-            $this->xAdvances[$lo] = $this->xAdvances[$hi];
-            $this->xAdvances[$hi] = $txa;
-
-            $tya = (int) $this->yAdvances[$lo];
-            $this->yAdvances[$lo] = $this->yAdvances[$hi];
-            $this->yAdvances[$hi] = $tya;
-
-            $txo = (int) $this->xOffsets[$lo];
-            $this->xOffsets[$lo] = $this->xOffsets[$hi];
-            $this->xOffsets[$hi] = $txo;
-
-            $tyo = (int) $this->yOffsets[$lo];
-            $this->yOffsets[$lo] = $this->yOffsets[$hi];
-            $this->yOffsets[$hi] = $tyo;
-
-            [$this->ligId[$lo], $this->ligId[$hi]] = [$this->ligId[$hi], $this->ligId[$lo]];
-            [$this->ligComp[$lo], $this->ligComp[$hi]] = [$this->ligComp[$hi], $this->ligComp[$lo]];
-            [$this->attachType[$lo], $this->attachType[$hi]] = [$this->attachType[$hi], $this->attachType[$lo]];
-            [$this->attachChain[$lo], $this->attachChain[$hi]] = [$this->attachChain[$hi], $this->attachChain[$lo]];
+        $count = count($this->items);
+        if ($count === 0) {
+            return -1;
         }
+        for ($i = min($from, $count - 1); $i >= 0; $i--) {
+            if (! $gdef->skip($flag, $markSet, $this->items[$i]['glyph'], $this->items[$i]['klass'])) {
+                return $i;
+            }
+        }
+
+        return -1;
+    }
+
+    /**
+     * Whether the glyphs before $start, as the flag skips, are those of a backtrack sequence, last first: glyph
+     * numbers ($kind 1), classes of $classDef (2) or coverages at offsets from $parent (3), read from $data at $at.
+     */
+    public function backtrack(
+        PHPOpenTypeLayout $gdef,
+        int $flag,
+        int $markSet,
+        int $start,
+        PHPFontBytes $parent,
+        int $count,
+        PHPFontBytes $data,
+        int $at,
+        int $kind,
+        ?PHPFontBytes $classDef,
+    ): bool {
+        $cur = $start;
+        for ($i = 0; $i < $count; $i++) {
+            if ($cur <= 0) {
+                return false;
+            }
+            $cur = $this->prev($gdef, $flag, $markSet, $cur - 1);
+            if ($cur < 0 || ! self::matches($this->items[$cur]['glyph'], $data->u16($at + $i * 2), $kind, $parent, $classDef)) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether the glyphs after $after, as the flag skips, are those of a lookahead sequence.
+     *
+     * @see backtrack()
+     */
+    public function lookahead(
+        PHPOpenTypeLayout $gdef,
+        int $flag,
+        int $markSet,
+        int $after,
+        PHPFontBytes $parent,
+        int $count,
+        PHPFontBytes $data,
+        int $at,
+        int $kind,
+        ?PHPFontBytes $classDef,
+    ): bool {
+        $cur = $after;
+        for ($i = 0; $i < $count; $i++) {
+            $next = $this->next($gdef, $flag, $markSet, $cur + 1);
+            if ($next < 0 || ! self::matches($this->items[$next]['glyph'], $data->u16($at + $i * 2), $kind, $parent, $classDef)) {
+                return false;
+            }
+            $cur = $next;
+        }
+
+        return true;
+    }
+
+    private static function matches(int $glyph, ?int $value, int $kind, PHPFontBytes $parent, ?PHPFontBytes $classDef): bool
+    {
+        if (is_null($value)) {
+            return false;
+        }
+        if ($kind === 1) {
+            return $glyph === $value;
+        }
+        if ($kind === 2) {
+            return PHPOpenTypeLayout::classDef($classDef, $glyph) === $value;
+        }
+
+        return $value < $parent->length && PHPOpenTypeLayout::coverage($parent->from($value), $glyph) >= 0;
+    }
+
+    /**
+     * The input glyphs after $pos of a rule of format 1 (glyph numbers) or 2 (classes of $classDef), read from $rule
+     * at $at: their places, or null where they do not match.
+     *
+     * @return ?list<int>
+     */
+    public function input(
+        PHPOpenTypeLayout $gdef,
+        int $flag,
+        int $markSet,
+        int $pos,
+        int $fmt,
+        ?PHPFontBytes $classDef,
+        PHPFontBytes $rule,
+        int $at,
+        int $count,
+    ): ?array {
+        $matched = [$pos];
+        $cur = $pos;
+        for ($k = 1; $k < $count; $k++) {
+            $want = $rule->u16($at + ($k - 1) * 2);
+            $next = $this->next($gdef, $flag, $markSet, $cur + 1);
+            if ($next < 0) {
+                return null;
+            }
+            $got = $fmt === 1 ? $this->items[$next]['glyph'] : PHPOpenTypeLayout::classDef($classDef, $this->items[$next]['glyph']);
+            if ($got !== $want) {
+                return null;
+            }
+            $matched[] = $next;
+            $cur = $next;
+        }
+
+        return $matched;
+    }
+
+    /**
+     * The input glyphs from $pos of a rule of format 3, each in the coverage at its offset from $sub read at $at:
+     * their places, or null where they do not match.
+     *
+     * @return ?list<int>
+     */
+    public function coverages(
+        PHPOpenTypeLayout $gdef,
+        int $flag,
+        int $markSet,
+        int $pos,
+        PHPFontBytes $sub,
+        int $at,
+        int $count,
+    ): ?array {
+        $matched = [];
+        $cur = $pos;
+        for ($k = 0; $k < $count; $k++) {
+            if ($k > 0) {
+                $cur = $this->next($gdef, $flag, $markSet, $cur + 1);
+                if ($cur < 0) {
+                    return null;
+                }
+            }
+            $covOff = $sub->u16($at + $k * 2);
+            if (is_null($covOff) || $covOff >= $sub->length
+                || PHPOpenTypeLayout::coverage($sub->from($covOff), $this->items[$cur]['glyph']) < 0) {
+                return null;
+            }
+            $matched[] = $cur;
+        }
+
+        return $matched;
+    }
+
+    /**
+     * Writes the run into 32-bit memory: each glyph's number and cluster, and its advances and offsets scaled by
+     * $scale over $unitsPerEm. Answers the index of the first glyph a value of which, in font units or scaled, lies
+     * past 32 bits, with nothing written; else null.
+     */
+    public function write(int $scale, int $unitsPerEm): ?int
+    {
+        $n = count($this->items);
+        $values = [];
+        foreach ($this->items as $i => $g) {
+            $row = [];
+            foreach ([$g['xAdvance'], $g['yAdvance'], $g['xOffset'], $g['yOffset']] as $v) {
+                $scaled = $v >= -0x80000000 && $v <= 0x7FFFFFFF ? self::mulDiv($v, $scale, $unitsPerEm) : PHP_INT_MAX;
+                if ($scaled < -0x80000000 || $scaled > 0x7FFFFFFF) {
+                    return $i;
+                }
+                $row[] = $scaled;
+            }
+            $values[] = $row;
+        }
+        $this->glyphs = PHPMemory::owned('uint32_t', $n);
+        $this->clusters = PHPMemory::owned('uint32_t', $n);
+        $this->xAdvances = PHPMemory::owned('int32_t', $n);
+        $this->yAdvances = PHPMemory::owned('int32_t', $n);
+        $this->xOffsets = PHPMemory::owned('int32_t', $n);
+        $this->yOffsets = PHPMemory::owned('int32_t', $n);
+        foreach ($this->items as $i => $g) {
+            $this->glyphs[$i] = $g['glyph'];
+            $this->clusters[$i] = $g['cluster'];
+            [$this->xAdvances[$i], $this->yAdvances[$i], $this->xOffsets[$i], $this->yOffsets[$i]] = $values[$i];
+        }
+
+        return null;
     }
 
     public function memory(int $unit): ShapedMemory
     {
         return new ShapedMemory(
-            count: $this->count,
+            count: count($this->items),
             glyphs: PHPMemory::first($this->glyphs, 'uint32_t'),
             glyphStep: 4,
             clusters: PHPMemory::first($this->clusters, 'uint32_t'),
@@ -232,5 +353,13 @@ final class PHPShapedBuffer
             unit: $unit,
             owner: $this,
         );
+    }
+
+    /** (|v| * s + upem / 2) / upem with v's sign, as the c shaper scales a value. */
+    private static function mulDiv(int $v, int $scale, int $unitsPerEm): int
+    {
+        $d = intdiv(abs($v) * $scale + intdiv($unitsPerEm, 2), $unitsPerEm);
+
+        return $v < 0 ? -$d : $d;
     }
 }
