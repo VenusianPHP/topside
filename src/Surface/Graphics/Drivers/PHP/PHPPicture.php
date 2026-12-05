@@ -2,6 +2,7 @@
 
 namespace Surface\Graphics\Drivers\PHP;
 
+use Surface\Contracts\Graphics\GlyphReader;
 use Surface\Contracts\Graphics\Picture;
 use Surface\Contracts\Graphics\PictureReader;
 use Surface\Contracts\Graphics\SceneReader;
@@ -17,16 +18,23 @@ final class PHPPicture extends PHPNode implements Picture
     /** @var array{float, float, float, float}|null */
     private ?array $extent = null;
 
-    /** @param list<array{0: int, 1?: mixed, 2?: mixed, 3?: mixed}> $calls */
-    public function __construct(PHPDrawListRecorder $recorder, private readonly array $calls)
+    /**
+     * @param list<array{0: int, 1?: mixed, 2?: mixed, 3?: mixed}> $calls
+     * @param bool $glyphs Whether a glyph run is among the calls, as the painter says.
+     */
+    public function __construct(PHPDrawListRecorder $recorder, private readonly array $calls, private readonly bool $glyphs)
     {
         parent::__construct($recorder);
     }
 
-    /** The calls in the order they were recorded, with the values as they were recorded. */
+    /** The calls in the order they were recorded, with the values as they were recorded; a run only to a GlyphReader. */
     public function replay(PictureReader $reader): void
     {
+        $runs = $reader instanceof GlyphReader;
         foreach ($this->calls as $call) {
+            if ($call[0] === PHPPainter::GLYPHS && ! $runs) {
+                continue;
+            }
             match ($call[0]) {
                 PHPPainter::FILL => $reader->fill($call[1], $call[2], $call[3]),
                 PHPPainter::STROKE => $reader->stroke($call[1], $call[2], $call[3]),
@@ -34,8 +42,14 @@ final class PHPPicture extends PHPNode implements Picture
                 PHPPainter::RESTORE => $reader->restore(),
                 PHPPainter::TRANSFORM => $reader->transform($call[1]),
                 PHPPainter::CLIP => $reader->clip($call[1]),
+                PHPPainter::GLYPHS => $reader->glyphs($call[1], $call[2]),
             };
         }
+    }
+
+    public function holdsGlyphs(): bool
+    {
+        return $this->glyphs;
     }
 
     public function bounds(): ?array
@@ -47,7 +61,8 @@ final class PHPPicture extends PHPNode implements Picture
 
     /**
      * The box of everything the picture draws, in its own space, as [x0, y0, x1, y1]: each outline's box through the
-     * transforms recorded before it (save() and restore() kept), a stroke's grown by the stroke's reach(); clips are ignored, so the box is never smaller than what is drawn.
+     * transforms recorded before it (save() and restore() kept), a stroke's grown by the stroke's reach(), and each
+     * glyph run's ink box through them the same way; clips are ignored, so the box is never smaller than what is drawn.
      *
      * @return array{float, float, float, float}|null
      */
@@ -80,6 +95,12 @@ final class PHPPicture extends PHPNode implements Picture
                         $box = Boxes::grown($box, $call[3]->reach());
                     }
                     $extent = Boxes::union($extent, Boxes::through($box, $matrix));
+                    break;
+                case PHPPainter::GLYPHS:
+                    $box = $call[1]->box();
+                    if (! is_null($box)) {
+                        $extent = Boxes::union($extent, Boxes::through($box, $matrix));
+                    }
                     break;
             }
         }

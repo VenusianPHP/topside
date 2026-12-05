@@ -273,8 +273,11 @@ class PresenterLendingSurface implements DrawingSurface
     /** @var list<class-string> every form it was asked to lend, in order */
     public array $asked = [];
 
-    /** @param array<class-string, Closure(): object> $lent */
-    public function __construct(public array $lent, public int $width = 4) {}
+    /**
+     * @param array<class-string, Closure(): object> $lent
+     * @param list<FormatSpec> $formats
+     */
+    public function __construct(public array $lent, public int $width = 4, public array $formats = []) {}
 
     public function size(): array
     {
@@ -300,7 +303,7 @@ class PresenterLendingSurface implements DrawingSurface
 
     public function formats(): array
     {
-        return [];
+        return $this->formats;
     }
 }
 
@@ -393,6 +396,55 @@ it('asks for the first form the surface lends that the engine takes', function (
     (new Presenter(lendingTarget($surface, $this->target), 'fake'))->shows($this->list);
 
     expect($surface->asked)->toBe([SplQueue::class]);
+});
+
+it('asks for no format and presents the frame on a surface that lends a form the engine takes and states formats', function (): void {
+    $this->engine->takes = [ArrayObject::class];
+    $place = new ArrayObject();
+    $surface = new PresenterLendingSurface([ArrayObject::class => fn (): object => $place], formats: [FormatSpec::bgra8Premultiplied()]);
+    $this->engine->execute = function (FrameRequest $request): FrameResponse {
+        $this->requests[] = $request;
+
+        return new FrameResponse($request->frame, FrameOutcome::DRAWN, [], []);
+    };
+
+    (new Presenter(lendingTarget($surface, $this->target), 'fake'))->shows($this->list);
+
+    expect($this->requests[0]->accepts)->toBe([])
+        ->and($this->requests[0]->formats)->toBe([])
+        ->and($this->target->presented)->toHaveCount(1);
+});
+
+it('keeps its frame on a lent place when the formats the surface states change', function (): void {
+    $this->engine->takes = [ArrayObject::class];
+    $place = new ArrayObject();
+    $surface = new PresenterLendingSurface([ArrayObject::class => fn (): object => $place], formats: [FormatSpec::bgra8Premultiplied()]);
+    $presenter = new Presenter(lendingTarget($surface, $this->target), 'fake');
+
+    $presenter->shows($this->list);
+    $surface->formats = [FormatSpec::rgba8Premultiplied()];
+    $presenter->redraw();
+
+    expect($this->frames)->toHaveCount(2)
+        ->and($this->frames[1])->toBe($this->frames[0])
+        ->and($this->engine->holds)->toBe([FrameHolds::NOTHING, FrameHolds::LAST_DRAW]);
+});
+
+it('asks for pixel memory in the formats on a surface that lends only forms the engine does not take', function (): void {
+    $surface = new PresenterLendingSurface([ArrayObject::class => fn (): object => new ArrayObject()], formats: [FormatSpec::bgra8Premultiplied()]);
+    $this->engine->execute = function (FrameRequest $request): FrameResponse {
+        $this->requests[] = $request;
+
+        return new FrameResponse(new FakeFrame([PixelMemory::class], 4, 3, memory: new PixelMemory(0, 4, 3, 16, FormatSpec::bgra8Premultiplied(), new stdClass())), FrameOutcome::DRAWN, [], []);
+    };
+
+    (new Presenter(lendingTarget($surface, $this->target), 'fake'))->shows($this->list);
+
+    expect($this->requests[0]->accepts)->toBe([PixelMemory::class])
+        ->and($this->requests[0]->formats)->toHaveCount(1)
+        ->and($this->requests[0]->formats[0]->equals(FormatSpec::bgra8Premultiplied()))->toBeTrue()
+        ->and($this->target->presented)->toHaveCount(1)
+        ->and($surface->asked)->toBe([]);
 });
 
 it('releases its frame and makes a new one when what it was made for over a lent object changes', function (Closure $change): void {

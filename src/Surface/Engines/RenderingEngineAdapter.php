@@ -4,14 +4,14 @@ namespace Surface\Engines;
 
 use Throwable;
 use Surface\Contracts\Engines\Engine;
-use Surface\Contracts\Engines\Capability;
+use Surface\Contracts\Engines\EngineCapability;
 use Voyager\Contracts\Debug\ExceptionHandler;
 use Surface\Contracts\Engines\EngineException;
 use Surface\Contracts\Engines\Mail\CapabilityMissing;
 
 abstract class RenderingEngineAdapter implements Engine
 {
-    /** @var array<string, true> the capabilities already reported, by value */
+    /** @var array<string, true> the capabilities already reported, by enum and value */
     protected array $reported = [];
 
     /** The name the driver is registered under. */
@@ -25,12 +25,13 @@ abstract class RenderingEngineAdapter implements Engine
     abstract protected function validateInstallation(): void;
 
     /** Sends CapabilityMissing the first time this engine misses $capability. A listener that throws is reported, and the drawing goes on. */
-    protected function missed(Capability $capability): void
+    protected function missed(EngineCapability $capability): void
     {
-        if (isset($this->reported[$capability->value])) {
+        $key = $capability::class.':'.$capability->value;
+        if (isset($this->reported[$key])) {
             return;
         }
-        $this->reported[$capability->value] = true;
+        $this->reported[$key] = true;
 
         try {
             signal(new CapabilityMissing($this->name(), $capability));

@@ -7,6 +7,7 @@ use ReflectionException;
 use Surface\Contracts\Engines\Frame;
 use Voyager\Contracts\Core\FrameworkCore;
 use Surface\Contracts\Engines\EngineException;
+use Surface\Contracts\Engines\GlyphCapability;
 use Surface\Contracts\Engines\DrawingMiddleware;
 
 /**
@@ -30,6 +31,9 @@ class DrawingKernel
      * @var WeakMap<Frame, array{object, bool}>
      */
     protected WeakMap $marks;
+
+    /** @var array<string, array<string, true>> for each engine's name, what of a glyph run it has had mail for, shared by every pipeline */
+    protected array $mailed = [];
 
     public function __construct(protected readonly FrameworkCore $app)
     {
@@ -74,14 +78,28 @@ class DrawingKernel
     {
         /** @var EngineManager $engines */
         $engines = $this->app->make('engines');
+        $name = $engine ?? $engines->getDefaultDriver();
 
         return new FramePipeline(
             $this->app,
-            $engines->driver($engine),
+            $engines->driver($name),
             $this->resolve(...),
             $this->marks,
+            $this->first(...),
+            $name,
             [...$this->pushed, ...config('engines.middleware', []), ...$middleware],
         );
+    }
+
+    /** Whether the engine named $engine has not yet had mail for $capability; from now on it has. */
+    protected function first(string $engine, GlyphCapability $capability): bool
+    {
+        if (isset($this->mailed[$engine][$capability->value])) {
+            return false;
+        }
+        $this->mailed[$engine][$capability->value] = true;
+
+        return true;
     }
 
     /**

@@ -6,6 +6,7 @@ use Surface\Gpu\GpuServiceProvider;
 use Surface\Engines\DrawingEnginesServiceProvider;
 use Surface\Graphics\GraphicsServiceProvider;
 use Surface\Toolkits\ToolkitsServiceProvider;
+use Surface\Typography\TypographyServiceProvider;
 use Surface\Windows\WindowsServiceProvider;
 use Voyager\NutsAndBolts\AggregateServiceProvider;
 
@@ -14,6 +15,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
     protected array $providers = [
         ToolkitsServiceProvider::class,
         GraphicsServiceProvider::class,
+        TypographyServiceProvider::class,
         DrawingEnginesServiceProvider::class,
         GpuServiceProvider::class,
         WindowsServiceProvider::class,
@@ -23,6 +25,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
     protected array $configs = [
         'toolkits' => 'toolkits',
         'graphics' => 'graphics',
+        'typography' => 'typography',
         'engines' => 'engines',
         'gpu' => 'gpu',
         'targets' => 'targets',

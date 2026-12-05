@@ -42,6 +42,7 @@
         "venusian-surface/panels": "self.version",
         "venusian-surface/targets": "self.version",
         "venusian-surface/toolkits": "self.version",
+        "venusian-surface/typography": "self.version",
         "venusian-surface/windows": "self.version"
     },
     "suggest": {},

@@ -5,7 +5,7 @@ description: What exists of the Graphics component - the contracts and operand c
 resource: src/Surface/Graphics/
 tags: [topside, graphics, recorders]
 status: draft
-generated: { by: claude-opus/5.5, at: 2026-12-03T08:02:23Z }
+generated: { by: claude-opus/5.5, at: 2026-12-04T19:53:53Z }
 sources:
   - id: design
     resource: .okf/design/graphics.md
@@ -45,7 +45,7 @@ Stages 1 to 4 of the [design](/design/graphics.md): contracts, operand contracts
 
 | Piece | Where | What it is |
 |---|---|---|
-| Contracts | `Surface\Contracts\Graphics` | `Node`, `Group`, `Picture`, `Painter`, `PictureReader`, `SceneReader`, `Recorder` |
+| Contracts | `Surface\Contracts\Graphics` | `Node`, `Group`, `Picture`, `Painter`, `PictureReader`, `GlyphReader`, `SceneReader`, `Recorder` |
 | Operand contracts | `Surface\Contracts\NutsAndBolts` | what an engine may ask of what an instruction carries, and the enums `FillRule`, `GradientSpread`, `StrokeCap`, `StrokeJoin`; the classes that implement them are in `Surface\NutsAndBolts`; see [Operands](#operands) |
 | Draw list | `Surface\Graphics\DrawList` | final; what an engine is handed for one tree |
 | Manager | `Surface\Graphics\RecorderManager` | drivers `php`, `c` and `auto`; registered as `graphics.recorders` by `GraphicsServiceProvider` |
@@ -72,9 +72,11 @@ The classes are made with `new` as before and keep their properties; `Color::rgb
 
 The clip of `Painter::clip()`, `PictureReader::clip()` and `Group::setClip()` is the inside of the path by the non-zero rule. A group's clip lies under the group's transform.
 
+`Painter::glyphs()` records a `GlyphRun` with a paint. `PictureReader` has the six calls `fill()`, `stroke()`, `save()`, `restore()`, `transform()` and `clip()`; a reader that draws runs implements `GlyphReader`, whose one call is `glyphs()`, beside it. `Picture::replay()` makes every other call in order and passes a run over for a reader that is not a `GlyphReader`, throwing nothing; the `c` recorder tells the store so with `replay()`'s fourth argument. `Picture::holdsGlyphs()` says whether a run was recorded, from the painter, whatever its ink.
+
 # DrawList
 
-`read(SceneReader)`, `changed()` and `revision()` (the root's), each one call on the recorder's own list; the constructor takes `PHPFrameManifest|CFrameManifest`. `list()` refuses a root another recorder made, and makes a new draw list each time. The memory `changed()` compares against is the draw list's: two draw lists of one tree answer apart, and an engine keeps the one it was handed.[^list]
+`read(SceneReader)`, `changed()` and `revision()` (the root's), each one call on the recorder's own list; `runs()`, whether a picture in the tree recorded a run, worked out once for each revision and kept: the `php` list asks its pictures over the tree, the `c` list asks the store's root group in one call; the constructor takes `PHPFrameManifest|CFrameManifest`. `list()` refuses a root another recorder made, and makes a new draw list each time. The memory `changed()` compares against is the draw list's: two draw lists of one tree answer apart, and an engine keeps the one it was handed.[^list]
 
 # Manager
 

@@ -8,6 +8,7 @@ use Surface\Engines\FrameResponse;
 use Surface\Contracts\Engines\Frame;
 use Surface\Contracts\Engines\FrameHolds;
 use Surface\Contracts\Engines\Capability;
+use Surface\Contracts\Engines\EngineCapability;
 use Surface\Contracts\Engines\FrameOutcome;
 use Surface\Engines\RenderingEngineAdapter;
 use Surface\Contracts\Engines\DrawingSurface;
@@ -89,7 +90,7 @@ class FakeEngine extends RenderingEngineAdapter
     }
 
     /** Misses $capability, as a driver does on a list that uses it. */
-    public function miss(Capability $capability): void
+    public function miss(EngineCapability $capability): void
     {
         $this->missed($capability);
     }

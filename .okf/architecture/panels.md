@@ -1,7 +1,7 @@
 ---
 type: Module
 title: Panels
-description: What exists of the Panels component - PanelIC, the target that is the wire to a display chip: what it asks of a chip, its surface, how present() turns the changed rects into spans of memory for the chip, and what it refuses.
+description: "What exists of the Panels component - PanelIC, the target that is the wire to a display chip: what it asks of a chip, its surface, how present() turns the changed rects into spans of memory for the chip, and what it refuses."
 resource: src/Surface/Panels/PanelIC.php
 tags: [topside, rendering, panels]
 status: draft

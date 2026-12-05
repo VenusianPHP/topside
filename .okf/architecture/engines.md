@@ -5,7 +5,7 @@ description: What exists of the Engines component - the contracts, the request a
 resource: src/Surface/Engines/
 tags: [topside, rendering, engines]
 status: draft
-generated: { by: claude-sonnet/5.5, at: 2026-12-03T06:45:06Z }
+generated: { by: claude-opus/5.5, at: 2026-12-04T19:53:53Z }
 sources:
   - id: design
     resource: .okf/design/engines.md
@@ -33,11 +33,11 @@ Stage 1 of [revision 2 of the design](/design/engines.md#revision-2-the-drawing-
 
 | Piece | Where | What it is |
 |---|---|---|
-| Contracts | `Surface\Contracts\Engines` | `Engine`, `Frame`, `DrawingSurface`, `DrawingMiddleware`; the enums `MiddlewareStage`, `FrameOutcome`, `FrameHolds` (`NOTHING`, `BACKDROP`, `LAST_DRAW`), `Capability` (eight cases, `GRADIENT_UNLIMITED_STOPS` the latest); `EngineException`. A format is a `FormatSpec` of [Pixel formats](/architecture/formats.md) |
-| Mail | `Surface\Contracts\Engines\Mail` | `CapabilityMissing`, `engine.capability.missing.{engine}`; `DrawingMiddlewareFailed`, `engine.middleware.failed.{middleware}` |
+| Contracts | `Surface\Contracts\Engines` | `Engine`, `Frame`, `DrawingSurface`, `DrawingMiddleware`; the enums `MiddlewareStage`, `FrameOutcome`, `FrameHolds` (`NOTHING`, `BACKDROP`, `LAST_DRAW`), `Capability` (eight cases, `GRADIENT_UNLIMITED_STOPS` the latest) and `GlyphCapability` (`RUNS`, `MASKS`), both implementing the interface `EngineCapability`, which extends `BackedEnum`; `GlyphEngine`; `EngineException`. A format is a `FormatSpec` of [Pixel formats](/architecture/formats.md) |
+| Mail | `Surface\Contracts\Engines\Mail` | `CapabilityMissing`, `engine.capability.missing.{engine}`, carrying an `EngineCapability`; `DrawingMiddlewareFailed`, `engine.middleware.failed.{middleware}` |
 | Request and response | `Surface\Engines\FrameRequest`, `FrameResponse` | readonly; see [A frame](#a-frame) |
 | Manager | `Surface\Engines\EngineManager` | registered as `engines`; `getDefaultDriver()` reads `engines.default` and with none refuses, listing the registered drivers |
-| Kernel | `Surface\Engines\DrawingKernel` | registered as `engines.kernel`; `alias()`, `push()`, `pipeline()`; keeps each frame's mark, weakly, for every pipeline |
+| Kernel | `Surface\Engines\DrawingKernel` | registered as `engines.kernel`; `alias()`, `push()`, `pipeline()`; keeps each frame's mark, weakly, for every pipeline, and which engines have had mail for a run left out |
 | Pipeline | `Surface\Engines\FramePipeline` | one place frames go: `draw()`, `add()`, `remove()` |
 | Driver base | `Surface\Engines\RenderingEngineAdapter` | abstract; what a package's driver extends |
 | Surface | `Surface\Engines\OffscreenSurface` | a width, a height, a scale and the formats a frame of the engine's own is wanted in (empty by default); lends nothing |
@@ -54,13 +54,15 @@ Stage 1 of [revision 2 of the design](/design/engines.md#revision-2-the-drawing-
 
 `DrawingSurface`: `size()`, `scale()`, `lends()`, `lend($form)`, `formats()` (the formats a frame of the engine's own is wanted in, most wanted first, empty when any will do; read when the engine takes none of the forms the surface lends). Whoever owns a place implements it; `OffscreenSurface` is topside's one, and its `lend()` refuses every form.
 
+`GlyphEngine`: `supportsGlyphs(GlyphCapability)`, what an engine that draws glyph runs implements beside `Engine`. It answers yes to `RUNS`; `MASKS` says whether it draws a run from its mask. An engine that is not one is never asked about a glyph.
+
 `DrawingMiddleware`: `stage()`, `takes()`, `gives()`, `writes()` (whether it writes into a frame it is handed), `keeps()` (whether it answers with a frame of its own that it keeps from one draw to the next and brings up to date), `handle(FrameRequest, Closure $next): FrameResponse`.
 
 # A frame
 
 `FrameRequest`: `frame`, `lists` (a `list<DrawList>`, the first under the rest), `accepts` (forms, empty when any will do), `formats` (the `FormatSpec`s pixel memory is wanted in, empty when any will do), `holds` (a `FrameHolds`, `NOTHING` by default: what the frame holds when the lists are drawn into it). The constructor refuses `formats` when `accepts` holds no `PixelMemory`, with an `EngineException`. `withListUnder()`, `withListOver()`, `withNothing()` and `withBackdrop()` give copies that keep every field but the one they change; none sets `LAST_DRAW`.
 
-`FrameResponse`: `frame`, `outcome` (`DRAWN` or `DROPPED`), `changed` (`x, y, width, height` rects), `missed` (capabilities). `withFrame()` gives a copy with another frame; `withChanged()` a copy with more rects.
+`FrameResponse`: `frame`, `outcome` (`DRAWN` or `DROPPED`), `changed` (`x, y, width, height` rects), `missed` (a list of `EngineCapability`). `withFrame()` gives a copy with another frame; `withChanged()` a copy with more rects.
 
 A pipeline hands the request to its middleware outermost first, then to the driver's `execute()`, and the response back innermost first, on the framework's `Voyager\Pipeline\Pipeline`. With no middleware that is one call of `execute()`.
 
@@ -95,6 +97,8 @@ A middleware's `stage()`, `takes()`, `gives()`, `writes()` and `keeps()` are rea
 * A driver that threw is reported and not switched off.
 * A throw outside every boundary, as from the frame's `gives()` in the check of what was accepted, is recorded and reported as the kernel's own, and the frame is dropped the same way.
 
+**A run left out.** After the driver's `execute()` answers, when the engine is not a `GlyphEngine` and a list of the request it was handed holds a run (`DrawList::runs()`), `GlyphCapability::RUNS` is added after what the driver missed, unless it is there already. A list a middleware added counts. The first time for an engine's name, one `CapabilityMissing` goes out with `RUNS`; the kernel keeps which, so two pipelines to one engine send it once. A listener that throws is reported and the frame goes on. Such an engine's reader is never handed the run: see [Graphics](/architecture/graphics.md#faces). A `GlyphEngine` is asked nothing here.
+
 **A frame not asked for.** Nothing failed: the response keeps the frame that came back, its `changed` and `missed`, and only the outcome is `DROPPED`. The same for pixel memory in a format not asked for. A frame that throws as its forms or its memory are asked there is a throw outside every boundary: the kernel's own.
 
 # The mark
@@ -122,7 +126,7 @@ Reports go to the bound `ExceptionHandler` as an `EngineException` holding the t
 ```php
 abstract public function name(): string;                  // the name it is registered under
 abstract protected function validateInstallation(): void; // throws when what it needs is missing; called from its own constructor
-protected function missed(Capability $capability): void;  // given: one CapabilityMissing for each capability, named with name()
+protected function missed(EngineCapability $capability): void;  // given: one CapabilityMissing for each capability, named with name()
 protected function report(string $message, ?Throwable $failure = null): void; // given: to the exception handler, through app()
 ```
 

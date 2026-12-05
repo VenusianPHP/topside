@@ -3,7 +3,7 @@
 namespace Surface\Contracts\Engines;
 
 /** What a draw list can ask for that not every engine's library has. */
-enum Capability: string
+enum Capability: string implements EngineCapability
 {
     /** Quadratic segments in a path. */
     case QUADRATIC_SEGMENTS = 'quadratic-segments';

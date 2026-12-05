@@ -11,12 +11,15 @@ use Voyager\Pipeline\Pipeline;
 use Surface\Contracts\Engines\Frame;
 use Surface\Contracts\Engines\Engine;
 use Surface\Contracts\Engines\FrameHolds;
+use Surface\Contracts\Engines\GlyphEngine;
+use Surface\Contracts\Engines\GlyphCapability;
 use Voyager\Contracts\Core\FrameworkCore;
 use Surface\Contracts\Engines\FrameOutcome;
 use Voyager\Contracts\Debug\ExceptionHandler;
 use Surface\Contracts\Engines\EngineException;
 use Surface\Contracts\Engines\MiddlewareStage;
 use Surface\Contracts\Engines\DrawingMiddleware;
+use Surface\Contracts\Engines\Mail\CapabilityMissing;
 use Surface\Contracts\Engines\Mail\DrawingMiddlewareFailed;
 
 /**
@@ -52,6 +55,9 @@ class FramePipeline
      * @param Closure(string): class-string<DrawingMiddleware> $resolve the kernel's names
      * @param WeakMap<Frame, array{object, bool}> $marks the kernel's: for each frame, the draw that touched it last and
      *     whether it holds its last draw
+     * @param Closure(string, GlyphCapability): bool $first the kernel's: whether the engine of that name has not yet had
+     *     mail for that capability, which it then has
+     * @param string $name the name the engine is registered under
      * @param list<string> $middleware aliases or class names, in the order of their sources
      *
      * @throws EngineException When a middleware is refused.
@@ -62,6 +68,8 @@ class FramePipeline
         protected readonly Engine $engine,
         protected readonly Closure $resolve,
         protected readonly WeakMap $marks,
+        protected readonly Closure $first,
+        protected readonly string $name,
         array $middleware = [],
     ) {
         $this->records = new WeakMap();
@@ -385,11 +393,47 @@ class FramePipeline
     protected function execute(FrameRequest $request, ?Throwable &$failure): FrameResponse
     {
         try {
-            return $this->replaced($request, $this->engine->execute($request));
+            $response = $this->replaced($request, $this->engine->execute($request));
         } catch (Throwable $thrown) {
             $failure = $thrown;
             $this->report("The drawing driver: {$thrown->getMessage()}", $thrown);
             throw $thrown;
+        }
+
+        return $this->leftOut($request, $response);
+    }
+
+    /**
+     * For an engine that is not a GlyphEngine, handed a list that holds a glyph run: the response with RUNS missed as
+     * well, since the engine was never handed the run and cannot say so. The first time for the engine, its mail goes
+     * out; a listener that throws is reported, and the frame goes on.
+     */
+    protected function leftOut(FrameRequest $request, FrameResponse $response): FrameResponse
+    {
+        if ($this->engine instanceof GlyphEngine || in_array(GlyphCapability::RUNS, $response->missed, true)) {
+            return $response;
+        }
+        foreach ($request->lists as $list) {
+            if ($list->runs()) {
+                $this->mail(GlyphCapability::RUNS);
+
+                return new FrameResponse($response->frame, $response->outcome, $response->changed, [...$response->missed, GlyphCapability::RUNS]);
+            }
+        }
+
+        return $response;
+    }
+
+    protected function mail(GlyphCapability $capability): void
+    {
+        if (! ($this->first)($this->name, $capability)) {
+            return;
+        }
+
+        try {
+            signal(new CapabilityMissing($this->name, $capability));
+        } catch (Throwable $listener) {
+            $this->report("A listener of CapabilityMissing for engine '{$this->name}' threw: {$listener->getMessage()}", $listener);
         }
     }
 

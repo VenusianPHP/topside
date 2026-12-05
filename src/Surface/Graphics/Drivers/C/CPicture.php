@@ -4,6 +4,7 @@ namespace Surface\Graphics\Drivers\C;
 
 use DrawListException;
 use DrawPicture;
+use Surface\Contracts\Graphics\GlyphReader;
 use Surface\Contracts\Graphics\Picture;
 use Surface\Contracts\Graphics\PictureReader;
 use Surface\Contracts\Graphics\SceneReader;
@@ -27,11 +28,16 @@ final class CPicture extends CNode implements Picture
 
     /**
      * The store calls $reader once for each recorded call, with the operands it keeps. It records a fill rule as its
-     * own constant, and is given here the value $reader takes for each.
+     * own constant, and is given here the value $reader takes for each. It hands a run over only to a GlyphReader.
      */
     public function replay(PictureReader $reader): void
     {
-        $this->native->replay($reader, FillRule::NON_ZERO, FillRule::EVEN_ODD);
+        $this->native->replay($reader, FillRule::NON_ZERO, FillRule::EVEN_ODD, $reader instanceof GlyphReader);
+    }
+
+    public function holdsGlyphs(): bool
+    {
+        return $this->native->holdsGlyphs();
     }
 
     public function bounds(): ?array

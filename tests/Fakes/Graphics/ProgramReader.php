@@ -4,9 +4,11 @@ namespace Venusian\Topside\Tests\Fakes\Graphics;
 
 use Surface\Contracts\Graphics\Group;
 use Surface\Contracts\Graphics\Picture;
+use Surface\Contracts\Graphics\GlyphReader;
 use Surface\Contracts\Graphics\PictureReader;
 use Surface\Contracts\Graphics\SceneReader;
 use Surface\Contracts\NutsAndBolts\FillRule;
+use Surface\Contracts\NutsAndBolts\GlyphRun;
 use Surface\Contracts\NutsAndBolts\GradientPaint;
 use Surface\Contracts\NutsAndBolts\Matrix;
 use Surface\Contracts\NutsAndBolts\Outline;
@@ -18,7 +20,7 @@ use Surface\Contracts\NutsAndBolts\StrokeStyle;
  * Reads a whole program, tree and pictures, as an engine does, and writes down only what each operand answers to
  * its contract. Two programs that log the same are the same program, whatever kept them.
  */
-class ProgramReader implements SceneReader, PictureReader
+class ProgramReader implements SceneReader, PictureReader, GlyphReader
 {
     /** @var list<list<mixed>> */
     public array $log = [];
@@ -70,6 +72,12 @@ class ProgramReader implements SceneReader, PictureReader
     public function clip(Outline $outline): void
     {
         $this->log[] = ['clip', $outline->ops(), $outline->bounds()];
+    }
+
+    /** A run as its contract answers it: its source, its size, its count and its ink box. */
+    public function glyphs(GlyphRun $run, Paint $paint): void
+    {
+        $this->log[] = ['glyphs', $run->source()->key(), $run->size(), $run->count(), $run->box(), $this->paint($paint)];
     }
 
     /** @return list<mixed> */

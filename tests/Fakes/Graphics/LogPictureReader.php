@@ -2,8 +2,10 @@
 
 namespace Venusian\Topside\Tests\Fakes\Graphics;
 
+use Surface\Contracts\Graphics\GlyphReader;
 use Surface\Contracts\Graphics\PictureReader;
 use Surface\Contracts\NutsAndBolts\FillRule;
+use Surface\Contracts\NutsAndBolts\GlyphRun;
 use Surface\Contracts\NutsAndBolts\Matrix;
 use Surface\Contracts\NutsAndBolts\Outline;
 use Surface\Contracts\NutsAndBolts\Paint;
@@ -11,9 +13,9 @@ use Surface\Contracts\NutsAndBolts\StrokeStyle;
 
 /**
  * A picture reader that draws nothing and writes down each call it gets: its name, then what it was given (an
- * outline as its ops).
+ * outline as its ops, a glyph run as itself).
  */
-class LogPictureReader implements PictureReader
+class LogPictureReader implements PictureReader, GlyphReader
 {
     /** @var list<array<int, mixed>> */
     public array $log = [];
@@ -46,6 +48,11 @@ class LogPictureReader implements PictureReader
     public function clip(Outline $outline): void
     {
         $this->log[] = ['clip', $outline->ops()];
+    }
+
+    public function glyphs(GlyphRun $run, Paint $paint): void
+    {
+        $this->log[] = ['glyphs', $run, $paint];
     }
 
     /** @return list<string> */

@@ -14,6 +14,9 @@ use Surface\Graphics\Drivers\PHP\PHPFrameManifest;
  */
 final class DrawList
 {
+    /** @var array{int, bool}|null the revision runs() was last worked out for, and its answer */
+    private ?array $runs = null;
+
     public function __construct(private readonly PHPFrameManifest|CFrameManifest $manifest) {}
 
     /** Walks the tree in paint order, calling $reader for each group and picture. */
@@ -40,5 +43,16 @@ final class DrawList
     public function revision(): int
     {
         return $this->manifest->revision();
+    }
+
+    /** Whether a picture in the tree recorded a glyph run; worked out once for each revision. */
+    public function runs(): bool
+    {
+        $revision = $this->manifest->revision();
+        if (is_null($this->runs) || $this->runs[0] !== $revision) {
+            $this->runs = [$revision, $this->manifest->runs()];
+        }
+
+        return $this->runs[1];
     }
 }

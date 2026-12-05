@@ -74,6 +74,7 @@ function mailNames(array $mail): array
 
 require_once __DIR__.'/Unit/Graphics/Support/graphics.php';
 require_once __DIR__.'/Unit/Engines/Support/engines.php';
+require_once __DIR__.'/Unit/Typography/Support/typography.php';
 require_once __DIR__.'/Helpers/views.php';
 require_once __DIR__.'/Helpers/sharp.php';
 require_once __DIR__.'/Helpers/menus.php';

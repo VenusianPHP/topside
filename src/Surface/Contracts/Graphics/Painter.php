@@ -3,6 +3,7 @@
 namespace Surface\Contracts\Graphics;
 
 use Surface\Contracts\NutsAndBolts\FillRule;
+use Surface\Contracts\NutsAndBolts\GlyphRun;
 use Surface\Contracts\NutsAndBolts\Matrix;
 use Surface\Contracts\NutsAndBolts\Outline;
 use Surface\Contracts\NutsAndBolts\Paint;
@@ -26,4 +27,7 @@ interface Painter
 
     /** The clip is the inside of the path by the non-zero rule. */
     public function clip(Outline $path): static;
+
+    /** A glyph run painted with $paint, placed by the transform as a path is: its positions are from its text's top-left. */
+    public function glyphs(GlyphRun $run, Paint $paint): static;
 }

@@ -9,6 +9,7 @@ use Surface\Contracts\NutsAndBolts\StrokeCap;
 use Surface\Contracts\NutsAndBolts\StrokeJoin;
 use Surface\NutsAndBolts\Affine;
 use Surface\NutsAndBolts\Color;
+use Surface\NutsAndBolts\FontSource;
 use Surface\NutsAndBolts\LinearGradient;
 use Surface\NutsAndBolts\Stroke;
 use Venusian\Topside\Tests\Fakes\Graphics\ForeignGradient;
@@ -16,6 +17,8 @@ use Venusian\Topside\Tests\Fakes\Graphics\ForeignMatrix;
 use Venusian\Topside\Tests\Fakes\Graphics\ForeignSolid;
 use Venusian\Topside\Tests\Fakes\Graphics\ForeignStroke;
 use Venusian\Topside\Tests\Fakes\Graphics\ProgramReader;
+use Venusian\Topside\Tests\Fakes\Typography\BlankFace;
+use Venusian\Topside\Tests\Fakes\Typography\FakeTypesetter;
 
 /*
 | The same author calls give the same program from every recorder. One list of calls is recorded with the driver
@@ -81,3 +84,43 @@ it('gives the program written here for these calls', function (string $driver): 
         ['leave'],
     ]);
 })->with('recorders');
+
+it('gives the program written here for a glyph run', function (string $driver): void {
+    $recorder = recorder($driver);
+    $typesetter = new FakeTypesetter(ink: [1.0, -9.0, 30.0, 3.0]);
+    $run = $typesetter->run(new BlankFace(new FontSource('/fonts/sans.otf', 1)), 12.0);
+
+    $picture = $recorder->record(fn (Painter $painter) => $painter
+        ->save()
+        ->transform(Affine::translation(16.0, 24.0))
+        ->glyphs($run, new Color(0.0, 0.0, 0.0))
+        ->restore()
+        ->glyphs($run, new ForeignSolid()));
+    $root = $recorder->group()->add($picture);
+
+    $reader = new ProgramReader();
+    $recorder->list($root)->read($reader);
+
+    expect($reader->log)->toBe([
+        ['enter', null, null, 1.0],
+        ['picture'],
+        ['save'],
+        ['transform', [1.0, 0.0, 0.0, 1.0, 16.0, 24.0]],
+        ['glyphs', '/fonts/sans.otf#1', 12.0, 0, [1.0, -9.0, 30.0, 3.0], ['solid', [0.0, 0.0, 0.0, 1.0]]],
+        ['restore'],
+        ['glyphs', '/fonts/sans.otf#1', 12.0, 0, [1.0, -9.0, 30.0, 3.0], ['solid', [0.25, 0.5, 0.75, 1.0]]],
+        ['leave'],
+    ])
+        ->and($picture->bounds())->toBe([1.0, -9.0, 45.0, 36.0]);
+})->with('recorders');
+
+it('lets a run go with the picture that recorded it', function (): void {
+    $recorder = recorder('c');
+    $run = (new FakeTypesetter(ink: [1.0, -9.0, 30.0, 3.0]))->run();
+    $held = WeakReference::create($run);
+
+    $picture = $recorder->record(fn (Painter $painter) => $painter->glyphs($run, new Color(0.0, 0.0, 0.0)));
+    unset($picture, $run);
+
+    expect($held->get())->toBeNull();
+});

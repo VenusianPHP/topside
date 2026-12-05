@@ -4,6 +4,7 @@ namespace Surface\Graphics\Drivers\PHP;
 
 use Surface\Contracts\Graphics\Painter;
 use Surface\Contracts\NutsAndBolts\FillRule;
+use Surface\Contracts\NutsAndBolts\GlyphRun;
 use Surface\Contracts\NutsAndBolts\Matrix;
 use Surface\Contracts\NutsAndBolts\Outline;
 use Surface\Contracts\NutsAndBolts\Paint;
@@ -36,8 +37,12 @@ final class PHPPainter implements Painter
 
     public const int CLIP = 5;
 
+    public const int GLYPHS = 6;
+
     /** @var list<array{0: int, 1?: mixed, 2?: mixed, 3?: mixed}> */
     private array $calls = [];
+
+    private bool $glyphs = false;
 
     public function __construct(private readonly int $maker, private readonly PHPBlocks $blocks) {}
 
@@ -102,9 +107,28 @@ final class PHPPainter implements Painter
         return $this;
     }
 
+    /** A run is kept as it is handed: its memory does not change, so nothing is copied and nothing is computed. */
+    public function glyphs(GlyphRun $run, Paint $paint): static
+    {
+        $this->glyphs = true;
+        $this->calls[] = [
+            self::GLYPHS,
+            $run,
+            $paint instanceof Color || $paint instanceof Gradient ? $paint : PHPOperands::paint($paint),
+        ];
+
+        return $this;
+    }
+
     /** @return list<array{0: int, 1?: mixed, 2?: mixed, 3?: mixed}> */
     public function calls(): array
     {
         return $this->calls;
+    }
+
+    /** Whether glyphs() was called. */
+    public function holdsGlyphs(): bool
+    {
+        return $this->glyphs;
     }
 }

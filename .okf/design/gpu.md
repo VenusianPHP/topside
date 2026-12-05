@@ -4,7 +4,7 @@ title: The GPU component
 description: The design for Surface\Gpu, approved 2026-12-02 - one abstract graphics card with a driver for each GPU API, what a driver is handed as a shader while there is no cross-compiler, how a frame drawn on the card reaches a lent place or memory, what each driver takes when a place is lent, how an engine sits on it, the bindings it adds, the shader debt, and the build stages.
 tags: [topside, rendering, gpu, design]
 status: approved
-generated: { by: claude-fable/5.2, at: 2026-12-03T01:40:00Z }
+generated: { by: claude-fable/5.2, at: 2026-12-04T17:43:27Z }
 sources:
   - id: engines
     resource: /design/engines.md
@@ -31,7 +31,13 @@ sources:
 
 # Status: approved
 
-Approved by Angel on 2026-12-02, with its eleven proposals: "put the work on the board and you can get started". Nothing of it is built yet. Every class name is a working name and Angel's to change. Before it was approved it was read three times against the four extensions' stubs and topside by the Engines team, and each fault found is corrected here.[^review]
+Approved by Angel on 2026-12-02, with its eleven proposals: "put the work on the board and you can get started". Every class name is a working name and Angel's to change. Before it was approved it was read three times against the four extensions' stubs and topside by the Engines team, and each fault found is corrected here.[^review]
+
+What is built, read 2026-12-04:
+
+* **Stages 1 to 3** are built: topside's part, in [GPU](/architecture/gpu.md), and the drivers `metal`, `opengl`, `vulkan` and `sdl3`, each in its package's `src/` with a suite of its own.
+* **Of stage 4,** the test engine and the test application are built, on the `metal` driver: one AppKit staged window over a lent `CAMetalLayer`, and a check with no window. The engine's frame gives a `Texture` and a `SwapTarget` and no `PixelMemory`, so showing it by reading back is not built, and the application does not present on the other three drivers.
+* **Of stage 5,** `Presenter`'s change and the abstract targets' are built in topside. The kinds that lend are the Metal kind of the AppKit stager, the Metal, OpenGL, Vulkan and SDL GPU kinds of the SDL 3 stager, and the OpenGL and Vulkan kinds of the GLFW stager. No toolkit's canvas lends a place.
 
 **How to read it**
 
@@ -296,7 +302,11 @@ The debt of the Engines design stands.[^engines] Every shader this phase writes 
 
 | File | Language | Belongs to | Compiled |
 |---|---|---|---|
-| | | | |
+| `tests/Shaders/suite.metal` | Metal's shading language (`msl`) | `jovian/venusian-metal`, its suite | from its text, by Metal, when each shader is made |
+| `tests/Shaders/suite.metal` | Metal's shading language (`msl`) | `jovian/venusian-sdl3`, its GPU suite | from its text, by SDL, when each shader is made |
+| `tests/Shaders/placed.vert`, `covering.vert`, `solid.frag`, `sampled.frag` | GLSL 4.10 core (`glsl`) | `jovian/venusian-opengl`, its suite | by OpenGL, when the shader is made |
+| `tests/Shaders/placed.vert`, `covering.vert`, `solid.frag`, `sampled.frag` | GLSL 450, for `spirv` | `jovian/venusian-vulkan`, its suite | `glslangValidator -V` by hand; each `.spv` committed beside its source |
+| `resources/shaders/rects.metal` | Metal's shading language (`msl`) | the test application, its engine | from its text, by Metal, when each shader is made |
 
 # What becomes of the four packages
 

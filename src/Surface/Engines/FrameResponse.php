@@ -3,7 +3,7 @@
 namespace Surface\Engines;
 
 use Surface\Contracts\Engines\Frame;
-use Surface\Contracts\Engines\Capability;
+use Surface\Contracts\Engines\EngineCapability;
 use Surface\Contracts\Engines\FrameOutcome;
 
 /** What a pipeline answers: the frame, whether it is shown, what changed in it and what was left out. */
@@ -11,7 +11,7 @@ readonly class FrameResponse
 {
     /**
      * @param list<array{int, int, int, int}> $changed x, y, width, height in pixels; the whole frame on a first draw.
-     * @param list<Capability> $missed What the lists used and the driver lacks.
+     * @param list<EngineCapability> $missed What the lists used and the driver lacks.
      */
     public function __construct(
         public Frame $frame,

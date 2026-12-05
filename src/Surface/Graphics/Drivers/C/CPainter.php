@@ -6,6 +6,7 @@ use DrawRecording;
 use Surface\Contracts\Graphics\GraphicsException;
 use Surface\Contracts\Graphics\Painter;
 use Surface\Contracts\NutsAndBolts\FillRule;
+use Surface\Contracts\NutsAndBolts\GlyphRun;
 use Surface\Contracts\NutsAndBolts\Matrix;
 use Surface\Contracts\NutsAndBolts\Outline;
 use Surface\Contracts\NutsAndBolts\Paint;
@@ -146,6 +147,19 @@ final class CPainter implements Painter
             throw GraphicsException::foreignOutline();
         }
         $this->recording->clip($path);
+
+        return $this;
+    }
+
+    public function glyphs(GlyphRun $run, Paint $paint): static
+    {
+        if ($this->closed) {
+            $this->refuseClosed();
+        }
+        $this->recording->glyphs(
+            $run instanceof CGlyphRun ? $run : new CGlyphRun($run),
+            $paint instanceof CSolidPaint || $paint instanceof CGradientPaint ? $paint : ($this->operands->paints[$paint] ?? $this->operands->paint($paint)),
+        );
 
         return $this;
     }

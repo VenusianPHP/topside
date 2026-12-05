@@ -29,6 +29,12 @@ final class CFrameManifest
         return $this->root->revision();
     }
 
+    /** Whether a picture in the tree recorded a glyph run: the store walks it. */
+    public function runs(): bool
+    {
+        return $this->root->native->holdsGlyphs();
+    }
+
     /** @return list<array{float, float, float, float}> x, y, width, height */
     public function changed(): array
     {

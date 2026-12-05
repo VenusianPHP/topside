@@ -1,11 +1,11 @@
 ---
 type: Module
 title: GPU
-description: What exists of the GPU component - the contracts of one abstract graphics card, the enums and the value classes, the manager, the facade and the config; no driver.
+description: What exists of the GPU component - the contracts of one abstract graphics card, the enums and the value classes, the manager, the facade and the config; the four packages that register a driver, and how a frame drawn on the card is shown.
 resource: src/Surface/Gpu/
 tags: [topside, rendering, gpu]
 status: draft
-generated: { by: claude-opus/5.5, at: 2026-12-03T04:11:08Z }
+generated: { by: claude-fable/5.2, at: 2026-12-04T17:43:27Z }
 sources:
   - id: design
     resource: .okf/design/gpu.md
@@ -19,11 +19,14 @@ sources:
   - id: tests
     resource: tests/Unit/Gpu/
     title: The component's suite, with the fake driver in tests/Fakes/Gpu
+  - id: drivers
+    resource: ../../jovian/
+    title: The providers and driver classes of jovian/venusian-metal, -opengl, -vulkan and -sdl3, read 2026-12-04
 ---
 
 # The pieces
 
-Stage 1 of [the design](/design/gpu.md): the contracts, the value classes, the manager, the facade and the config. Topside registers no driver, holds no shader and draws nothing.[^design]
+Topside's part of [the design](/design/gpu.md): the contracts, the value classes, the manager, the facade and the config. Topside registers no driver, holds no shader and draws nothing; each [driver](#drivers) is a package of its own.[^design]
 
 | Piece | Where | What it is |
 |---|---|---|
@@ -35,6 +38,19 @@ Stage 1 of [the design](/design/gpu.md): the contracts, the value classes, the m
 
 `GpuServiceProvider` registers the manager. The component is `venusian-surface/gpu`.
 
+# Drivers
+
+Each registers itself with `Gpu::extend()` from its own provider, and `gpu.default` names the one in use.[^drivers]
+
+| Name | Package | The forms of place it takes |
+|---|---|---|
+| `metal` | `jovian/venusian-metal` | `CAMetalLayer` |
+| `opengl` | `jovian/venusian-opengl` | `CGLContextObj` on macOS, `EGLContext` on Linux |
+| `vulkan` | `jovian/venusian-vulkan` | `VkMetalSurfaceCreateInfoEXT`, `VkXlibSurfaceCreateInfoKHR`, `VkWaylandSurfaceCreateInfoKHR` |
+| `sdl3` | `jovian/venusian-sdl3` | `SDL_Window` |
+
+Topside carries a form as a class name and never reads it. How a slot is spelled in a driver's shading language, and the shaders of its suite, are in that package's knowledge bundle.
+
 # Orientation and shape
 
 One orientation on every driver: +Y of clip space is up, a target's first row is its top, and the texture coordinate (0, 0) is the first texel of the first row. A pipeline is for the shape of pass it states, its color format, its sample count and whether there is a stencil target, and `RenderPass::pipeline()` refuses it in another. `Device::pipeline()` makes it, so code the card refuses is refused there. A stencil reference is 0 to 255; a scissor is cut to the target. A stencil texture and a multisampled one are never sampled: `TextureSpec` refuses `SAMPLED` with either. `present()` never scales.
@@ -42,6 +58,10 @@ One orientation on every driver: +Y of clip space is up, a target's first row is
 # Targets
 
 `Gpu::target($lent)` asks the default driver each time and keeps nothing. The driver answers the same `SwapTarget` for the same place, knowing it by its native handle, and holds it weakly.[^manager]
+
+# Showing a frame
+
+An engine on a card draws into a texture of its own and never presents. Its frame gives the `Texture`, and the `SwapTarget` too when the surface lent a place its driver takes. The [staged window](/architecture/windows.md) and the [canvas](/architecture/primitives.md) show a frame that gives a `SwapTarget` by calling `present()` on it with the frame's `Texture`, and ask no memory. The [Presenter](/architecture/targets.md#presenter) keeps that frame while the size, the scale, the form taken and the object lent are unchanged; it reads no formats for a frame over a lent place.
 
 # What a refusal says
 
@@ -55,3 +75,4 @@ One orientation on every driver: +Y of clip space is up, a target's first row is
 [^contracts]: src/Surface/Contracts/Gpu/
 [^manager]: src/Surface/Gpu/GpuManager.php
 [^tests]: tests/Unit/Gpu/
+[^drivers]: ../../jovian/

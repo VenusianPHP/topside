@@ -92,7 +92,7 @@ class Presenter
         }
 
         $frame = $this->frameFor($surface);
-        $formats = $surface->formats();
+        $formats = $this->made[3];
         $this->pipeline ??= Gfx::pipeline($this->name());
 
         $response = $this->pipeline->draw(new FrameRequest(
@@ -132,7 +132,9 @@ class Presenter
     /**
      * The frame for $surface: the one held while the surface and the engine's answer to it are the ones it was made
      * for, else a new one from the engine, the old one released first. The engine's answer is the first form the surface
-     * lends that the engine takes; the object lent in it is asked for at every draw.
+     * lends that the engine takes; the object lent in it is asked for at every draw. The surface's formats are read only
+     * when the engine takes none of the forms it lends, as DrawingSurface says: a frame on a lent place is in no format
+     * of the surface's.
      *
      * @throws ReflectionException
      */
@@ -141,7 +143,7 @@ class Presenter
         $engine = Gfx::engine($this->name());
         $takes = $engine->takes();
         $form = array_find($surface->lends(), static fn (string $lent): bool => in_array($lent, $takes, true));
-        $now = [...$surface->size(), $surface->scale(), $surface->formats(), $form, is_null($form) ? null : $surface->lend($form)];
+        $now = [...$surface->size(), $surface->scale(), is_null($form) ? $surface->formats() : [], $form, is_null($form) ? null : $surface->lend($form)];
         if (! is_null($this->frame) && self::alike($now, $this->made)) {
             return $this->frame;
         }

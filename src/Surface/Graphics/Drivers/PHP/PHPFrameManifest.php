@@ -27,6 +27,12 @@ final class PHPFrameManifest
         return $this->root->revision();
     }
 
+    /** Whether a picture in the tree recorded a glyph run: each picture is asked, as its painter told it. */
+    public function runs(): bool
+    {
+        return $this->holdsGlyphs($this->root);
+    }
+
     /** @return list<array{float, float, float, float}> x, y, width, height */
     public function changed(): array
     {
@@ -36,6 +42,17 @@ final class PHPFrameManifest
         $this->seen = $now;
 
         return $this->differences($before, $now);
+    }
+
+    private function holdsGlyphs(PHPGroup $group): bool
+    {
+        foreach ($group->children() as $child) {
+            if ($child instanceof PHPGroup ? $this->holdsGlyphs($child) : $child->holdsGlyphs()) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
