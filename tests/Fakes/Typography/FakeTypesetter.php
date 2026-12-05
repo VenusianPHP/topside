@@ -21,7 +21,7 @@ use Venusian\Topside\Tests\Fakes\Graphics\Asked;
 
 /**
  * A typesetter that reads and writes no memory: it places runs of no glyphs, answers how far a run advances, which
- * glyphs it lacks, and a run's ink box, outline and mask with what it is given, and writes down what it is asked to
+ * glyphs it lacks, one line for a paragraph, and a run's ink box, outline and mask with what it is given, and writes down what it is asked to
  * place and to keep. It counts what it is asked.
  */
 class FakeTypesetter implements Typesetter
@@ -77,11 +77,11 @@ class FakeTypesetter implements Typesetter
         return new BreakMemory(PHPMemory::first($bytes, 'uint8_t'), $length, new PHPOwned($bytes));
     }
 
-    public function fit(array $runs, BreakMemory $breaks, BreakValues $values, float $width): array
+    public function fit(string $text, array $runs, BreakMemory $breaks, BreakValues $values, float $width): array
     {
         $this->counted('fit');
 
-        return [];
+        return $text === '' ? [] : [strlen($text)];
     }
 
     public function place(ShapedRun $run, int $from, int $to, FontFace $face, float $size, float $x, float $y): GlyphRun

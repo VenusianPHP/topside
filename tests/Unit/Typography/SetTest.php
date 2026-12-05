@@ -20,9 +20,10 @@ use Venusian\Topside\Tests\Fakes\Typography\FakeCatalogDriver;
 use Venusian\Topside\Tests\Fakes\Typography\FakeTypesetter;
 
 /*
-| Typography::set() for one stretch of one face on one line, over the drivers the managers give: the fake catalog,
-| a shaper and a face that hold no memory, and a typesetter that reads none. What set() does itself is checked
-| here; what the typesetter does with glyph memory is the typesetter's suite.
+| Typography::set() over the drivers the managers give: the fake catalog, a shaper and a face that hold no memory, a
+| typesetter that reads none and answers one line for a paragraph, and topside's own line breaker and text orderer.
+| What set() asks of its drivers is checked here; paragraphs set over glyph memory are ParagraphTest's, and what the
+| typesetter does with glyph memory is the typesetter's suite.
 */
 
 /**
@@ -43,13 +44,13 @@ function setterApp(FakeTypesetter $typesetter, ?BlankFace $face = null): array
     return [$shapers, $faces];
 }
 
-it('shapes the text with the face the catalog matches, left to right, in the language given', function (): void {
+it('shapes the text with the face the catalog matches, left to right, in its script and the language given', function (): void {
     [$shapers, $faces] = setterApp(new FakeTypesetter());
 
     Typography::set('AV', new Font(new FontRequest(['Serif', 'Sans']), 16.0), 'en-US');
 
     expect($faces->opened)->toBe(['/fonts/sans.otf#0'])
-        ->and($shapers->shaper->shaped)->toBe([['AV', 0, 2, '/fonts/sans.otf#0', 16.0, TextDirection::LEFT_TO_RIGHT, null, 'en-US']])
+        ->and($shapers->shaper->shaped)->toBe([['AV', 0, 2, '/fonts/sans.otf#0', 16.0, TextDirection::LEFT_TO_RIGHT, 'Latn', 'en-US']])
         ->and(app('typography.setter'))->toBe(app(TextSetter::class));
 });
 
@@ -62,17 +63,18 @@ it('shapes with the font\'s own source when it names one, and in no known langua
         ->and($shapers->shaper->shaped[0][7])->toBe('und');
 });
 
-it('sets one line: its run placed on the baseline, its width the run\'s advance, its height the line box', function (): void {
+it('sets one line: a run for each stretch placed on the baseline, its width their advances, its height the line box', function (): void {
     $typesetter = new FakeTypesetter(advance: 37.5);
     setterApp($typesetter);
 
     $text = Typography::set('AV 漢', new Font(new FontRequest(['Sans']), 20.0));
     $line = $text->lines[0];
 
-    expect($typesetter->placed)->toBe([[0, 6, '/fonts/sans.otf#0', 20.0, 0.0, 16.0]])
+    // "AV " is Latin and 漢 is Han: two stretches, each advancing what the fake answers.
+    expect($typesetter->placed)->toBe([[0, 3, '/fonts/sans.otf#0', 20.0, 0.0, 16.0], [3, 6, '/fonts/sans.otf#0', 20.0, 37.5, 16.0]])
         ->and(count($text->lines))->toBe(1)
-        ->and([$line->top, $line->baseline, $line->height, $line->left, $line->width])->toBe([0.0, 16.0, 20.0, 0.0, 37.5])
-        ->and([$text->width, $text->height])->toBe([37.5, 20.0])
+        ->and([$line->top, $line->baseline, $line->height, $line->left, $line->width])->toBe([0.0, 16.0, 20.0, 0.0, 75.0])
+        ->and([$text->width, $text->height])->toBe([75.0, 20.0])
         ->and($text->runs())->toBe($line->runs)
         ->and($line->runs[0]->size())->toBe(20.0);
 });

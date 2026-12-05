@@ -5,7 +5,7 @@ description: config/toolkits.php, config/graphics.php, config/typography.php, co
 resource: config/toolkits.php
 tags: [topside, config]
 status: draft
-generated: { by: claude-opus/5.5, at: 2026-12-03T03:10:29Z }
+generated: { by: claude-opus/5.5, at: 2026-12-05T21:40:00Z }
 sources:
   - id: toolkits
     resource: config/toolkits.php
@@ -44,8 +44,8 @@ Merged by `TopsideServiceProvider`: `toolkits` from `config/toolkits.php`, `grap
 | `toolkits.windows.default_menu` | `null` | the name of the menu profile a window shows when nothing gives it another; null for none (no adapter shows a bar yet) |
 | `toolkits.windows.menus` | `[]` | menu profiles by name: each a `MenuBar` with no callbacks; see [Menu definitions](/architecture/menus.md) |
 | `graphics.recorder` | `auto` | the recorder driver `graphics.recorders` makes by default: `php` (always works), `c` (needs the `drawlist` extension; refused without it), or `auto` (`c` when the extension is loaded, else `php`); see [Graphics](/architecture/graphics.md) |
-| `typography.catalog`, `.shaper`, `.face`, `.breaker`, `.orderer` | `c` | the driver each of `typography.catalogs`, `typography.shapers`, `typography.faces`, `typography.breakers` and `typography.orderers` gives: topside's own `c` or `php`, or a name a library's package registered; a name not registered is refused with the registered ones listed. Topside's own drivers are built in later stages, so none is registered yet; see the [Typography design](/design/typography.md) |
-| `typography.typesetter` | `auto` | the typesetter `typography.typesetters` gives: `c`, `php` or `auto`; built in a later stage, so none is registered yet |
+| `typography.catalog`, `.shaper`, `.face`, `.breaker`, `.orderer` | `auto` | the driver each of `typography.catalogs`, `typography.shapers`, `typography.faces`, `typography.breakers` and `typography.orderers` gives: topside's own `c`, `php` or `auto` (`c` when the `letters` extension is loaded, else `php`, which the shaper, face and breaker refuse without `ffi`), or a name a library's package registered; a name not registered is refused with the registered ones listed. Each of the five managers makes topside's `c`, `php` and `auto` itself. See the [Typography design](/design/typography.md) |
+| `typography.typesetter` | `auto` | the typesetter `typography.typesetters` gives: `c`, `php` or `auto`, as the five above |
 | `typography.fonts` | `[]` | the fonts an application names: `name => [families, weight, slant, size]` or `name => [file, index, size]`. A file font asks for the family, weight and slant the catalog's `describe()` reads from its face; families, a weight or a slant the entry gives take their place |
 | `typography.default` | `null` | the name `Typography::font()` gives with no name |
 | `typography.files` | `[]` | font files and directories the application ships, added to the catalog |

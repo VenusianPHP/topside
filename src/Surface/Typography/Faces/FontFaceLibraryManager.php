@@ -2,11 +2,12 @@
 
 namespace Surface\Typography\Faces;
 
+use Surface\Contracts\Typography\TypographyException;
 use Surface\Typography\TypographyManager;
 
 /**
- * The font face drivers: the library's, registered by its package, and topside's own. typography.face names the
- * one in use.
+ * The font face drivers: the library's, registered by its package, and topside's own: 'c', 'php' and 'auto'.
+ * typography.face names the one in use.
  */
 class FontFaceLibraryManager extends TypographyManager
 {
@@ -18,6 +19,23 @@ class FontFaceLibraryManager extends TypographyManager
     public function createPHPDriver(): PHPFontFaceDriver
     {
         return new PHPFontFaceDriver();
+    }
+
+    /**
+     * 'c' where the letters extension is loaded, else 'php' where ffi is.
+     *
+     * @throws TypographyException When neither extension is loaded.
+     */
+    public function createAutoDriver(): FontFaceDriver
+    {
+        if (extension_loaded('letters')) {
+            return $this->createCDriver();
+        }
+        if (extension_loaded('ffi')) {
+            return $this->createPHPDriver();
+        }
+
+        throw new TypographyException('The face needs the letters extension, or ffi for the php driver; neither is loaded.');
     }
 
     protected function role(): string

@@ -27,16 +27,16 @@ final class CFontCatalog implements FontCatalog
         $this->native = CMemory::ask(static fn (): LetterCatalog => new LetterCatalog($files));
     }
 
-    public function match(FontRequest $request): FontSource
+    public function match(FontRequest $request, float $size): FontSource
     {
-        $hit = CMemory::ask(fn (): array => $this->native->match($request->families, $request->weight, $request->slant->value));
+        $hit = CMemory::ask(fn (): array => $this->native->match($request->families, $request->weight, $request->slant->value, $size));
 
         return new FontSource($hit['path'], $hit['index'], $hit['variations']);
     }
 
-    public function covering(FontRequest $request, int $codepoint, int $skip = 0): ?FontSource
+    public function covering(FontRequest $request, float $size, int $codepoint, int $skip = 0): ?FontSource
     {
-        $hit = CMemory::ask(fn (): ?array => $this->native->covering($request->families, $request->weight, $request->slant->value, $codepoint, $skip));
+        $hit = CMemory::ask(fn (): ?array => $this->native->covering($request->families, $request->weight, $request->slant->value, $size, $codepoint, $skip));
         if (is_null($hit)) {
             return null;
         }

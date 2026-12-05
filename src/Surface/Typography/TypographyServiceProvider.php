@@ -58,7 +58,10 @@ class TypographyServiceProvider extends ServiceProvider
                 $app->make('typography.shapers')->driver()->shaper(),
                 $app->make('typography.faces')->driver(),
                 $app->make('typography.typesetters')->driver(),
+                $app->make('typography.breakers')->driver()->breaker(),
+                $app->make('typography.orderers')->driver()->orderer(),
             ],
+            (int) config('typography.kept', 512),
         ));
         $this->app->alias('typography.setter', TextSetter::class);
     }

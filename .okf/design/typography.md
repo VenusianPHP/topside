@@ -4,7 +4,7 @@ title: The Typography component
 description: The design for Surface\Typography, a draft, first part - what the phase is, what mature libraries do, the path of a line of text, the contracts, the managers and how a library's jovian package plugs in, memory in topside's layouts, the typesetter, and Painter::glyphs(). The second part is typography-build.md.
 tags: [topside, rendering, typography, fonts, design]
 status: draft
-generated: { by: claude-opus/5.5, at: 2026-12-04T23:58:00Z }
+generated: { by: claude-opus/5.5, at: 2026-12-05T21:40:00Z }
 sources:
   - id: graphics
     resource: /design/graphics.md
@@ -131,7 +131,7 @@ Steps 1 to 4 happen when the text or its width changes. A frame that redraws the
 
 | Contract | What it is |
 |---|---|
-| `FontCatalog` | `match(FontRequest): FontSource`, `covering(FontRequest, int $codepoint, int $skip = 0): ?FontSource`, the face that has the character after `$skip` earlier ones in the request's order, `describe(FontSource): FontRequest`, the family, weight and slant a face's own tables declare |
+| `FontCatalog` | `match(FontRequest, float $size): FontSource`, `covering(FontRequest, float $size, int $codepoint, int $skip = 0): ?FontSource`, the face that has the character after `$skip` earlier ones in the request's order, `describe(FontSource): FontRequest`, the family, weight and slant a face's own tables declare. `$size` is the font's, in pixels per em; faces are ranked by the family, then by how near the nearest of a face's sizes is to it, a face that scales having every size, then by weight, then by slant, which is fontconfig's own order. Each size of a bitmap family is a file of its own, as [Bitmap faces](/design/typography-build.md#bitmap-faces) says |
 | `FontShaper` | `shape(string $text, int $from, int $to, FontSource, float $size, TextDirection, ?string $script, string $language): ShapedRun`. `$text` is a whole paragraph and the run is of its bytes `$from` up to `$to`; the paragraph is handed whole so a shaper can read the characters either side where a script's own rules ask for them, as joining does, and the font's lookups match within the range, as HarfBuzz's match within its buffer; a cluster is a byte of the paragraph. With no script the shaper takes the script of the first character of the range that has one, as HarfBuzz's `hb_buffer_guess_segment_properties()` does, and Common, OpenType's `DFLT`, when none has[^packages] |
 | `ShapedRun` | `from()`, `to()`, the bytes of the paragraph it was shaped from; `count()`, `memory(): ShapedMemory`. It owns its memory, which lasts as long as it is held |
 | `FontFace` | `source()`, `unitsPerEm()`, `glyphCount()`, `metrics(float $size): FaceMetrics`, `sizes()`, `outlines()`, `outline(int $glyph): ?OutlineMemory`, `mask(int $glyph, float $size): ?GlyphMask` |
@@ -178,15 +178,15 @@ Steps 1 to 4 happen when the text or its width changes. A frame that redraws the
 
 | Manager | Registered as | Config key | Drivers in this phase |
 |---|---|---|---|
-| Catalogs | `typography.catalogs` | `typography.catalog` | `fontconfig`, `c`, `php` |
-| Shapers | `typography.shapers` | `typography.shaper` | `harfbuzz`, `c`, `php` |
-| Faces | `typography.faces` | `typography.face` | `freetype`, `c`, `php` |
-| Breakers | `typography.breakers` | `typography.breaker` | `unibreak`, `c`, `php` |
-| Orderers | `typography.orderers` | `typography.orderer` | `sheenbidi`, `c`, `php` |
+| Catalogs | `typography.catalogs` | `typography.catalog` | `fontconfig`, `c`, `php`, `auto` |
+| Shapers | `typography.shapers` | `typography.shaper` | `harfbuzz`, `c`, `php`, `auto` |
+| Faces | `typography.faces` | `typography.face` | `freetype`, `c`, `php`, `auto` |
+| Breakers | `typography.breakers` | `typography.breaker` | `unibreak`, `c`, `php`, `auto` |
+| Orderers | `typography.orderers` | `typography.orderer` | `sheenbidi`, `c`, `php`, `auto` |
 | Typesetters | `typography.typesetters` | `typography.typesetter` | `c`, `php`, `auto` |
 | Rasterizers | `typography.rasterizers` | `typography.rasterizer` | `c`, `php`, `auto` |
 
-* **Topside registers `c` and `php` on every manager;** a library's driver registers beside them from its package. A manager asked for a driver that is not registered refuses and lists what is, as `EngineManager` does.
+* **Topside registers `c`, `php` and `auto` on every manager;** a library's driver registers beside them from its package. `auto` gives `c` where `ext-letters` is loaded and `php` otherwise; the `php` shaper, face and line breaker need `ffi` and refuse without it, and `auto` refuses where neither is loaded. A manager asked for a driver that is not registered refuses and lists what is, as `EngineManager` does.
 * **The typesetter is topside's and has the recorder's three drivers:** `c` on `ext-letters`, `php` for development, and `auto`, which gives `c` where `ext-letters` is loaded, `php` where only `ffi` is, and refuses where neither is, as `RecorderManager` does.[^recorder]
 * **The rasterizer is topside's too, with the same three drivers** and the same `auto`. No library's package registers one: an engine's library draws a mask and does not make one.
 * **A `c` or `php` driver answers its whole contract,** as the library's does. What each does is in [Topside's own drivers](/design/typography-build.md#topsides-own-drivers).
@@ -195,7 +195,7 @@ Steps 1 to 4 happen when the text or its width changes. A frame that redraws the
 
 | Key | What it is | Default |
 |---|---|---|
-| `catalog`, `shaper`, `face`, `breaker`, `orderer` | the driver each manager gives. The `c` and `php` catalogs know the fonts of `files` and no others, so with the default an application draws with the fonts it ships and answers alike on every machine; the fonts installed on a machine come with the `fontconfig` catalog | `c` |
+| `catalog`, `shaper`, `face`, `breaker`, `orderer` | the driver each manager gives. The `c` and `php` catalogs know the fonts of `files` and no others, so with the default an application draws with the fonts it ships and answers alike on every machine; the fonts installed on a machine come with the `fontconfig` catalog. `c`, `php` or `auto`, each, or a library's name | `auto` |
 | `typesetter`, `rasterizer` | `c`, `php` or `auto`, each | `auto` |
 | `fonts` | the fonts an application names: `name => [families, weight, slant, size]` or `name => [file, index, size]`. A file font's request is the catalog's `describe()` of that face, and families, a weight or a slant the entry gives take the place of what the face declares, as a CSS `@font-face` rule's descriptors do | none |
 | `default` | the name `Typography::font()` gives with no name | none |
@@ -283,7 +283,7 @@ Every range is in bytes of the paragraph, which is what a break point is and wha
 `Typography::set()` is PHP over those calls. What it does itself is counted in stretches, lines and glyphs seen for the first time, never in the glyphs of a run, in words or in break points:
 
 * **Paragraphs.** Lines end at `"\n"`; `"\r"` is dropped. Text that is not UTF-8 is refused.
-* **Stretches.** With no orderer in use a paragraph is one stretch, left to right. A stretch is shaped with the font's face, as a range of the paragraph. `missing()` answers the ranges it lacks, and each is shaped again, as the same range, with the faces `FontCatalog::covering()` answers for its first character, `$skip` counting up from 0: the first face is taken whose shaping of the range lacks nothing, and that has the font's size if it has fixed sizes. A character is not always one glyph of one face, so shaping the range is what says a face has it. A face passed over never refuses the text. When `covering()` answers null the range is drawn with the font's own face, which draws its missing glyph.
+* **Stretches.** With no orderer in use a paragraph is one stretch, left to right. A stretch is shaped with the font's face, as a range of the paragraph. `missing()` answers the ranges it lacks, and each is shaped again, as the same range, with the faces `FontCatalog::covering()` answers for its first character at the font's size, `$skip` counting up from 0: the first face is taken whose shaping of the range lacks nothing, and that has the font's size if it has fixed sizes. A character is not always one glyph of one face, so shaping the range is what says a face has it. A face passed over never refuses the text. When `covering()` answers null the range is drawn with the font's own face, which draws its missing glyph.
 * **Lines.** The typesetter makes a paragraph's `BreakMemory` and the line breaker writes the break points into it, in one call for a paragraph, answering the `BreakValues` it wrote. The memory is the typesetter's because the typesetter is what reads it: libunibreak makes no memory of its own and writes into what its caller gives,[^unibreak] as a layout engine's line breaker does. `fit()` answers where each line ends, in one native call for a paragraph. A line breaks at the last break point before the width. With no width a paragraph is one line. A word wider than the width keeps a line to itself. Each line is then asked of the paragraph's `OrderedText`: `line()` answers its stretches in the order they are drawn, and each is placed in that order, the shaped runs within a right-to-left stretch last first. A paragraph's directions are worked out once, and no stretch is shaped again for a line.
 * **Line boxes.** A line is as tall as the tallest face in it: its baseline is its top plus the largest ascent, and the next line starts below the largest descent and line gap. This is the earlier typesetter's rule.[^earlier]
 * **New glyphs.** When a run is placed, `lacking()` answers the glyphs whose outline is not kept, or whose pixels are not for a face with no outlines, and each is asked of the face and kept; the run's ink box needs them. A mask of a face with outlines is made at a pixel scale, and a scale is a frame's and not a text's, so it is made when a run's mask is first asked at that scale: the run asks the typesetter that placed it, which makes it natively from the outlines it keeps. No face is asked and no PHP is called for a glyph. Topside's `c` face has to turn an outline into coverage to answer its own contract, and that C is what the typesetter uses. `Typography::set()` takes no scale, one typeset text is drawn on a canvas, a window and a panel alike, and nothing has to be told when a surface is made, changes or goes: a mask no frame asks for again goes out under `masks`. The keep is bounded by `masks` for what the rasterizer made. Outlines, and the pixels a bitmap face handed over at each size, are kept as long as their face is: a recorded run never asks its face again, so what only the face can give is not put out.

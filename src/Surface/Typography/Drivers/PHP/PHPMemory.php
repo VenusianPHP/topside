@@ -49,6 +49,17 @@ final class PHPMemory
         return self::ffi()->new("{$type}[".max(1, $count).']');
     }
 
+    /** Memory of its own holding $bytes, copied natively; at least one byte, so it always has an address. */
+    public static function bytes(string $bytes): CData
+    {
+        $owned = self::owned('uint8_t', strlen($bytes));
+        if ($bytes !== '') {
+            FFI::memcpy($owned, $bytes, strlen($bytes));
+        }
+
+        return $owned;
+    }
+
     /** The address of the first value of memory owned(). */
     public static function first(CData $owned, string $type): int
     {

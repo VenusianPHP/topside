@@ -17,7 +17,7 @@ use Surface\NutsAndBolts\FontSource;
  *     'title' => ['file' => 'fonts/Inter-Bold.otf', 'index' => 0, 'size' => 28],
  *     'quote' => ['file' => 'fonts/Inter.ttc', 'index' => 1, 'size' => 16, 'slant' => 'oblique'],
  *
- * A family entry is matched by the catalog when it is made, so families the catalog lacks are refused then. A file is
+ * A family entry is matched by the catalog at its size when it is made, so families the catalog lacks are refused then. A file is
  * under the application's base path unless it is absolute. A file font asks for what the catalog's describe() says its
  * face declares; families, a weight or a slant the entry gives take the place of the face's own, as a CSS @font-face
  * rule's descriptors do. The request chooses the faces a missing character falls back on.
@@ -97,14 +97,14 @@ class FontRegistry
         if (! is_null($slant)) {
             $given['slant'] = $slant;
         }
-        $request = new FontRequest(...$given);
+        $font = new Font(new FontRequest(...$given), (float) $entry['size']);
         [$catalogName, $catalog] = ($this->catalog)();
         try {
-            $catalog->match($request);
+            $catalog->match($font->request, $font->size);
         } catch (TypographyException $e) {
             throw new TypographyException("The font '{$name}' asks for families the '{$catalogName}' catalog does not have. {$e->getMessage()}", previous: $e);
         }
 
-        return new Font($request, (float) $entry['size']);
+        return $font;
     }
 }

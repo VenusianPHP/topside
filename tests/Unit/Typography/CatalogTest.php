@@ -108,6 +108,14 @@ function catFace(string $family, array $tables = []): array
     ], static fn (?string $bytes): bool => ! is_null($bytes));
 }
 
+/** A face of 'A' alone at one strike of $ppem pixels per em, in the family at the weight, with no outlines. */
+function catStrikeFace(string $family, int $weight, int $ppem): array
+{
+    $strike = otSbitTables([otSbitStrike($ppem, 1, [otSbitSubtable(1, 1, 1, 1, [1 => otSmallMetrics(1, 1, 0, 1, 1)."\x80"])])]);
+
+    return catFace($family, ['glyf' => null, 'loca' => null, 'OS/2' => otOs2($weight, 0), 'cmap' => otCmap4([[0x41, 0x41, 1]])] + $strike);
+}
+
 /** A directory of its own under the temporary directory, removed with everything in it when the test ends. */
 function catDirectory(): string
 {
@@ -158,35 +166,35 @@ describe('the c and php catalog drivers', function (): void {
             $catalog = makeCatalog($driver, [$dir]);
 
             // First family found wins, case-insensitively
-            expect($catalog->match(new FontRequest(['Missing', 'sans'], 400, FontSlant::UPRIGHT)))
+            expect($catalog->match(new FontRequest(['Missing', 'sans'], 400, FontSlant::UPRIGHT), 16.0))
                 ->toEqual(new FontSource($regular, 0));
 
             // Nearest weight then slant
-            expect($catalog->match(new FontRequest(['Sans'], 650, FontSlant::UPRIGHT)))
+            expect($catalog->match(new FontRequest(['Sans'], 650, FontSlant::UPRIGHT), 16.0))
                 ->toEqual(new FontSource($bold, 0));
-            expect($catalog->match(new FontRequest(['Sans'], 400, FontSlant::ITALIC)))
+            expect($catalog->match(new FontRequest(['Sans'], 400, FontSlant::ITALIC), 16.0))
                 ->toEqual(new FontSource($italic, 0));
-            expect($catalog->match(new FontRequest(['Sans'], 700, FontSlant::OBLIQUE)))
+            expect($catalog->match(new FontRequest(['Sans'], 700, FontSlant::OBLIQUE), 16.0))
                 ->toEqual(new FontSource($oblique, 0));
 
             // Variable wght axis clamped into [200, 800]
-            expect($catalog->match(new FontRequest(['Flex'], 550)))
+            expect($catalog->match(new FontRequest(['Flex'], 550), 16.0))
                 ->toEqual(new FontSource($var, 0, ['wght' => 550.0]));
-            expect($catalog->match(new FontRequest(['Flex'], 950)))
+            expect($catalog->match(new FontRequest(['Flex'], 950), 16.0))
                 ->toEqual(new FontSource($var, 0, ['wght' => 800.0]));
 
             // Collection + typographic family ID 16 + macStyle italic fallback
-            expect($catalog->match(new FontRequest(['Pack'], 600, FontSlant::ITALIC)))
+            expect($catalog->match(new FontRequest(['Pack'], 600, FontSlant::ITALIC), 16.0))
                 ->toEqual(new FontSource($ttc, 1));
 
             // covering() walks request order with $skip
             $req = new FontRequest(['Sans'], 400, FontSlant::UPRIGHT);
-            expect($catalog->covering($req, ord('A'), 0))->toEqual(new FontSource($regular, 0))
-                ->and($catalog->covering($req, ord('A'), 1))->toEqual(new FontSource($italic, 0))
-                ->and($catalog->covering($req, ord('A'), 2))->toEqual(new FontSource($bold, 0))
-                ->and($catalog->covering($req, 0x6F22, 0))->toEqual(new FontSource($ttc, 1))
-                ->and($catalog->covering($req, 0x6F22, 1))->toBeNull()
-                ->and($catalog->covering($req, 0x1F600, 0))->toBeNull();
+            expect($catalog->covering($req, 16.0, ord('A'), 0))->toEqual(new FontSource($regular, 0))
+                ->and($catalog->covering($req, 16.0, ord('A'), 1))->toEqual(new FontSource($italic, 0))
+                ->and($catalog->covering($req, 16.0, ord('A'), 2))->toEqual(new FontSource($bold, 0))
+                ->and($catalog->covering($req, 16.0, 0x6F22, 0))->toEqual(new FontSource($ttc, 1))
+                ->and($catalog->covering($req, 16.0, 0x6F22, 1))->toBeNull()
+                ->and($catalog->covering($req, 16.0, 0x1F600, 0))->toBeNull();
 
             // describe() on indexed faces and on a face outside typography.files
             expect($catalog->describe(new FontSource($oblique, 0)))
@@ -203,7 +211,7 @@ describe('the c and php catalog drivers', function (): void {
             }
 
             // Missing family throws listing available families
-            expect(fn () => $catalog->match(new FontRequest(['Unknown'])))
+            expect(fn () => $catalog->match(new FontRequest(['Unknown']), 16.0))
                 ->toThrow(TypographyException::class, 'Flex, Pack, Sans');
         } finally {
             array_map('unlink', glob($dir.'/*') ?: []);
@@ -219,13 +227,13 @@ describe('the c and php catalog drivers', function (): void {
             $catalog = makeCatalog($driver, [$emoji]);
             $req = new FontRequest(['Symbols']);
 
-            expect($catalog->match($req))->toEqual(new FontSource($emoji, 0))
-                ->and($catalog->covering($req, 0x1F600))->toEqual(new FontSource($emoji, 0))
-                ->and($catalog->covering($req, 0x1F603))->toEqual(new FontSource($emoji, 0))
-                ->and($catalog->covering($req, 0x1F605))->toEqual(new FontSource($emoji, 0))
-                ->and($catalog->covering($req, 0x1F5FF))->toBeNull()
-                ->and($catalog->covering($req, 0x1F606))->toBeNull()
-                ->and($catalog->covering($req, 0x41))->toBeNull()
+            expect($catalog->match($req, 16.0))->toEqual(new FontSource($emoji, 0))
+                ->and($catalog->covering($req, 16.0, 0x1F600))->toEqual(new FontSource($emoji, 0))
+                ->and($catalog->covering($req, 16.0, 0x1F603))->toEqual(new FontSource($emoji, 0))
+                ->and($catalog->covering($req, 16.0, 0x1F605))->toEqual(new FontSource($emoji, 0))
+                ->and($catalog->covering($req, 16.0, 0x1F5FF))->toBeNull()
+                ->and($catalog->covering($req, 16.0, 0x1F606))->toBeNull()
+                ->and($catalog->covering($req, 16.0, 0x41))->toBeNull()
                 ->and($catalog->describe(new FontSource($emoji, 0)))->toEqual(new FontRequest(['Symbols'], 400, FontSlant::UPRIGHT));
         } finally {
             @unlink($emoji);
@@ -241,12 +249,12 @@ describe('the c and php catalog drivers', function (): void {
         $catalog = makeCatalog($driver, [$dir]);
         $wide = new FontRequest(['Wide']);
 
-        expect($catalog->covering($wide, 4))->toBeNull()
-            ->and($catalog->covering($wide, 7))->toEqual(new FontSource($dir.'/a.ttf', 0))
-            ->and($catalog->covering($wide, 0x19))->toEqual(new FontSource($dir.'/a.ttf', 0))
-            ->and($catalog->covering($wide, 0x19, 1))->toBeNull()
-            ->and($catalog->covering(new FontRequest(['Whole']), 0))->toBeNull()
-            ->and($catalog->covering(new FontRequest(['Whole']), 0x10FFFF))->toEqual(new FontSource($dir.'/a.ttf', 0));
+        expect($catalog->covering($wide, 16.0, 4))->toBeNull()
+            ->and($catalog->covering($wide, 16.0, 7))->toEqual(new FontSource($dir.'/a.ttf', 0))
+            ->and($catalog->covering($wide, 16.0, 0x19))->toEqual(new FontSource($dir.'/a.ttf', 0))
+            ->and($catalog->covering($wide, 16.0, 0x19, 1))->toBeNull()
+            ->and($catalog->covering(new FontRequest(['Whole']), 16.0, 0))->toBeNull()
+            ->and($catalog->covering(new FontRequest(['Whole']), 16.0, 0x10FFFF))->toEqual(new FontSource($dir.'/a.ttf', 0));
     })->with(['c', 'php']);
 
     it('covers a code point of a format 4 cmap only where the format 4 lookup maps it', function (string $driver): void {
@@ -261,37 +269,94 @@ describe('the c and php catalog drivers', function (): void {
             $catalog = makeCatalog($driver, [$font]);
             $req = new FontRequest(['Alpha']);
 
-            expect($catalog->covering($req, 0x41))->toEqual(new FontSource($font, 0))
-                ->and($catalog->covering($req, 0x42))->toEqual(new FontSource($font, 0))
-                ->and($catalog->covering($req, 0x5A))->toEqual(new FontSource($font, 0))
-                ->and($catalog->covering($req, 0x30))->toBeNull()
-                ->and($catalog->covering($req, 0x40))->toBeNull()
-                ->and($catalog->covering($req, 0x5B))->toBeNull()
-                ->and($catalog->covering($req, 0x60))->toBeNull()
-                ->and($catalog->covering($req, 0x61))->toEqual(new FontSource($font, 0))
-                ->and($catalog->covering($req, 0x62))->toBeNull()
-                ->and($catalog->covering($req, 0xFFFF))->toBeNull();
+            expect($catalog->covering($req, 16.0, 0x41))->toEqual(new FontSource($font, 0))
+                ->and($catalog->covering($req, 16.0, 0x42))->toEqual(new FontSource($font, 0))
+                ->and($catalog->covering($req, 16.0, 0x5A))->toEqual(new FontSource($font, 0))
+                ->and($catalog->covering($req, 16.0, 0x30))->toBeNull()
+                ->and($catalog->covering($req, 16.0, 0x40))->toBeNull()
+                ->and($catalog->covering($req, 16.0, 0x5B))->toBeNull()
+                ->and($catalog->covering($req, 16.0, 0x60))->toBeNull()
+                ->and($catalog->covering($req, 16.0, 0x61))->toEqual(new FontSource($font, 0))
+                ->and($catalog->covering($req, 16.0, 0x62))->toBeNull()
+                ->and($catalog->covering($req, 16.0, 0xFFFF))->toBeNull();
         } finally {
             @unlink($font);
         }
     })->with(['c', 'php']);
 
     it('passes over a face with none of the glyph tables a face reads', function (string $driver): void {
-        // a.ttf has glyf and loca, c.otf 'CFF ' alone and d.otf 'CFF2' alone: kept. b.ttf has neither, as a font of
-        // color glyphs alone would be, and e.ttf glyf without loca: passed over.
+        // a.ttf has glyf and loca, c.otf 'CFF ' alone, d.otf 'CFF2' alone and f.otb a strike in 'EBLC' with 'EBDT':
+        // kept. b.ttf has none, e.ttf glyf without loca, g.otb 'EBLC' without a data table, h.otb 'EBLC' and 'EBDT'
+        // beside 'CBLC', whose glyphs are color bitmaps, and i.otb 'EBLC' and 'EBDT' holding no strike: passed over,
+        // as the face would refuse each.
         $dir = catDirectory();
+        $none = ['glyf' => null, 'loca' => null];
+        $strike = otSbitTables([otSbitStrike(10, 1, [otSbitSubtable(1, 1, 1, 1, [1 => otSmallMetrics(1, 1, 0, 1, 1)."\x80"])])]);
         file_put_contents($dir.'/a.ttf', otSfnt(catFace('Alpha')));
-        file_put_contents($dir.'/b.ttf', otSfnt(catFace('Beta', ['glyf' => null, 'loca' => null])));
-        file_put_contents($dir.'/c.otf', otSfnt(catFace('Gamma', ['glyf' => null, 'loca' => null, 'CFF ' => otU32(0)]), 0x4F54544F));
-        file_put_contents($dir.'/d.otf', otSfnt(catFace('Delta', ['glyf' => null, 'loca' => null, 'CFF2' => otU32(0)]), 0x4F54544F));
+        file_put_contents($dir.'/b.ttf', otSfnt(catFace('Beta', $none)));
+        file_put_contents($dir.'/c.otf', otSfnt(catFace('Gamma', $none + ['CFF ' => otU32(0)]), 0x4F54544F));
+        file_put_contents($dir.'/d.otf', otSfnt(catFace('Delta', $none + ['CFF2' => otU32(0)]), 0x4F54544F));
         file_put_contents($dir.'/e.ttf', otSfnt(catFace('Epsilon', ['loca' => null])));
+        file_put_contents($dir.'/f.otb', otSfnt(catFace('Zeta', $none + $strike)));
+        file_put_contents($dir.'/g.otb', otSfnt(catFace('Eta', $none + ['EBLC' => $strike['EBLC']])));
+        file_put_contents($dir.'/h.otb', otSfnt(catFace('Theta', $none + $strike + ['CBLC' => $strike['EBLC']])));
+        file_put_contents($dir.'/i.otb', otSfnt(catFace('Iota', $none + ['EBLC' => otU32(0x00020000).otU32(0), 'EBDT' => otU32(0x00020000)])));
         $catalog = makeCatalog($driver, [$dir]);
 
-        expect(catRefusal(fn () => $catalog->match(new FontRequest(['Beta', 'Epsilon']))))
-            ->toBe('The catalog has no face of Beta, Epsilon; the families it has are Alpha, Delta, Gamma.')
-            ->and($catalog->covering(new FontRequest(['Beta']), 0x41, 2))->toEqual(new FontSource($dir.'/d.otf', 0))
-            ->and($catalog->covering(new FontRequest(['Beta']), 0x41, 3))->toBeNull();
+        expect(catRefusal(fn () => $catalog->match(new FontRequest(['Beta', 'Epsilon', 'Eta', 'Theta', 'Iota']), 16.0)))
+            ->toBe('The catalog has no face of Beta, Epsilon, Eta, Theta, Iota; the families it has are Alpha, Delta, Gamma, Zeta.')
+            ->and($catalog->match(new FontRequest(['Zeta']), 16.0))->toEqual(new FontSource($dir.'/f.otb', 0))
+            ->and($catalog->covering(new FontRequest(['Beta']), 16.0, 0x41, 4))->toBeNull();
     })->with(['c', 'php']);
+
+    it('answers a family written as a file a size with the file of the size asked for, whichever was added first', function (string $driver): void {
+        $dir = catDirectory();
+        file_put_contents($dir.'/ten.otb', otSfnt(catStrikeFace('Cells', 400, 10)));
+        file_put_contents($dir.'/twelve.otb', otSfnt(catStrikeFace('Cells', 400, 12)));
+        $req = new FontRequest(['Cells']);
+
+        foreach ([[$dir.'/ten.otb', $dir.'/twelve.otb'], [$dir.'/twelve.otb', $dir.'/ten.otb']] as $files) {
+            $catalog = makeCatalog($driver, $files);
+            // 13 is 1 from 12 and 3 from 10; 9 is 1 from 10 and 3 from 12.
+            expect($catalog->match($req, 12.0)->path)->toBe($dir.'/twelve.otb')
+                ->and($catalog->match($req, 10.0)->path)->toBe($dir.'/ten.otb')
+                ->and($catalog->match($req, 13.0)->path)->toBe($dir.'/twelve.otb')
+                ->and($catalog->match($req, 9.0)->path)->toBe($dir.'/ten.otb')
+                ->and($catalog->covering($req, 10.0, 0x41, 0)?->path)->toBe($dir.'/ten.otb')
+                ->and($catalog->covering($req, 10.0, 0x41, 1)?->path)->toBe($dir.'/twelve.otb')
+                ->and($catalog->covering($req, 12.0, 0x41, 0)?->path)->toBe($dir.'/twelve.otb')
+                ->and($catalog->covering($req, 12.0, 0x41, 2))->toBeNull();
+        }
+    })->with(['c', 'php']);
+
+    it('ranks a face by its size before its weight, and a face that scales as having every size', function (string $driver): void {
+        $dir = catDirectory();
+        file_put_contents($dir.'/regular10.otb', otSfnt(catStrikeFace('Cells', 400, 10)));
+        file_put_contents($dir.'/bold12.otb', otSfnt(catStrikeFace('Cells', 700, 12)));
+        file_put_contents($dir.'/outlines.ttf', otSfnt(catFace('Cells')));
+        $req = new FontRequest(['Cells']);
+
+        // The heavier face at 12 is 0 from the size and 300 from the weight; the face of the weight asked for is 2 from it.
+        $catalog = makeCatalog($driver, [$dir.'/regular10.otb', $dir.'/bold12.otb']);
+        expect($catalog->match($req, 12.0)->path)->toBe($dir.'/bold12.otb')
+            ->and($catalog->covering($req, 12.0, 0x41, 0)?->path)->toBe($dir.'/bold12.otb');
+
+        $catalog = makeCatalog($driver, [$dir.'/regular10.otb', $dir.'/bold12.otb', $dir.'/outlines.ttf']);
+        expect($catalog->match($req, 11.0)->path)->toBe($dir.'/outlines.ttf')
+            ->and($catalog->match($req, 10.0)->path)->toBe($dir.'/regular10.otb')
+            ->and(array_map(fn (int $skip): ?string => $catalog->covering($req, 11.0, 0x41, $skip)?->path, [0, 1, 2, 3]))
+            ->toBe([$dir.'/outlines.ttf', $dir.'/regular10.otb', $dir.'/bold12.otb', null]);
+    })->with(['c', 'php']);
+
+    it('refuses a size that is not finite and above 0', function (string $driver, float $size): void {
+        $dir = catDirectory();
+        file_put_contents($dir.'/a.ttf', otSfnt(catFace('Alpha')));
+        $catalog = makeCatalog($driver, [$dir]);
+        $req = new FontRequest(['Alpha']);
+
+        expect(fn () => $catalog->match($req, $size))->toThrow(TypographyException::class)
+            ->and(fn () => $catalog->covering($req, $size, 0x41))->toThrow(TypographyException::class);
+    })->with(['c', 'php'])->with([0.0, -1.0, NAN, INF, -INF]);
 
     it('refuses a collection whose bytes cannot hold the faces it says it has, and passes it over in a directory', function (string $driver): void {
         // 'ttcf', version 1.0, then a count. 64 bytes hold at most 64 / 32 = 2 faces; 0 faces is refused too.
@@ -307,7 +372,7 @@ describe('the c and php catalog drivers', function (): void {
             ->toBe('The collection says it has 0 faces, which its 64 bytes cannot hold.')
             ->and(catRefusal(fn () => makeCatalog($driver, [$dir.'/three.ttc'])))
             ->toBe('The collection says it has 3 faces, which its 64 bytes cannot hold.')
-            ->and(catRefusal(fn () => makeCatalog($driver, [$dir])->match(new FontRequest(['Missing']))))
+            ->and(catRefusal(fn () => makeCatalog($driver, [$dir])->match(new FontRequest(['Missing']), 16.0)))
             ->toBe('The catalog has no face of Missing; the families it has are Alpha.');
     })->with(['c', 'php']);
 
@@ -339,8 +404,8 @@ describe('the c and php catalog drivers', function (): void {
         $catalog = makeCatalog($driver, [$dir]);
         $req = new FontRequest(['Alpha']);
 
-        expect($catalog->covering($req, 0x41, 0))->toEqual(new FontSource($dir.'/a.ttf', 0))
-            ->and($catalog->covering($req, 0x41, 1))->toBeNull();
+        expect($catalog->covering($req, 16.0, 0x41, 0))->toEqual(new FontSource($dir.'/a.ttf', 0))
+            ->and($catalog->covering($req, 16.0, 0x41, 1))->toBeNull();
     })->with(['c', 'php']);
 
     it('walks a directory by name in byte order, passing over a file it cannot read or that is no font', function (string $driver): void {
@@ -357,7 +422,7 @@ describe('the c and php catalog drivers', function (): void {
         $catalog = makeCatalog($driver, [$dir]);
         $req = new FontRequest(['Alpha']);
 
-        expect(array_map(fn (int $skip): ?string => $catalog->covering($req, 0x41, $skip)?->path, [0, 1, 2, 3, 4]))
+        expect(array_map(fn (int $skip): ?string => $catalog->covering($req, 16.0, 0x41, $skip)?->path, [0, 1, 2, 3, 4]))
             ->toBe([$dir.'/B.ttf', $dir.'/Sub/x.ttf', $dir.'/a.ttf', $dir.'/c.ttf', null]);
     })->with(['c', 'php']);
 
@@ -398,11 +463,11 @@ describe('the c and php catalog drivers', function (): void {
         ])])));
         $catalog = makeCatalog($driver, [$dir]);
 
-        expect(catRefusal(fn () => $catalog->match(new FontRequest(['Missing']))))
+        expect(catRefusal(fn () => $catalog->match(new FontRequest(['Missing']), 16.0)))
             ->toBe("The catalog has no face of Missing; the families it has are A\u{1F600}, Caf\u{E9}, Uni, Win.")
             ->and($catalog->describe(new FontSource($dir.'/b.ttf', 0)))->toEqual(new FontRequest(["Caf\u{E9}"], 400, FontSlant::UPRIGHT))
-            ->and($catalog->match(new FontRequest(["CAF\u{E9}"])))->toEqual(new FontSource($dir.'/b.ttf', 0))
-            ->and(catRefusal(fn () => $catalog->match(new FontRequest(["CAF\u{C9}"]))))
+            ->and($catalog->match(new FontRequest(["CAF\u{E9}"]), 16.0))->toEqual(new FontSource($dir.'/b.ttf', 0))
+            ->and(catRefusal(fn () => $catalog->match(new FontRequest(["CAF\u{C9}"]), 16.0)))
             ->toBe("The catalog has no face of CAF\u{C9}; the families it has are A\u{1F600}, Caf\u{E9}, Uni, Win.");
     })->with(['c', 'php']);
 
@@ -457,14 +522,14 @@ describe('the c and php catalog drivers', function (): void {
         file_put_contents($dir.'/g.ttf', otSfnt(catFace('Beta', ['OS/2' => otOs2(100, 0)])));
         $catalog = makeCatalog($driver, [$dir]);
         $paths = fn (FontRequest $req): array => array_map(
-            fn (int $skip): ?array => ($hit = $catalog->covering($req, 0x41, $skip)) ? [basename($hit->path), $hit->variations] : null,
+            fn (int $skip): ?array => ($hit = $catalog->covering($req, 16.0, 0x41, $skip)) ? [basename($hit->path), $hit->variations] : null,
             range(0, 7),
         );
 
-        expect($catalog->match(new FontRequest(['ALPHA'], 100)))->toEqual(new FontSource($dir.'/c.ttf', 0, ['wght' => 100.5]))
-            ->and($catalog->match(new FontRequest(['ALPHA'], 101, FontSlant::ITALIC)))->toEqual(new FontSource($dir.'/d.ttf', 0))
-            ->and($catalog->match(new FontRequest(['ALPHA'], 101)))->toEqual(new FontSource($dir.'/a.ttf', 0))
-            ->and($catalog->match(new FontRequest(['Gamma', 'beta'], 1000)))->toEqual(new FontSource($dir.'/g.ttf', 0))
+        expect($catalog->match(new FontRequest(['ALPHA'], 100), 16.0))->toEqual(new FontSource($dir.'/c.ttf', 0, ['wght' => 100.5]))
+            ->and($catalog->match(new FontRequest(['ALPHA'], 101, FontSlant::ITALIC), 16.0))->toEqual(new FontSource($dir.'/d.ttf', 0))
+            ->and($catalog->match(new FontRequest(['ALPHA'], 101), 16.0))->toEqual(new FontSource($dir.'/a.ttf', 0))
+            ->and($catalog->match(new FontRequest(['Gamma', 'beta'], 1000), 16.0))->toEqual(new FontSource($dir.'/g.ttf', 0))
             // covering() at 650: Beta's g first, then Alpha's by weight distance: c 50 (at its 600), b 350, a d e 549,
             // f 551; a and e upright before d italic, a before e by the order indexed.
             ->and($paths(new FontRequest(['Beta', 'Alpha'], 650)))->toBe([

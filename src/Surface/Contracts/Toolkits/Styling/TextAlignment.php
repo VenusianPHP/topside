@@ -3,7 +3,7 @@
 namespace Surface\Contracts\Toolkits\Styling;
 
 /**
- * Horizontal text alignment inside a view. Windows only, never Drawing.
+ * Horizontal text alignment: inside a view, and of a typeset text's lines in the width they are set in.
  */
 enum TextAlignment: string
 {

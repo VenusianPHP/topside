@@ -2,15 +2,15 @@
 
 return [
     /*
-    | The driver each manager gives. Topside's own 'c' and 'php' catalogs know the fonts of 'files' and no others, so
-    | an application draws with the fonts it ships and answers alike on every machine. A library's package adds its
-    | own name to a manager when it is installed.
+    | The driver each manager gives: topside's own 'c', 'php' or 'auto', 'c' where its C is loaded, else 'php'. The
+    | 'c' and 'php' catalogs know the fonts of 'files' and no others, so an application draws with the fonts it ships
+    | and answers alike on every machine. A library's package adds its own name to a manager when it is installed.
     */
-    'catalog' => 'c',
-    'shaper' => 'c',
-    'face' => 'c',
-    'breaker' => 'c',
-    'orderer' => 'c',
+    'catalog' => 'auto',
+    'shaper' => 'auto',
+    'face' => 'auto',
+    'breaker' => 'auto',
+    'orderer' => 'auto',
 
     /* 'c' over topside's own C, 'php' over ffi for development, or 'auto': 'c' where that C is loaded, else 'php'. */
     'typesetter' => 'auto',

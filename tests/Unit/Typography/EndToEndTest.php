@@ -86,7 +86,7 @@ it('runs Typography::set() end to end under the shipped config, the c drivers, a
 
     try {
         [$phpText, $phpInk, $phpOutline, $phpMask, $phpMask4] = endToEnd($path, ['catalog' => 'php', 'shaper' => 'php', 'face' => 'php', 'typesetter' => 'php', 'rasterizer' => 'php']);
-        // The shipped config: catalog, shaper and face 'c', typesetter and rasterizer 'auto', which is 'c' here.
+        // The shipped config: every driver 'auto', which is 'c' here.
         [$cText, $cInk, $cOutline, $cMask, $cMask4] = endToEnd($path, []);
 
         expect($cText->width)->toBe(36.0)

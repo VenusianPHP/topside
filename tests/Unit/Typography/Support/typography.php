@@ -3,8 +3,10 @@
 declare(strict_types=1);
 
 use Surface\Contracts\NutsAndBolts\FillRule;
+use Surface\Contracts\Typography\LineBreaker;
 use Surface\Contracts\Typography\MaskDepth;
 use Surface\Contracts\Typography\Rasterizer;
+use Surface\Contracts\Typography\TextOrderer;
 use Surface\Contracts\Typography\Typesetter;
 use Surface\NutsAndBolts\BreakMemory;
 use Surface\NutsAndBolts\GlyphMask;
@@ -23,6 +25,26 @@ function rasterizer(string $driver): Rasterizer
     }
 
     return app('typography.rasterizers')->driver($driver);
+}
+
+/** The line breaker the manager makes for the driver named. */
+function lineBreaker(string $driver): LineBreaker
+{
+    if ($driver === 'c' && ! extension_loaded('letters')) {
+        test()->markTestSkipped('The letters extension is not loaded.');
+    }
+
+    return app('typography.breakers')->driver($driver)->breaker();
+}
+
+/** The text orderer the manager makes for the driver named. */
+function textOrderer(string $driver): TextOrderer
+{
+    if ($driver === 'c' && ! extension_loaded('letters')) {
+        test()->markTestSkipped('The letters extension is not loaded.');
+    }
+
+    return app('typography.orderers')->driver($driver)->orderer();
 }
 
 /** The typesetter the manager makes for the driver named, its rasterizer the same driver's. */
@@ -58,6 +80,16 @@ function valueAt(int $address, string $type): int|float
     $integer->cdata = $address;
 
     return $ffi->cast("{$type}*", $integer)[0];
+}
+
+/** The bytes at an address, copied out. */
+function bytesAt(int $address, int $length): string
+{
+    $ffi = FFI::cdef();
+    $integer = $ffi->new('uintptr_t');
+    $integer->cdata = $address;
+
+    return $length > 0 ? FFI::string($ffi->cast('uint8_t*', $integer), $length) : '';
 }
 
 /** Writes one byte at an address. */

@@ -3,6 +3,7 @@
 namespace Surface\Typography\Faces;
 
 use Surface\Contracts\Typography\FontFace;
+use Surface\Contracts\Typography\MaskDepth;
 use Surface\Contracts\Typography\TypographyException;
 use Surface\NutsAndBolts\FaceMetrics;
 use Surface\NutsAndBolts\FontSource;
@@ -11,13 +12,18 @@ use Surface\NutsAndBolts\OutlineMemory;
 use Surface\Typography\Drivers\PHP\PHPCff;
 use Surface\Typography\Drivers\PHP\PHPFontBytes;
 use Surface\Typography\Drivers\PHP\PHPGlyf;
+use Surface\Typography\Drivers\PHP\PHPMemory;
+use Surface\Typography\Drivers\PHP\PHPNumber;
 use Surface\Typography\Drivers\PHP\PHPOutlineBuilder;
+use Surface\Typography\Drivers\PHP\PHPOwned;
+use Surface\Typography\Drivers\PHP\PHPSbit;
 use Surface\Typography\Drivers\PHP\PHPSfnt;
 use Surface\Typography\Drivers\PHP\PHPVariation;
 
 /**
  * A face opened in pure PHP: reads head, maxp, hhea, OS/2, fvar, avar, MVAR, gvar, glyf+loca, CFF and CFF2 using the
- * same integer steps as ext-letters' LetterFace, writing outlines directly into FFI memory as 26.6 coordinates.
+ * same integer steps as ext-letters' LetterFace, writing outlines directly into FFI memory as 26.6 coordinates. A face
+ * with no outlines is read from its strikes in EBLC with EBDT by the same steps, its pixels handed over in FFI memory.
  */
 final class PHPFontFace implements FontFace
 {
@@ -34,6 +40,7 @@ final class PHPFontFace implements FontFace
         private readonly int $lineGap,
         private readonly ?PHPGlyf $glyf,
         private readonly ?PHPCff $cff,
+        private readonly ?PHPSbit $sbit,
         private readonly ?array $gvar,
         private readonly ?array $normalized,
     ) {}
@@ -91,8 +98,15 @@ final class PHPFontFace implements FontFace
             } else {
                 $glyf = PHPGlyf::read($sfnt, $indexToLocFormat, $glyphCount);
             }
+            $sbit = null;
             if (is_null($cff) && is_null($glyf)) {
-                throw new TypographyException("Face {$source->index} has none of the glyph tables a face reads: 'glyf' with 'loca', 'CFF ' or 'CFF2'.");
+                $sbit = PHPSbit::read($sfnt);
+                if ($sbit->color) {
+                    throw new TypographyException("Face {$source->index} has its glyphs as color bitmaps ('CBLC' or 'sbix'), which a face reads in stage 11.");
+                }
+                if ($sbit->sizes === []) {
+                    throw new TypographyException("Face {$source->index} has none of the glyph tables a face reads: 'glyf' with 'loca', 'CFF ', 'CFF2', or 'EBLC' with 'EBDT' holding a strike.");
+                }
             }
             // 'gvar' is not read for a 'CFF2' face, and else only when coordinates are given: a header that does not
             // hold refuses the face then, and is passed over when none are.
@@ -111,7 +125,7 @@ final class PHPFontFace implements FontFace
             $deltas = PHPVariation::mvarLineDeltas($mvar, $normalized);
             [$ascender, $descender, $lineGap] = self::lineMetrics($hheaAsc, $hheaDesc, $hheaGap, $os2, $deltas);
 
-            return new self($source, $unitsPerEm, $glyphCount, $ascender, $descender, $lineGap, $glyf, $cff, $gvar, $normalized);
+            return new self($source, $unitsPerEm, $glyphCount, $ascender, $descender, $lineGap, $glyf, $cff, $sbit, $gvar, $normalized);
         } catch (TypographyException $refusal) {
             throw new TypographyException("Cannot open {$source->key()}: {$refusal->getMessage()}", 0, $refusal);
         }
@@ -137,6 +151,11 @@ final class PHPFontFace implements FontFace
         if (! is_finite($size)) {
             throw new TypographyException("Cannot read {$this->source->key()}: The size is a finite number, got {$size}.");
         }
+        if (! is_null($this->sbit)) {
+            $strike = $this->sbit->sizes[$this->strike($size)];
+
+            return new FaceMetrics((float) $strike['ascender'], (float) -$strike['descender'], 0.0);
+        }
         $upem = (float) $this->unitsPerEm;
 
         return new FaceMetrics(
@@ -148,18 +167,21 @@ final class PHPFontFace implements FontFace
 
     public function sizes(): array
     {
-        return [];
+        return is_null($this->sbit) ? [] : array_map(static fn (array $strike): float => (float) $strike['yPpem'], $this->sbit->sizes);
     }
 
     public function outlines(): bool
     {
-        return true;
+        return is_null($this->sbit);
     }
 
     public function outline(int $glyph): ?OutlineMemory
     {
         if ($glyph < 0 || $glyph >= $this->glyphCount) {
             throw new TypographyException("Cannot read {$this->source->key()}: The face has {$this->glyphCount} glyphs; there is no glyph {$glyph}.");
+        }
+        if (! is_null($this->sbit)) {
+            return null;
         }
         $out = new PHPOutlineBuilder();
         try {
@@ -177,7 +199,43 @@ final class PHPFontFace implements FontFace
 
     public function mask(int $glyph, float $size): ?GlyphMask
     {
-        throw new TypographyException("The face {$this->source->key()} scales its outlines; it has no pixel sizes.");
+        if (is_null($this->sbit)) {
+            throw new TypographyException("The face {$this->source->key()} scales its outlines; it has no pixel sizes.");
+        }
+        $strike = $this->strike($size);
+        if ($glyph < 0 || $glyph >= $this->glyphCount) {
+            throw new TypographyException("Cannot read {$this->source->key()}: The face has {$this->glyphCount} glyphs; there is no glyph {$glyph}.");
+        }
+        try {
+            $pixels = $this->sbit->glyph($strike, $glyph);
+        } catch (TypographyException $refusal) {
+            throw new TypographyException("Cannot read {$this->source->key()}: {$refusal->getMessage()}", 0, $refusal);
+        }
+        if (is_null($pixels)) {
+            return null;
+        }
+        $memory = PHPMemory::bytes($pixels['pixels']);
+
+        return new GlyphMask(
+            PHPMemory::first($memory, 'uint8_t'), $pixels['width'], $pixels['height'], $pixels['width'],
+            $pixels['left'], $pixels['top'], MaskDepth::ONE_BYTE, $pixels['full'], new PHPOwned($memory),
+        );
+    }
+
+    /**
+     * The index of the face's strike of a size, the first when two are.
+     *
+     * @throws TypographyException When the face has no strike of the size, naming the sizes it has.
+     */
+    private function strike(float $size): int
+    {
+        $strike = $this->sbit->strike($size);
+        if (is_null($strike)) {
+            $sizes = implode(', ', array_map(static fn (array $s): string => (string) $s['yPpem'], $this->sbit->sizes));
+            throw new TypographyException("Cannot read {$this->source->key()}: The face has the sizes {$sizes}, not ".PHPNumber::general($size).'.');
+        }
+
+        return $strike;
     }
 
     /** @return array{fsSelection: int, typoAscender: int, typoDescender: int, typoLineGap: int, winAscent: int, winDescent: int}|null */

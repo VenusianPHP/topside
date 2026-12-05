@@ -2,6 +2,7 @@
 
 namespace Surface\Typography\Faces;
 
+use LetterCoverage;
 use LetterFace;
 use LetterOutline;
 use Surface\Contracts\NutsAndBolts\FillRule;
@@ -15,7 +16,8 @@ use Surface\Typography\Drivers\C\CMemory;
 
 /**
  * A face opened by the letters extension: metrics and outlines read in C, in 26.6 font units, filled by the non-zero
- * rule. CTypesetter reads its native LetterFace directly without calling PHP for each glyph.
+ * rule, and a face with no outlines read from its strikes, its pixels a byte each in the extension's memory.
+ * CTypesetter reads its native LetterFace directly without calling PHP for each glyph.
  */
 final class CFontFace implements FontFace
 {
@@ -54,7 +56,7 @@ final class CFontFace implements FontFace
 
     public function sizes(): array
     {
-        return [];
+        return $this->face->sizes();
     }
 
     public function outlines(): bool
@@ -90,6 +92,11 @@ final class CFontFace implements FontFace
 
     public function mask(int $glyph, float $size): ?GlyphMask
     {
-        throw new TypographyException("The face {$this->source->key()} scales its outlines; it has no pixel sizes.");
+        if ($this->outlines()) {
+            throw new TypographyException("The face {$this->source->key()} scales its outlines; it has no pixel sizes.");
+        }
+        $pixels = CMemory::read($this->source, fn (): ?LetterCoverage => $this->face->mask($glyph, $size));
+
+        return is_null($pixels) ? null : CMemory::mask($pixels);
     }
 }

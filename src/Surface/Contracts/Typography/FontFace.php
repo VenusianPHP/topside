@@ -20,7 +20,12 @@ interface FontFace
 
     public function glyphCount(): int;
 
-    /** Ascent, descent and line gap at a size, in drawing units. */
+    /**
+     * Ascent, descent and line gap at a size, in drawing units; for a face with no outlines, those of its pixels at one
+     * of sizes().
+     *
+     * @throws TypographyException When the size is not finite, or is not one a face with no outlines has.
+     */
     public function metrics(float $size): FaceMetrics;
 
     /** @return list<float> The sizes, in pixels, of a face whose glyphs are pixels; empty for a face that scales. */

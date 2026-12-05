@@ -11,12 +11,13 @@ use Surface\NutsAndBolts\FontSource;
 use Surface\Typography\Drivers\PHP\PHPCmap;
 use Surface\Typography\Drivers\PHP\PHPFontBytes;
 use Surface\Typography\Drivers\PHP\PHPName;
+use Surface\Typography\Drivers\PHP\PHPSbit;
 use Surface\Typography\Drivers\PHP\PHPSfnt;
 use Surface\Typography\Drivers\PHP\PHPVariation;
 
 /**
- * Pure-PHP OpenType font catalog over typography.files: reads name, OS/2, head, fvar and cmap with the exact same
- * matching, covering and describe rules as ext-letters' LetterCatalog. Files and directories are read through PHP's
+ * Pure-PHP OpenType font catalog over typography.files: reads name, OS/2, head, fvar and cmap, and the strikes of a
+ * face with no outlines, with the exact same matching, covering and describe rules as ext-letters' LetterCatalog. Files and directories are read through PHP's
  * streams, so open_basedir holds; a directory is walked by name in byte order and entered once in a walk.
  */
 final class PHPFontCatalog implements FontCatalog
@@ -33,7 +34,8 @@ final class PHPFontCatalog implements FontCatalog
      *     wghtMin: float,
      *     wghtDef: float,
      *     wghtMax: float,
-     *     ranges: list<array{int, int}>
+     *     ranges: list<array{int, int}>,
+     *     sizes: list<int>
      * }>
      */
     private array $entries = [];
@@ -51,10 +53,12 @@ final class PHPFontCatalog implements FontCatalog
         }
     }
 
-    public function match(FontRequest $request): FontSource
+    public function match(FontRequest $request, float $size): FontSource
     {
+        self::checkSize($size);
         foreach (self::asked($request) as $want) {
             $best = null;
+            $bestZd = 0.0;
             $bestWd = 0.0;
             $bestWght = 0.0;
             $bestSd = 0;
@@ -63,10 +67,12 @@ final class PHPFontCatalog implements FontCatalog
                 if ($entry['familyLower'] !== $want) {
                     continue;
                 }
+                $zd = self::sizeDistance($entry, $size);
                 [$wd, $clamped] = self::weightDistance($entry, $request->weight);
                 $sd = self::slantDistance($request->slant, $entry['slant']);
-                if (is_null($best) || $wd < $bestWd || ($wd === $bestWd && $sd < $bestSd)) {
+                if (is_null($best) || $zd < $bestZd || ($zd === $bestZd && ($wd < $bestWd || ($wd === $bestWd && $sd < $bestSd)))) {
                     $best = $entry;
+                    $bestZd = $zd;
                     $bestWd = $wd;
                     $bestWght = $clamped;
                     $bestSd = $sd;
@@ -85,8 +91,9 @@ final class PHPFontCatalog implements FontCatalog
         ));
     }
 
-    public function covering(FontRequest $request, int $codepoint, int $skip = 0): ?FontSource
+    public function covering(FontRequest $request, float $size, int $codepoint, int $skip = 0): ?FontSource
     {
+        self::checkSize($size);
         if ($codepoint < 0 || $codepoint > 0x10FFFF) {
             throw new TypographyException("Codepoint {$codepoint} lies outside 0 to 0x10FFFF.");
         }
@@ -106,6 +113,7 @@ final class PHPFontCatalog implements FontCatalog
             $rows[] = [
                 'idx' => $idx,
                 'famRank' => $famRank,
+                'zd' => self::sizeDistance($entry, $size),
                 'wd' => $wd,
                 'wght' => $clamped,
                 'sd' => self::slantDistance($request->slant, $entry['slant']),
@@ -115,6 +123,7 @@ final class PHPFontCatalog implements FontCatalog
             return null;
         }
         usort($rows, static fn (array $a, array $b): int => $a['famRank'] <=> $b['famRank']
+            ?: $a['zd'] <=> $b['zd']
             ?: $a['wd'] <=> $b['wd']
             ?: $a['sd'] <=> $b['sd']
             ?: $a['idx'] <=> $b['idx']);
@@ -226,7 +235,9 @@ final class PHPFontCatalog implements FontCatalog
     }
 
     /**
-     * Indexes each face of a file's bytes that has a glyph table a face reads, a 'head' and a family name. A file that
+     * Indexes each face of a file's bytes that has a glyph table a face reads, a 'head' and a family name; a face with
+     * no outlines is kept with the pixels per em of its strikes, and passed over when it has none or they are in
+     * color, as a face would refuse it. A file that
      * is no OpenType font or collection, or a collection whose bytes cannot hold the faces it says it has, is refused
      * when it was given ($strict) and passed over when it was found in a directory.
      */
@@ -256,8 +267,13 @@ final class PHPFontCatalog implements FontCatalog
                 $outlines = (! is_null($sfnt->table('glyf')) && ! is_null($sfnt->table('loca')))
                     || ! is_null($sfnt->table('CFF '))
                     || ! is_null($sfnt->table('CFF2'));
+                $sizes = [];
                 if (! $outlines) {
-                    continue;
+                    $sbit = PHPSbit::read($sfnt);
+                    if ($sbit->color || $sbit->sizes === []) {
+                        continue;
+                    }
+                    $sizes = array_column($sbit->sizes, 'yPpem');
                 }
                 $macStyle = self::macStyle($sfnt);
                 $family = PHPName::family($sfnt);
@@ -295,6 +311,7 @@ final class PHPFontCatalog implements FontCatalog
                 'wghtDef' => $wghtDef,
                 'wghtMax' => $wghtMax,
                 'ranges' => is_null($cmap) ? [] : $cmap->ranges(),
+                'sizes' => $sizes,
             ];
         }
     }
@@ -412,6 +429,32 @@ final class PHPFontCatalog implements FontCatalog
         }
 
         return [$weight, $slant];
+    }
+
+    /** @throws TypographyException When the size is not a finite number above 0. */
+    private static function checkSize(float $size): void
+    {
+        if (! is_finite($size) || $size <= 0.0) {
+            throw new TypographyException("A font's size is a finite number above 0, got ".(is_nan($size) ? 'NAN' : $size).'.');
+        }
+    }
+
+    /**
+     * How far the nearest of a face's sizes is from the size: 0 for a face that scales, which has every size.
+     *
+     * @param array{sizes: list<int>} $entry
+     */
+    private static function sizeDistance(array $entry, float $size): float
+    {
+        $nearest = 0.0;
+        foreach ($entry['sizes'] as $i => $has) {
+            $distance = abs($has - $size);
+            if ($i === 0 || $distance < $nearest) {
+                $nearest = $distance;
+            }
+        }
+
+        return $nearest;
     }
 
     private static function slantDistance(FontSlant $req, FontSlant $got): int

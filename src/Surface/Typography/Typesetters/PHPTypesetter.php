@@ -107,18 +107,29 @@ final class PHPTypesetter implements Typesetter
         return new BreakMemory(PHPMemory::first($bytes, 'uint8_t'), $length, new PHPOwned($bytes));
     }
 
-    public function fit(array $runs, BreakMemory $breaks, BreakValues $values, float $width): array
+    public function fit(string $text, array $runs, BreakMemory $breaks, BreakValues $values, float $width): array
     {
-        if ($breaks->length < 0 || $breaks->length > 0xFFFFFFFF) {
-            throw new TypographyException("Break memory length is 0 to 4294967295, got {$breaks->length}.");
+        if (preg_match('//u', $text) !== 1) {
+            throw new TypographyException('A paragraph to fit is UTF-8.');
         }
-        if ($breaks->length > 0 && $breaks->address === 0) {
+        if ($breaks->length < strlen($text)) {
+            throw new TypographyException("Break memory holds {$breaks->length} bytes, need ".strlen($text).'.');
+        }
+        if (strlen($text) > 0 && $breaks->address === 0) {
             throw new TypographyException('Break memory with bytes has an address.');
         }
         if (is_nan($width) || $width <= 0.0) {
             throw new TypographyException("A width is a number above 0, got {$width}.");
         }
-        $length = $breaks->length;
+        $length = strlen($text);
+        $hanging = array_fill(0, $length, false);
+        for ($at = 0; $at < $length; $at += $bytes) {
+            $lead = ord($text[$at]);
+            $bytes = $lead < 0x80 ? 1 : ($lead < 0xE0 ? 2 : ($lead < 0xF0 ? 3 : 4));
+            for ($k = 0; $k < $bytes && in_array(mb_ord(substr($text, $at, $bytes), 'UTF-8'), Typesetter::HANGING, true); $k++) {
+                $hanging[$at + $k] = true;
+            }
+        }
         $widths = array_fill(0, $length, 0.0);
         foreach ($runs as $run) {
             $m = $run->memory();
@@ -137,18 +148,20 @@ final class PHPTypesetter implements Typesetter
         $start = 0;
         while ($start < $length) {
             $line = 0.0;
+            $hang = 0.0;
             $last = -1;
             $end = 0;
             $ended = false;
             for ($b = $start; $b < $length; $b++) {
                 $line = $line + $widths[$b];
+                $hang = $hanging[$b] ? $hang + $widths[$b] : 0.0;
                 $break = PHPMemory::unsigned($breaks->address + $b, 1);
                 if ($break === $values->must) {
-                    [$end, $ended] = [$b + 1, true];
+                    [$end, $ended] = [$line - $hang > $width && $last >= 0 ? $last : $b + 1, true];
                     break;
                 }
                 if ($break === $values->may) {
-                    if ($line <= $width) {
+                    if ($line - $hang <= $width) {
                         $last = $b + 1;
                     } else {
                         [$end, $ended] = [$last >= 0 ? $last : $b + 1, true];
@@ -157,7 +170,7 @@ final class PHPTypesetter implements Typesetter
                 }
             }
             if (! $ended) {
-                $end = $line > $width && $last >= 0 ? $last : $length;
+                $end = $line - $hang > $width && $last >= 0 ? $last : $length;
             }
             $ends[] = $end;
             $start = $end;

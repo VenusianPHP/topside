@@ -13,6 +13,7 @@ use Surface\Typography\Drivers\PHP\PHPGpos;
 use Surface\Typography\Drivers\PHP\PHPGsub;
 use Surface\Typography\Drivers\PHP\PHPHmtx;
 use Surface\Typography\Drivers\PHP\PHPKern;
+use Surface\Typography\Drivers\PHP\PHPNumber;
 use Surface\Typography\Drivers\PHP\PHPOpenTypeLayout;
 use Surface\Typography\Drivers\PHP\PHPUnicodeTables;
 use Surface\Typography\Drivers\PHP\PHPSfnt;
@@ -217,7 +218,7 @@ final class PHPFontShaper implements FontShaper
         if (! is_null($past)) {
             throw new TypographyException(sprintf(
                 'Cannot shape %s: At size %s glyph %d of the run is placed past what 32 bits of 1/65536 units hold.',
-                $key, self::general($size), $past,
+                $key, PHPNumber::general($size), $past,
             ));
         }
 
@@ -235,22 +236,6 @@ final class PHPFontShaper implements FontShaper
         throw new TypographyException($buf->stop === PHPShapedBuffer::TOO_LONG
             ? "Cannot shape {$key}: The font's substitutions make more than {$bound} glyphs of {$n} character{$plural}."
             : "Cannot shape {$key}: The font's lookups apply lookups from other lookups more than {$bound} times for {$n} character{$plural}.");
-    }
-
-    /**
-     * A size as the c shaper writes it, C's %g: six significant digits with no trailing zeros, with an exponent of at
-     * least two digits where it is below -4 or above 5.
-     */
-    private static function general(float $size): string
-    {
-        [$mantissa, $exponent] = explode('e', sprintf('%.5e', $size));
-        $exponent = (int) $exponent;
-        $trim = static fn (string $digits): string => str_contains($digits, '.') ? rtrim(rtrim($digits, '0'), '.') : $digits;
-        if ($exponent < -4 || $exponent > 5) {
-            return $trim($mantissa).sprintf('e%s%02d', $exponent < 0 ? '-' : '+', abs($exponent));
-        }
-
-        return $trim(sprintf('%.'.(5 - $exponent).'f', $size));
     }
 
     /**

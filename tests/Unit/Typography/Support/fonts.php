@@ -255,3 +255,129 @@ function otTempFile(string $bytes, string $ext = '.ttf'): string
 
     return $path;
 }
+
+/** A glyph's small metrics, 5 bytes: height, width, bearing x, bearing y, advance. */
+function otSmallMetrics(int $height, int $width, int $bearingX, int $bearingY, int $advance): string
+{
+    return pack('C2c2C', $height, $width, $bearingX, $bearingY, $advance);
+}
+
+/** A glyph's big metrics, 8 bytes: the small ones, then the vertical bearings and advance, here 0. */
+function otBigMetrics(int $height, int $width, int $bearingX, int $bearingY, int $advance): string
+{
+    return otSmallMetrics($height, $width, $bearingX, $bearingY, $advance).pack('c2C', 0, 0, 0);
+}
+
+/**
+ * One index subtable of a strike: glyphs $first to $last, its index format and the image format of its glyphs, and
+ * each glyph's image record, metrics and all, by glyph number; a glyph left out has no image. Index formats 2 and 5
+ * give every image's metrics in $metrics, big, and every image the same size.
+ *
+ * @param array<int, string> $images
+ * @return array{first: int, last: int, index: int, image: int, images: array<int, string>, metrics: string}
+ */
+function otSbitSubtable(int $first, int $last, int $index, int $image, array $images, string $metrics = ''): array
+{
+    return ['first' => $first, 'last' => $last, 'index' => $index, 'image' => $image, 'images' => $images, 'metrics' => $metrics];
+}
+
+/**
+ * A strike: its pixels per em both ways, its bit depth, its subtables, and its horizontal line: ascender, descender,
+ * the most a glyph reaches above the baseline and the least below it, as 'EBLC' keeps them.
+ *
+ * @param list<array<string, mixed>> $subtables
+ * @param array{int, int, int, int} $line
+ * @return array{ppem: int, ppemX: int, depth: int, subtables: list<array<string, mixed>>, line: array{int, int, int, int}}
+ */
+function otSbitStrike(int $ppem, int $depth, array $subtables, array $line = [8, -2, 8, -2], ?int $ppemX = null): array
+{
+    return ['ppem' => $ppem, 'ppemX' => $ppemX ?? $ppem, 'depth' => $depth, 'subtables' => $subtables, 'line' => $line];
+}
+
+/**
+ * 'EBLC' and 'EBDT' for strikes: the size records, then each strike's index subtable array and subtables; the images
+ * in 'EBDT' in the order the subtables give them.
+ *
+ * @param list<array<string, mixed>> $strikes
+ * @return array{EBLC: string, EBDT: string}
+ */
+function otSbitTables(array $strikes): array
+{
+    $ebdt = otU32(0x00020000);
+    $arrays = [];
+    foreach ($strikes as $strike) {
+        $records = '';
+        $tables = '';
+        $count = count($strike['subtables']);
+        foreach ($strike['subtables'] as $sub) {
+            $records .= otU16($sub['first']).otU16($sub['last']).otU32(8 * $count + strlen($tables));
+            $start = strlen($ebdt);
+            $body = '';
+            $range = range($sub['first'], $sub['last']);
+            switch ($sub['index']) {
+                case 1:
+                case 3:
+                    $offsets = [];
+                    foreach ($range as $glyph) {
+                        $offsets[] = strlen($body);
+                        $body .= $sub['images'][$glyph] ?? '';
+                    }
+                    $offsets[] = strlen($body);
+                    $table = $sub['index'] === 1 ? pack('N*', ...$offsets) : pack('n*', ...$offsets);
+                    break;
+                case 2:
+                    foreach ($range as $glyph) {
+                        $body .= $sub['images'][$glyph];
+                    }
+                    $table = otU32(strlen($sub['images'][$sub['first']])).$sub['metrics'];
+                    break;
+                case 4:
+                    $table = otU32(count($sub['images']));
+                    foreach ($sub['images'] as $glyph => $bytes) {
+                        $table .= otU16($glyph).otU16(strlen($body));
+                        $body .= $bytes;
+                    }
+                    $table .= otU16(0).otU16(strlen($body));
+                    break;
+                default:
+                    $table = otU32(strlen((string) reset($sub['images']))).$sub['metrics'].otU32(count($sub['images']));
+                    foreach ($sub['images'] as $glyph => $bytes) {
+                        $table .= otU16($glyph);
+                        $body .= $bytes;
+                    }
+                    break;
+            }
+            $table = otU16($sub['index']).otU16($sub['image']).otU32($start).$table;
+            $tables .= str_pad($table, (strlen($table) + 3) & ~3, "\0");
+            $ebdt .= $body;
+        }
+        $arrays[] = $records.$tables;
+    }
+    $eblc = otU32(0x00020000).otU32(count($strikes));
+    $at = 8 + 48 * count($strikes);
+    foreach ($strikes as $i => $strike) {
+        [$ascender, $descender, $before, $after] = $strike['line'];
+        $hori = pack('c2Cc7x2', $ascender, $descender, 0, 1, 0, 0, 0, 0, $before, $after);
+        $eblc .= otU32($at).otU32(strlen($arrays[$i])).otU32(count($strike['subtables'])).otU32(0)
+            .$hori.str_repeat("\0", 12).otU16(0).otU16(0xFFFF).pack('C3c', $strike['ppemX'], $strike['ppem'], $strike['depth'], 1);
+        $at += strlen($arrays[$i]);
+    }
+
+    return ['EBLC' => $eblc.implode('', $arrays), 'EBDT' => $ebdt];
+}
+
+/**
+ * A face of strikes alone: $glyphs glyphs, each with an advance of 500 in 'hmtx', and the strikes' tables.
+ *
+ * @param list<array<string, mixed>> $strikes
+ * @param array<string, string> $more further tables, or ones in place of these
+ */
+function otSbitFont(int $glyphs, array $strikes, array $more = []): string
+{
+    return otSfnt($more + otSbitTables($strikes) + [
+        'head' => otHead(1000),
+        'maxp' => otMaxp($glyphs),
+        'hhea' => otHhea(800, -200, 90, $glyphs),
+        'hmtx' => str_repeat(otU16(500).otU16(0), $glyphs),
+    ]);
+}

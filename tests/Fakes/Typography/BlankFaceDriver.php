@@ -6,13 +6,14 @@ use Surface\Contracts\Typography\FontFace;
 use Surface\NutsAndBolts\FontSource;
 use Surface\Typography\Faces\FontFaceDriver;
 
-/** 'blank': opens every source as the face it is given, or as a BlankFace of that source. */
+/** 'blank': opens a source as the face given for its key, else as the face it is given, else as a BlankFace of it. */
 class BlankFaceDriver extends FontFaceDriver
 {
     /** @var list<string> The keys of the sources opened, in order. */
     public array $opened = [];
 
-    public function __construct(private readonly ?BlankFace $face = null) {}
+    /** @param array<string, BlankFace> $faces by source key */
+    public function __construct(private readonly ?BlankFace $face = null, private readonly array $faces = []) {}
 
     public function driver(): string
     {
@@ -23,6 +24,6 @@ class BlankFaceDriver extends FontFaceDriver
     {
         $this->opened[] = $source->key();
 
-        return $this->face ?? new BlankFace($source);
+        return $this->faces[$source->key()] ?? $this->face ?? new BlankFace($source);
     }
 }

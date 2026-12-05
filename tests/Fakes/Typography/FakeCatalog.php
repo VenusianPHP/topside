@@ -10,8 +10,9 @@ use Surface\NutsAndBolts\FontSource;
 
 /**
  * A catalog with two faces, one for each family: 'Sans', weight 400 upright, which has the printable ASCII characters,
- * and 'Han', weight 700 italic, which has U+6F22 and U+5B57. The files are names only: nothing is opened, so a test
- * that needs a file on disk gives the paths.
+ * and 'Han', weight 700 italic, which has U+6F22 and U+5B57. Both faces scale, so they have every size and a size
+ * ranks neither before the other. The files are names only: nothing is opened, so a test that needs a file on disk
+ * gives the paths.
  */
 class FakeCatalog implements FontCatalog
 {
@@ -26,7 +27,7 @@ class FakeCatalog implements FontCatalog
         ];
     }
 
-    public function match(FontRequest $request): FontSource
+    public function match(FontRequest $request, float $size): FontSource
     {
         foreach ($request->families as $family) {
             if (isset($this->faces[$family])) {
@@ -38,7 +39,7 @@ class FakeCatalog implements FontCatalog
     }
 
     /** The request's families first, then the catalog's others, in their order; $skip of those that have it passed over. */
-    public function covering(FontRequest $request, int $codepoint, int $skip = 0): ?FontSource
+    public function covering(FontRequest $request, float $size, int $codepoint, int $skip = 0): ?FontSource
     {
         $order = array_unique([...array_intersect($request->families, array_keys($this->faces)), ...array_keys($this->faces)]);
         foreach ($order as $family) {

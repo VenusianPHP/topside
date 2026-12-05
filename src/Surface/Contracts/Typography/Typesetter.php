@@ -16,6 +16,9 @@ use Surface\NutsAndBolts\PathMemory;
  */
 interface Typesetter
 {
+    /** The characters that hang at a line's end and take no room in it: a space, a tab and the characters that end a line. */
+    public const array HANGING = [0x09, 0x0A, 0x0B, 0x0C, 0x0D, 0x20, 0x85, 0x2028, 0x2029];
+
     /** @return list<array{int, int}> The byte ranges whose glyph is 0: characters the face lacks. */
     public function missing(ShapedRun $run): array;
 
@@ -29,12 +32,19 @@ interface Typesetter
     public function breakMemory(int $length): BreakMemory;
 
     /**
-     * Where each line of a paragraph ends, as byte offsets.
+     * Where each line of a paragraph ends, as byte offsets: at the last place a line may end whose width is within
+     * $width, and where one must, unless the line is past $width there and a place it may end came before. A line's
+     * width leaves out the characters of HANGING it ends with.
      *
-     * @param list<ShapedRun> $runs The paragraph's runs, in order.
+     * @param string $text The paragraph, UTF-8.
+     * @param list<ShapedRun> $runs The paragraph's runs, in the order of the text, no two holding the same byte.
+     * @param float $width Above 0; INF for none.
      * @return list<int>
+     *
+     * @throws TypographyException When the text is not UTF-8, the memory holds fewer bytes than the text, or the width
+     *                             is not a number above 0.
      */
-    public function fit(array $runs, BreakMemory $breaks, BreakValues $values, float $width): array;
+    public function fit(string $text, array $runs, BreakMemory $breaks, BreakValues $values, float $width): array;
 
     /** The glyphs that came from a byte range, as a run of $face at $size whose first glyph's origin is ($x, $y). */
     public function place(ShapedRun $run, int $from, int $to, FontFace $face, float $size, float $x, float $y): GlyphRun;

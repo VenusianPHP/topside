@@ -77,11 +77,17 @@ final class CTypesetter implements Typesetter
         return new BreakMemory($breaks->address(), $breaks->length(), $breaks);
     }
 
-    public function fit(array $runs, BreakMemory $breaks, BreakValues $values, float $width): array
+    public function fit(string $text, array $runs, BreakMemory $breaks, BreakValues $values, float $width): array
     {
+        if (preg_match('//u', $text) !== 1) {
+            throw new TypographyException('A paragraph to fit is UTF-8.');
+        }
+        if ($breaks->length < strlen($text)) {
+            throw new TypographyException("Break memory holds {$breaks->length} bytes, need ".strlen($text).'.');
+        }
         $shaped = array_map(self::shaped(...), $runs);
 
-        return CMemory::ask(static fn (): array => LetterShaped::fit($shaped, $breaks->address, $breaks->length, $values->may, $values->must, $width));
+        return CMemory::ask(static fn (): array => LetterShaped::fit($text, $shaped, $breaks->address, $values->may, $values->must, $width));
     }
 
     public function place(ShapedRun $run, int $from, int $to, FontFace $face, float $size, float $x, float $y): GlyphRun
