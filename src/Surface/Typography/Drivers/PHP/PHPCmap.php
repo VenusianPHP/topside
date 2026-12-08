@@ -3,8 +3,8 @@
 namespace Surface\Typography\Drivers\PHP;
 
 /**
- * OpenType 'cmap' table reader (formats 0, 4, 6, 12, 13 and format 14 Unicode Variation Sequences) plus sorted
- * codepoint range extraction, matching ext-letters' src/cmap.c.
+ * OpenType 'cmap' table reader (formats 0, 4, 6, 12, 13 and format 14 Unicode Variation Sequences) and the code points
+ * it covers, matching ext-letters' src/cmap.c.
  */
 final class PHPCmap
 {
@@ -162,20 +162,17 @@ final class PHPCmap
     }
 
     /**
-     * The code points the subtable maps to a glyph other than 0, as sorted inclusive [start, end] ranges joined where
-     * they touch, with ext-letters' src/cmap.c lt_cmap_ranges() in 32-bit arithmetic: format 12 and 13 by their groups,
-     * format 6 and 0 each code point, and format 4 each code point from 0 to 0xFFFF asked of glyph()'s lookup once, so
-     * its coverage is what that lookup maps and costs 65,536 lookups whatever the segments say.
-     *
-     * @return list<array{int, int}>
+     * The code points the subtable maps to a glyph other than 0: formats 12 and 13 by their groups, formats 6 and 0 each
+     * code point, and format 4 each code point from 0 to 0xFFFF asked of glyph()'s lookup once, so its coverage is what
+     * that lookup maps and costs 65,536 lookups whatever the segments say.
      */
-    public function ranges(): array
+    public function coverage(): PHPCoverage
     {
-        $raw = [];
+        $covered = new PHPCoverage();
         if ($this->format === 12 || $this->format === 13) {
             $num = $this->subtable->u32(12);
             if (is_null($num)) {
-                return [];
+                return $covered;
             }
             if ($num * 12 + 16 > $this->subtable->length) {
                 $num = intdiv($this->subtable->length - 16, 12);
@@ -190,13 +187,13 @@ final class PHPCmap
                 }
                 if ($this->format === 13) {
                     if ($glyph !== 0) {
-                        self::push($raw, $start, $end);
+                        $covered->add($start, $end);
                     }
                 } else {
                     // A group whose first code point maps to glyph 0 covers from the next; one of a single such code
                     // point covers nothing.
                     if ($glyph !== 0 || $start !== $end) {
-                        self::push($raw, $glyph === 0 ? $start + 1 : $start, $end);
+                        $covered->add($glyph === 0 ? $start + 1 : $start, $end);
                     }
                 }
             }
@@ -210,12 +207,12 @@ final class PHPCmap
                     $runStart = $cp;
                     $inRun = true;
                 } elseif (! $mapped && $inRun) {
-                    self::push($raw, $runStart, $cp - 1);
+                    $covered->add($runStart, $cp - 1);
                     $inRun = false;
                 }
             }
             if ($inRun) {
-                self::push($raw, $runStart, 0xFFFF);
+                $covered->add($runStart, 0xFFFF);
             }
         } elseif ($this->format === 6) {
             $first = $this->subtable->u16(6);
@@ -224,7 +221,7 @@ final class PHPCmap
                 for ($i = 0; $i < $cnt; $i++) {
                     $gid = $this->subtable->u16(10 + $i * 2);
                     if (! is_null($gid) && $gid !== 0) {
-                        self::push($raw, $first + $i, $first + $i);
+                        $covered->add($first + $i, $first + $i);
                     }
                 }
             }
@@ -232,46 +229,12 @@ final class PHPCmap
             for ($cp = 0; $cp < 256; $cp++) {
                 $gid = $this->subtable->u8(6 + $cp);
                 if (! is_null($gid) && $gid !== 0) {
-                    self::push($raw, $cp, $cp);
+                    $covered->add($cp, $cp);
                 }
             }
         }
 
-        if (count($raw) <= 1) {
-            return $raw;
-        }
-        usort($raw, static fn (array $a, array $b): int => $a[0] <=> $b[0] ?: $a[1] <=> $b[1]);
-        $w = 0;
-        for ($i = 1, $n = count($raw); $i < $n; $i++) {
-            if ($raw[$i][0] <= $raw[$w][1] + 1) {
-                if ($raw[$i][1] > $raw[$w][1]) {
-                    $raw[$w][1] = $raw[$i][1];
-                }
-            } else {
-                $raw[++$w] = $raw[$i];
-            }
-        }
-
-        return array_slice($raw, 0, $w + 1);
-    }
-
-    /** @param list<array{int, int}> $ranges */
-    public static function rangesHave(array $ranges, int $cp): bool
-    {
-        $lo = 0;
-        $hi = count($ranges);
-        while ($lo < $hi) {
-            $mid = $lo + intdiv($hi - $lo, 2);
-            if ($cp < $ranges[$mid][0]) {
-                $hi = $mid;
-            } elseif ($cp > $ranges[$mid][1]) {
-                $lo = $mid + 1;
-            } else {
-                return true;
-            }
-        }
-
-        return false;
+        return $covered->settle();
     }
 
     private static function rank(int $platform, int $encoding, int $format): int
@@ -309,31 +272,6 @@ final class PHPCmap
         }
 
         return 0;
-    }
-
-    /**
-     * A range [start, end] added to those found, joined with the last one where it touches or overlaps it, the end
-     * past it kept in 32 bits as src/cmap.c keeps it.
-     *
-     * @param list<array{int, int}> $ranges
-     */
-    private static function push(array &$ranges, int $start, int $end): void
-    {
-        if ($start > $end) {
-            return;
-        }
-        $last = count($ranges) - 1;
-        if ($last >= 0 && $start <= $ranges[$last][1] + 1 && $end >= $ranges[$last][0]) {
-            if ($end > $ranges[$last][1]) {
-                $ranges[$last][1] = $end;
-            }
-            if ($start < $ranges[$last][0]) {
-                $ranges[$last][0] = $start;
-            }
-
-            return;
-        }
-        $ranges[] = [$start, $end];
     }
 
     /**

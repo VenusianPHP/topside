@@ -2,6 +2,8 @@
 
 namespace Surface\Typography\Drivers\PHP;
 
+use FFI;
+use FFI\CData;
 use Surface\Contracts\Typography\TypographyException;
 
 /**
@@ -334,18 +336,18 @@ final class PHPVariation
     }
 
     /**
-     * Computes 16.16 point deltas (dx, dy) for a glyph from gvar, matching lt_gvar_deltas bit for bit.
+     * Computes 16.16 point deltas (dx, dy) for a glyph from gvar.
      *
      * @param array{table: PHPFontBytes, axes: int, sharedCount: int, shared: PHPFontBytes, glyphCount: int, longOffsets: bool, offsets: PHPFontBytes, dataAt: int}|null $gvar
      * @param list<int> $normalized
-     * @param list<int> $orig flat [x0, y0, x1, y1, ...] of length count * 2
-     * @param list<int> $ends
-     * @return array{list<int>, list<int>} [dx, dy] of length count
+     * @param CData $orig int64_t, each point's x then y
+     * @param CData $ends int32_t, each contour's last point
+     * @return array{CData, CData} dx and dy, int64_t, $count of each
      */
-    public static function gvarDeltas(?array $gvar, int $glyph, array $normalized, int $count, array $orig, array $ends): array
+    public static function gvarDeltas(?array $gvar, int $glyph, array $normalized, int $count, CData $orig, CData $ends, int $contours): array
     {
-        $dx = array_fill(0, $count, 0);
-        $dy = array_fill(0, $count, 0);
+        $dx = PHPMemory::owned('int64_t', $count);
+        $dy = PHPMemory::owned('int64_t', $count);
         if (is_null($gvar) || $glyph >= $gvar['glyphCount']) {
             return [$dx, $dy];
         }
@@ -367,15 +369,17 @@ final class PHPVariation
         }
         $header = 4;
         $data = $dataOffset;
-        $in = [];
-        for ($j = 0; $j < $count; $j++) {
-            $in[] = $orig[$j * 2] * 65536;
-            $in[] = $orig[$j * 2 + 1] * 65536;
+        $in = PHPMemory::owned('int64_t', $count * 2);
+        for ($j = 0; $j < $count * 2; $j++) {
+            $in[$j] = $orig[$j] * 65536;
         }
+        $out = PHPMemory::owned('int64_t', $count * 2);
+        $touched = PHPMemory::owned('uint8_t', $count);
         $sharedAll = false;
-        $sharedPoints = [];
+        $sharedPoints = null;
+        $sharedCount = 0;
         if (($tuples & 0x8000) !== 0) {
-            [$sharedAll, $sharedPoints] = self::readPackedPoints($s, $data, $glyph);
+            [$sharedAll, $sharedPoints, $sharedCount] = self::readPackedPoints($s, $data, $glyph);
         }
         $tupleCount = $tuples & 0x0FFF;
         $axes = $gvar['axes'];
@@ -434,12 +438,13 @@ final class PHPVariation
             }
             $at = 0;
             if (($index & 0x2000) !== 0) {
-                [$all, $points] = self::readPackedPoints($body, $at, $glyph);
+                [$all, $points, $nPoints] = self::readPackedPoints($body, $at, $glyph);
             } else {
                 $all = $sharedAll;
                 $points = $sharedPoints;
+                $nPoints = $sharedCount;
             }
-            $deltasCount = $all ? $count : count($points);
+            $deltasCount = $all ? $count : $nPoints;
             $tx = self::readPackedDeltas($body, $at, $deltasCount, $glyph, $t);
             $ty = self::readPackedDeltas($body, $at, $deltasCount, $glyph, $t);
             if ($all) {
@@ -448,19 +453,18 @@ final class PHPVariation
                     $dy[$j] += PHPFontBytes::mulFix($ty[$j], $apply);
                 }
             } else {
-                $touched = array_fill(0, $count, false);
-                $out = $in;
-                $nPoints = count($points);
+                FFI::memset($touched, 0, $count);
+                FFI::memcpy($out, $in, 16 * $count);
                 for ($j = 0; $j < $nPoints; $j++) {
                     $p = $points[$j];
                     if ($p >= $count) {
                         continue;
                     }
-                    $touched[$p] = true;
+                    $touched[$p] = 1;
                     $out[$p * 2] += PHPFontBytes::mulFix($tx[$j], $apply);
                     $out[$p * 2 + 1] += PHPFontBytes::mulFix($ty[$j], $apply);
                 }
-                self::gvarIup($ends, $touched, $in, $out);
+                self::gvarIup($ends, $contours, $touched, $in, $out);
                 for ($j = 0; $j < $count; $j++) {
                     $dx[$j] += $out[$j * 2] - $in[$j * 2];
                     $dy[$j] += $out[$j * 2 + 1] - $in[$j * 2 + 1];
@@ -511,7 +515,7 @@ final class PHPVariation
         return $apply;
     }
 
-    /** @return array{bool, list<int>} */
+    /** @return array{bool, ?CData, int} whether every point is meant, else the points, int32_t, and how many */
     private static function readPackedPoints(PHPFontBytes $s, int &$at, int $glyph): array
     {
         $b = $s->u8($at++);
@@ -519,7 +523,7 @@ final class PHPVariation
             throw new TypographyException("Glyph {$glyph}'s point numbers do not fit in its variation data.");
         }
         if ($b === 0) {
-            return [true, []];
+            return [true, null, 0];
         }
         $n = $b;
         if (($b & 0x80) !== 0) {
@@ -529,16 +533,17 @@ final class PHPVariation
             }
             $n = (($b & 0x7F) << 8) | $lo;
         }
-        $points = [];
+        $points = PHPMemory::owned('int32_t', $n);
+        $read = 0;
         $first = 0;
-        while (count($points) < $n) {
+        while ($read < $n) {
             $run = $s->u8($at++);
             if (is_null($run)) {
                 throw new TypographyException("Glyph {$glyph}'s point numbers do not fit in its variation data.");
             }
             $words = ($run & 0x80) !== 0;
             $run &= 0x7F;
-            for ($j = 0; $j <= $run && count($points) < $n; $j++) {
+            for ($j = 0; $j <= $run && $read < $n; $j++) {
                 if ($words) {
                     $v = $s->u16($at);
                     if (is_null($v)) {
@@ -552,42 +557,43 @@ final class PHPVariation
                     }
                 }
                 $first = ($first + $v) & 0xFFFF;
-                $points[] = $first;
+                $points[$read++] = $first;
             }
         }
 
-        return [false, $points];
+        return [false, $points, $n];
     }
 
-    /** @return list<int> */
-    private static function readPackedDeltas(PHPFontBytes $s, int &$at, int $count, int $glyph, int $tuple): array
+    /** @return CData int64_t, $count of them */
+    private static function readPackedDeltas(PHPFontBytes $s, int &$at, int $count, int $glyph, int $tuple): CData
     {
-        $out = [];
-        while (count($out) < $count) {
+        $out = PHPMemory::owned('int64_t', $count);
+        $read = 0;
+        while ($read < $count) {
             $run = $s->u8($at++);
             if (is_null($run)) {
                 throw new TypographyException("Glyph {$glyph}'s tuple {$tuple} deltas do not fit in its data.");
             }
             $n = ($run & 0x3F) + 1;
-            if (count($out) + $n > $count) {
+            if ($read + $n > $count) {
                 throw new TypographyException("Glyph {$glyph}'s tuple {$tuple} deltas do not fit in its data.");
             }
             for ($j = 0; $j < $n; $j++) {
                 if (($run & 0x80) !== 0) {
-                    $out[] = 0;
+                    $out[$read++] = 0;
                 } elseif (($run & 0x40) !== 0) {
                     $v = $s->i16($at);
                     if (is_null($v)) {
                         throw new TypographyException("Glyph {$glyph}'s tuple {$tuple} deltas do not fit in its data.");
                     }
                     $at += 2;
-                    $out[] = $v * 65536;
+                    $out[$read++] = $v * 65536;
                 } else {
                     $v = $s->i8($at++);
                     if (is_null($v)) {
                         throw new TypographyException("Glyph {$glyph}'s tuple {$tuple} deltas do not fit in its data.");
                     }
-                    $out[] = $v * 65536;
+                    $out[$read++] = $v * 65536;
                 }
             }
         }
@@ -595,11 +601,7 @@ final class PHPVariation
         return $out;
     }
 
-    /**
-     * @param list<int> $in
-     * @param list<int> $out
-     */
-    private static function gvarInterpolate(int $p1, int $p2, int $ref1, int $ref2, int $axis, array $in, array &$out): void
+    private static function gvarInterpolate(int $p1, int $p2, int $ref1, int $ref2, int $axis, CData $in, CData $out): void
     {
         if ($p1 > $p2) {
             return;
@@ -630,18 +632,13 @@ final class PHPVariation
         }
     }
 
-    /**
-     * @param list<int> $ends
-     * @param list<bool> $touched
-     * @param list<int> $in
-     * @param list<int> $out
-     */
-    private static function gvarIup(array $ends, array $touched, array $in, array &$out): void
+    private static function gvarIup(CData $ends, int $contours, CData $touched, CData $in, CData $out): void
     {
         $point = 0;
-        foreach ($ends as $end) {
+        for ($c = 0; $c < $contours; $c++) {
+            $end = $ends[$c];
             $first = $point;
-            while ($point <= $end && ! $touched[$point]) {
+            while ($point <= $end && $touched[$point] === 0) {
                 $point++;
             }
             if ($point <= $end) {
@@ -649,7 +646,7 @@ final class PHPVariation
                 $cur = $point;
                 $point++;
                 while ($point <= $end) {
-                    if ($touched[$point]) {
+                    if ($touched[$point] === 1) {
                         for ($k = 0; $k < 2; $k++) {
                             self::gvarInterpolate($cur + 1, $point - 1, $cur, $point, $k, $in, $out);
                         }

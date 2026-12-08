@@ -316,18 +316,18 @@ final class PHPOpenTypeLayout
             self::addFeatureLookups($featList, $fts, $reqFeat, $lookups);
         }
         $totalFeats = $featList->u16(0) ?? 0;
-        $want = array_flip($features);
+        $want = array_flip(array_map(PHPFontBytes::tag(...), $features));
         $hasKern = false;
         for ($i = 0; $i < $featCount; $i++) {
             $fidx = $langSys->u16(6 + $i * 2);
             if ($fidx >= $totalFeats) {
                 continue;
             }
-            $ftag = $featList->raw(2 + $fidx * 6, 4);
+            $ftag = $featList->u32(2 + $fidx * 6);
             if (is_null($ftag) || ! isset($want[$ftag])) {
                 continue;
             }
-            if ($ftag === 'kern') {
+            if ($ftag === PHPFontBytes::tag('kern')) {
                 $hasKern = true;
             }
             self::addFeatureLookups($featList, $fts, $fidx, $lookups);
@@ -447,13 +447,14 @@ final class PHPOpenTypeLayout
 
     private static function findScript(PHPFontBytes $list, string $tag): ?PHPFontBytes
     {
+        $number = PHPFontBytes::tag($tag);
         $count = $list->u16(0);
         if (is_null($count) || 2 + $count * 6 > $list->length) {
             return null;
         }
         for ($i = 0; $i < $count; $i++) {
             $at = 2 + $i * 6;
-            if ($list->raw($at, 4) === $tag) {
+            if ($list->u32($at) === $number) {
                 $off = $list->u16($at + 4);
                 if ($off < $list->length) {
                     return $list->from($off);
@@ -472,9 +473,10 @@ final class PHPOpenTypeLayout
             return null;
         }
         if (! is_null($langTag) && 4 + $count * 6 <= $script->length) {
+            $number = PHPFontBytes::tag($langTag);
             for ($i = 0; $i < $count; $i++) {
                 $at = 4 + $i * 6;
-                if ($script->raw($at, 4) === $langTag) {
+                if ($script->u32($at) === $number) {
                     $off = $script->u16($at + 4);
                     if ($off < $script->length) {
                         return $script->from($off);

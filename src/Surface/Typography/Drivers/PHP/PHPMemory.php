@@ -14,6 +14,8 @@ final class PHPMemory
 {
     private static ?FFI $ffi = null;
 
+    private static ?FFI $files = null;
+
     /** @throws TypographyException When the ffi extension is not loaded. */
     public static function ffi(): FFI
     {
@@ -22,6 +24,19 @@ final class PHPMemory
         }
 
         return self::$ffi ??= FFI::cdef();
+    }
+
+    /** The C library's calls that read a file into memory. */
+    public static function files(): FFI
+    {
+        self::ffi();
+
+        return self::$files ??= FFI::cdef('
+            typedef struct FILE FILE;
+            FILE *fopen(const char *path, const char *mode);
+            size_t fread(void *into, size_t size, size_t count, FILE *file);
+            int fclose(FILE *file);
+        ');
     }
 
     /**
@@ -74,15 +89,30 @@ final class PHPMemory
         }
     }
 
+    /**
+     * A column of 32-bit values, each $step bytes after the one before, to read where it lies: a pointer to $type, and how
+     * many values apart two of the column's are. A column whose values lie apart by no whole number of them is copied
+     * together first, natively, into memory the pointer is of.
+     *
+     * @return array{CData, int}
+     */
+    public static function column(int $address, int $step, int $count, string $type): array
+    {
+        if ($step % 4 === 0) {
+            return [self::at($address, $type), intdiv($step, 4)];
+        }
+        $together = self::owned($type, $count);
+        $first = self::first($together, $type);
+        for ($i = 0; $i < $count; $i++) {
+            self::copy($first + 4 * $i, $address + $step * $i, 4);
+        }
+
+        return [$together, 1];
+    }
+
     /** A signed integer of $bytes bytes, 1, 2, 4 or 8, at an address. */
     public static function signed(int $address, int $bytes): int
     {
         return self::at($address, match ($bytes) { 1 => 'int8_t', 2 => 'int16_t', 4 => 'int32_t', default => 'int64_t' })[0];
-    }
-
-    /** An unsigned integer of $bytes bytes, 1, 2 or 4, at an address. */
-    public static function unsigned(int $address, int $bytes): int
-    {
-        return self::at($address, match ($bytes) { 1 => 'uint8_t', 2 => 'uint16_t', default => 'uint32_t' })[0];
     }
 }

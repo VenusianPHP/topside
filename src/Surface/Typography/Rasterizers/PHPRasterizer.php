@@ -2,6 +2,7 @@
 
 namespace Surface\Typography\Rasterizers;
 
+use FFI;
 use FFI\CData;
 use Surface\Contracts\Typography\MaskDepth;
 use Surface\Contracts\Typography\Rasterizer;
@@ -56,11 +57,11 @@ final class PHPRasterizer implements Rasterizer
         if ($right - $left > self::SIDE || $bottom - $top > self::SIDE) {
             throw new TypographyException('A glyph\'s coverage would be more than '.self::SIDE.' pixels across or down.');
         }
-        $lines = $this->flatten($glyph, $ox, $s, (float) $left, (float) $top);
+        [$lines, $count] = $this->flatten($glyph, $ox, $s, (float) $left, (float) $top);
         $width = $right - $left;
         $height = $bottom - $top;
         $bytes = PHPMemory::owned('uint8_t', $width * $height);
-        if (! $this->rows($lines, $width, $height, $glyph->evenOdd(), $bytes)) {
+        if (! $this->rows($lines, $count, $width, $height, $glyph->evenOdd(), $bytes)) {
             return null;
         }
 
@@ -159,14 +160,26 @@ final class PHPRasterizer implements Rasterizer
      * The outline's segments as lines from (left, top): a quadratic curve cut into ceil(sqrt(4 d)) pieces and a cubic
      * one into ceil(sqrt(6 d)), d the length of its largest second difference, at most 1024.
      *
-     * @return list<array{float, float, float, float}>
+     * @return array{CData, int} double, four to a line, and how many lines
      */
     private function flatten(PHPOutline $glyph, float $ox, float $s, float $left, float $top): array
     {
-        $lines = [];
+        $room = 256;
+        $count = 0;
+        $lines = PHPMemory::owned('double', 4 * $room);
         $current = $start = [0.0, 0.0];
-        $add = static function (array $a, array $b) use (&$lines, $left, $top): void {
-            $lines[] = [$a[0] - $left, $a[1] - $top, $b[0] - $left, $b[1] - $top];
+        $add = static function (array $a, array $b) use (&$lines, &$room, &$count, $left, $top): void {
+            if ($count === $room) {
+                $room *= 2;
+                $larger = PHPMemory::owned('double', 4 * $room);
+                FFI::memcpy($larger, $lines, 32 * $count);
+                $lines = $larger;
+            }
+            $at = 4 * $count++;
+            $lines[$at] = $a[0] - $left;
+            $lines[$at + 1] = $a[1] - $top;
+            $lines[$at + 2] = $b[0] - $left;
+            $lines[$at + 3] = $b[1] - $top;
         };
         $glyph->walk(
             $ox,
@@ -233,7 +246,7 @@ final class PHPRasterizer implements Rasterizer
             },
         );
 
-        return $lines;
+        return [$lines, $count];
     }
 
     private static function pieces(float $d, float $factor): int
@@ -250,79 +263,91 @@ final class PHPRasterizer implements Rasterizer
      * Each row's coverage by exact area: the row cut where a line starts, ends or crosses another, each piece's lines
      * in the order of their x at its middle, and each line where the fill rule turns inside or out adding the area
      * left of it, column by column. Answers whether any pixel is covered.
-     *
-     * @param list<array{float, float, float, float}> $lines
      */
-    private function rows(array $lines, int $width, int $height, bool $evenOdd, CData $bytes): bool
+    private function rows(CData $lines, int $lineCount, int $width, int $height, bool $evenOdd, CData $bytes): bool
     {
         $any = false;
+        $cell = PHPMemory::owned('double', $width + 1);
+        $delta = PHPMemory::owned('double', $width + 1);
+        $active = PHPMemory::owned('int32_t', $lineCount);
+        $edges = PHPMemory::owned('int32_t', $lineCount);
+        $middles = PHPMemory::owned('double', $lineCount);
         for ($r = 0; $r < $height; $r++) {
             $y0 = (float) $r;
             $y1 = (float) ($r + 1);
-            $cell = array_fill(0, $width + 1, 0.0);
-            $delta = array_fill(0, $width + 1, 0.0);
-            $active = [];
-            foreach ($lines as $index => $e) {
-                if ($e[1] !== $e[3] && self::low($e) < $y1 && self::high($e) > $y0) {
-                    $active[] = $index;
+            FFI::memset($cell, 0, 8 * ($width + 1));
+            FFI::memset($delta, 0, 8 * ($width + 1));
+            $count = 0;
+            for ($e = 0; $e < $lineCount; $e++) {
+                if ($lines[4 * $e + 1] !== $lines[4 * $e + 3] && self::low($lines, $e) < $y1 && self::high($lines, $e) > $y0) {
+                    $active[$count++] = $e;
                 }
             }
-            $ys = [$y0, $y1];
-            foreach ($active as $index) {
-                $e = $lines[$index];
-                $lo = self::low($e);
-                $hi = self::high($e);
-                $ys[] = $lo > $y0 ? $lo : $y0;
-                $ys[] = $hi < $y1 ? $hi : $y1;
-            }
-            $count = count($active);
+            // Where the row is cut, in order: each cut put in after those at or above it.
+            $cuts = PHPMemory::owned('double', 2 + 2 * $count + intdiv($count * ($count - 1), 2));
+            $pieces = 0;
+            $cut = static function (float $y) use ($cuts, &$pieces): void {
+                for ($k = $pieces++; $k > 0 && $cuts[$k - 1] > $y; $k--) {
+                    $cuts[$k] = $cuts[$k - 1];
+                }
+                $cuts[$k] = $y;
+            };
+            $cut($y0);
+            $cut($y1);
             for ($i = 0; $i < $count; $i++) {
-                $e = $lines[$active[$i]];
-                $si = self::low($e) > $y0 ? self::low($e) : $y0;
-                $ei = self::high($e) < $y1 ? self::high($e) : $y1;
+                $e = $active[$i];
+                $si = self::low($lines, $e) > $y0 ? self::low($lines, $e) : $y0;
+                $ei = self::high($lines, $e) < $y1 ? self::high($lines, $e) : $y1;
+                $cut($si);
+                $cut($ei);
                 for ($j = $i + 1; $j < $count; $j++) {
-                    $f = $lines[$active[$j]];
-                    $sj = self::low($f) > $y0 ? self::low($f) : $y0;
-                    $ej = self::high($f) < $y1 ? self::high($f) : $y1;
+                    $f = $active[$j];
+                    $sj = self::low($lines, $f) > $y0 ? self::low($lines, $f) : $y0;
+                    $ej = self::high($lines, $f) < $y1 ? self::high($lines, $f) : $y1;
                     $a = $si > $sj ? $si : $sj;
                     $b = $ei < $ej ? $ei : $ej;
                     if ($b > $a) {
-                        $da = self::xAt($e, $a) - self::xAt($f, $a);
-                        $db = self::xAt($e, $b) - self::xAt($f, $b);
+                        $da = self::xAt($lines, $e, $a) - self::xAt($lines, $f, $a);
+                        $db = self::xAt($lines, $e, $b) - self::xAt($lines, $f, $b);
                         if (($da < 0.0 && $db > 0.0) || ($da > 0.0 && $db < 0.0)) {
                             $y = $a + ($b - $a) * ($da / ($da - $db));
                             if ($y > $a && $y < $b) {
-                                $ys[] = $y;
+                                $cut($y);
                             }
                         }
                     }
                 }
             }
-            sort($ys, SORT_NUMERIC);
-            $pieces = count($ys);
             for ($k = 0; $k + 1 < $pieces; $k++) {
-                $p = $ys[$k];
-                $q = $ys[$k + 1];
+                $p = $cuts[$k];
+                $q = $cuts[$k + 1];
                 if (! ($q > $p)) {
                     continue;
                 }
                 $h = $q - $p;
                 $m = ($p + $q) * 0.5;
-                $edges = [];
-                foreach ($active as $index) {
-                    $e = $lines[$index];
-                    if (self::low($e) <= $p && self::high($e) >= $q) {
-                        $edges[] = [self::xAt($e, $m), $index, self::xAt($e, $p), self::xAt($e, $q), $e[3] > $e[1] ? 1 : -1];
+                // The lines across the piece, by their x at its middle, then in the outline's order.
+                $across = 0;
+                for ($i = 0; $i < $count; $i++) {
+                    $e = $active[$i];
+                    if (self::low($lines, $e) <= $p && self::high($lines, $e) >= $q) {
+                        $x = self::xAt($lines, $e, $m);
+                        for ($n = $across++; $n > 0 && $middles[$n - 1] > $x; $n--) {
+                            $middles[$n] = $middles[$n - 1];
+                            $edges[$n] = $edges[$n - 1];
+                        }
+                        $middles[$n] = $x;
+                        $edges[$n] = $e;
                     }
                 }
-                usort($edges, static fn (array $x, array $y): int => $x[0] !== $y[0] ? ($x[0] < $y[0] ? -1 : 1) : $x[1] <=> $y[1]);
                 $w = 0;
-                foreach ($edges as $edge) {
+                for ($n = 0; $n < $across; $n++) {
+                    $e = $edges[$n];
                     $before = $evenOdd ? ($w % 2 !== 0) : ($w !== 0);
-                    $w += $edge[4];
+                    $w += $lines[4 * $e + 3] > $lines[4 * $e + 1] ? 1 : -1;
                     $after = $evenOdd ? ($w % 2 !== 0) : ($w !== 0);
                     if ($before !== $after) {
-                        self::accumulate($cell, $delta, $width, $after ? -1.0 : 1.0, $edge[2], $edge[3], $h);
+                        self::accumulate($cell, $delta, $width, $after ? -1.0 : 1.0, self::xAt($lines, $e, $p), self::xAt($lines, $e, $q), $h);
                     }
                 }
             }
@@ -341,11 +366,8 @@ final class PHPRasterizer implements Rasterizer
 
     /**
      * Adds $sign times the area left of the line from ($x0, top) to ($x1, top + $h) in each column of the row.
-     *
-     * @param list<float> $cell
-     * @param list<float> $delta
      */
-    private static function accumulate(array &$cell, array &$delta, int $width, float $sign, float $x0, float $x1, float $h): void
+    private static function accumulate(CData $cell, CData $delta, int $width, float $sign, float $x0, float $x1, float $h): void
     {
         $lo = $x0 < $x1 ? $x0 : $x1;
         $hi = $x0 < $x1 ? $x1 : $x0;
@@ -382,21 +404,23 @@ final class PHPRasterizer implements Rasterizer
         return $u - 0.5;
     }
 
-    /** @param array{float, float, float, float} $e */
-    private static function xAt(array $e, float $y): float
+    /** Line $e's x at a y. */
+    private static function xAt(CData $lines, int $e, float $y): float
     {
-        return $e[0] + ($e[2] - $e[0]) * (($y - $e[1]) / ($e[3] - $e[1]));
+        $at = 4 * $e;
+
+        return $lines[$at] + ($lines[$at + 2] - $lines[$at]) * (($y - $lines[$at + 1]) / ($lines[$at + 3] - $lines[$at + 1]));
     }
 
-    /** @param array{float, float, float, float} $e */
-    private static function low(array $e): float
+    /** Line $e's least y. */
+    private static function low(CData $lines, int $e): float
     {
-        return $e[1] < $e[3] ? $e[1] : $e[3];
+        return $lines[4 * $e + 1] < $lines[4 * $e + 3] ? $lines[4 * $e + 1] : $lines[4 * $e + 3];
     }
 
-    /** @param array{float, float, float, float} $e */
-    private static function high(array $e): float
+    /** Line $e's greatest y. */
+    private static function high(CData $lines, int $e): float
     {
-        return $e[1] < $e[3] ? $e[3] : $e[1];
+        return $lines[4 * $e + 1] < $lines[4 * $e + 3] ? $lines[4 * $e + 3] : $lines[4 * $e + 1];
     }
 }

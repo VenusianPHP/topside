@@ -2,6 +2,7 @@
 
 namespace Surface\Typography\Drivers\PHP;
 
+use FFI\CData;
 use Surface\Contracts\Typography\TypographyException;
 
 /**
@@ -26,7 +27,7 @@ final class PHPCff
      * @param array{count: int, offSize: int, offsets: ?PHPFontBytes, data: ?PHPFontBytes} $charstrings
      * @param array{set: bool, m: list<int>, u: int} $matrix
      * @param list<array{subrs: array{count: int, offSize: int, offsets: ?PHPFontBytes, data: ?PHPFontBytes}, seed: int, vsindex: int, matrix: array{set: bool, m: list<int>, u: int}}> $fds
-     * @param list<int> $charset
+     * @param ?CData $charset uint16_t, each glyph's SID; null for CFF2
      */
     private function __construct(
         private readonly bool $cff2,
@@ -41,7 +42,7 @@ final class PHPCff
         private readonly bool $hasFdselect,
         private readonly int $fdselectFormat,
         private readonly ?PHPFontBytes $fdselect,
-        private readonly array $charset,
+        private readonly ?CData $charset,
         private readonly ?PHPItemVariationStore $ivs,
     ) {}
 
@@ -147,7 +148,7 @@ final class PHPCff
             $fd = self::readPrivate($cff2, $owner, $maxstack, $ivs, $t, $top['privateSize'], $top['privateOffset'], 'Private DICT');
             $fds[] = $fd;
         }
-        $charset = $cff2 ? [] : self::readCharset($t, $top['charset'], $glyphs, $owner);
+        $charset = $cff2 ? null : self::readCharset($t, $top['charset'], $glyphs, $owner);
 
         return new self(
             $cff2, $cid, $owner, $unitsPerEm, $maxstack,
@@ -894,23 +895,22 @@ final class PHPCff
      * The charset: each glyph's SID (a CID-keyed font's CIDs), glyph 0's being 0. Offsets 0, 1 and 2 name the
      * ISOAdobe, Expert and Expert Subset charsets, which hold 229, 166 and 87 glyphs.
      *
-     * @return list<int>
+     * @return CData uint16_t, one for each glyph
      */
-    private static function readCharset(PHPFontBytes $t, int $offset, int $glyphs, string $owner): array
+    private static function readCharset(PHPFontBytes $t, int $offset, int $glyphs, string $owner): CData
     {
+        $charset = PHPMemory::owned('uint16_t', $glyphs);
         if ($glyphs === 0) {
-            return [];
+            return $charset;
         }
         if ($offset >= 0 && $offset <= 2) {
             $size = [229, 166, 87][$offset];
             if ($glyphs > $size) {
                 throw new TypographyException("The '{$owner}' table names predefined charset {$offset} of {$size} glyphs for its {$glyphs}.");
             }
-            if ($offset === 0) {
-                return range(0, $glyphs - 1);
-            }
-            $preset = $offset === 1
-                ? [
+            $preset = match ($offset) {
+                0 => null,
+                1 => [
                     0, 1, 229, 230, 231, 232, 233, 234, 235, 236, 237, 238, 13, 14, 15, 99,
                     239, 240, 241, 242, 243, 244, 245, 246, 247, 248, 27, 28, 249, 250, 251, 252,
                     253, 254, 255, 256, 257, 258, 259, 260, 261, 262, 263, 264, 265, 266, 109, 110,
@@ -922,23 +922,26 @@ final class PHPCff
                     341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356,
                     357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 369, 370, 371, 372,
                     373, 374, 375, 376, 377, 378,
-                ]
-                : [
+                ],
+                2 => [
                     0, 1, 231, 232, 235, 236, 237, 238, 13, 14, 15, 99, 239, 240, 241, 242,
                     243, 244, 245, 246, 247, 248, 27, 28, 249, 250, 251, 253, 254, 255, 256, 257,
                     258, 259, 260, 261, 262, 263, 264, 265, 266, 109, 110, 267, 268, 269, 270, 272,
                     300, 301, 302, 305, 314, 315, 158, 155, 163, 320, 321, 322, 323, 324, 325, 326,
                     150, 164, 169, 327, 328, 329, 330, 331, 332, 333, 334, 335, 336, 337, 338, 339,
                     340, 341, 342, 343, 344, 345, 346,
-                ];
+                ],
+            };
+            for ($g = 0; $g < $glyphs; $g++) {
+                $charset[$g] = is_null($preset) ? $g : $preset[$g];
+            }
 
-            return array_slice($preset, 0, $glyphs);
+            return $charset;
         }
         $format = $offset < 0 ? null : $t->u8($offset);
         if (is_null($format)) {
             throw new TypographyException("The '{$owner}' table's charset at byte {$offset} lies outside it.");
         }
-        $charset = array_fill(0, $glyphs, 0);
         if ($format === 0) {
             for ($g = 1; $g < $glyphs; $g++) {
                 $sid = $t->u16($offset + 1 + ($g - 1) * 2);

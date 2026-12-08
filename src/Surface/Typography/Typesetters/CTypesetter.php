@@ -62,6 +62,16 @@ final class CTypesetter implements Typesetter
         return self::shaped($run)->missing();
     }
 
+    public function cluster(ShapedRun $run, int $at): array
+    {
+        if ($at < $run->from() || $at >= $run->to()) {
+            throw new TypographyException("Byte {$at} does not lie in the run's {$run->from()} up to {$run->to()}.");
+        }
+        $shaped = self::shaped($run);
+
+        return CMemory::ask(static fn (): array => $shaped->cluster($at));
+    }
+
     public function advance(ShapedRun $run, int $from, int $to): float
     {
         self::within($run, $from, $to);
@@ -88,6 +98,37 @@ final class CTypesetter implements Typesetter
         $shaped = array_map(self::shaped(...), $runs);
 
         return CMemory::ask(static fn (): array => LetterShaped::fit($text, $shaped, $breaks->address, $values->may, $values->must, $width));
+    }
+
+    public function reach(ShapedRun $run, int $from, int $at, BreakMemory $stops, int $stop): float
+    {
+        self::within($run, $from, $at);
+        self::stopsOf($run, $stops, $stop);
+        $shaped = self::shaped($run);
+
+        return CMemory::ask(static fn (): float => $shaped->reach($from, $at, $stops->address, $stops->length, $stop));
+    }
+
+    public function stop(ShapedRun $run, int $from, int $to, float $distance, BreakMemory $stops, int $stop): array
+    {
+        self::within($run, $from, $to);
+        self::stopsOf($run, $stops, $stop);
+        if (is_nan($distance)) {
+            throw new TypographyException('A distance along a run is a number.');
+        }
+        $shaped = self::shaped($run);
+
+        return CMemory::ask(static fn (): array => $shaped->stop($from, $to, $distance, $stops->address, $stops->length, $stop));
+    }
+
+    public function around(BreakMemory $stops, int $stop, int $at): array
+    {
+        self::stopValue($stops, $stop);
+        if ($at < 0 || $at > $stops->length) {
+            throw new TypographyException("Byte {$at} is not within 0 and {$stops->length}.");
+        }
+
+        return CMemory::ask(static fn (): array => LetterBreaks::around($stops->address, $stops->length, $stop, $at));
     }
 
     public function place(ShapedRun $run, int $from, int $to, FontFace $face, float $size, float $x, float $y): GlyphRun
@@ -153,6 +194,7 @@ final class CTypesetter implements Typesetter
 
         return $this->joined->mask(
             $run,
+            static fn (int $at): array => [$glyphs->glyph($at), $glyphs->x($at), $glyphs->y($at)],
             $keep,
             $keep->outlines(),
             static fn (int $glyph): ?OutlineMemory => is_null($kept = $keep->outline($glyph)) ? null : CMemory::outline($kept),
@@ -208,6 +250,26 @@ final class CTypesetter implements Typesetter
         $owner = $run->memory()->owner;
 
         return $owner instanceof LetterGlyphs ? $owner : throw new TypographyException('The c typesetter reads the runs it placed, and this run is another typesetter\'s.');
+    }
+
+    /** @throws TypographyException When the caret stops are not the run's, or the value is not a byte's. */
+    private static function stopsOf(ShapedRun $run, BreakMemory $stops, int $stop): void
+    {
+        if ($stops->length < $run->to()) {
+            throw new TypographyException("Caret stops hold {$stops->length} bytes, need {$run->to()}.");
+        }
+        self::stopValue($stops, $stop);
+    }
+
+    /** @throws TypographyException When the memory has bytes and no address, or the value is not a byte's. */
+    private static function stopValue(BreakMemory $stops, int $stop): void
+    {
+        if ($stops->length > 0 && $stops->address === 0) {
+            throw new TypographyException('Caret stops at address 0 hold no bytes.');
+        }
+        if ($stop < 0 || $stop > 255) {
+            throw new TypographyException("A caret stop's byte value is 0 to 255, got {$stop}.");
+        }
     }
 
     /** @throws TypographyException When the range does not lie in the run's. */

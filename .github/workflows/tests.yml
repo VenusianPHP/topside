@@ -75,6 +75,14 @@ jobs:
           WAITER: ${{ matrix.os.waiter }}
         run: php -r '$ext = getenv("WAITER"); if (! extension_loaded($ext)) { fwrite(STDERR, "ext-{$ext} is not loaded".PHP_EOL); exit(1); } echo "ext-{$ext} ", phpversion($ext), PHP_EOL;'
 
+      # Test-only: the suite holds and reads memory with ext-posi. The package does not use it.
+      - name: Build and enable ext-posi
+        run: |
+          PHP_CONFIG="$(command -v php-config)"
+          [ -x "$RUNNER_TEMP/php-config" ] && PHP_CONFIG="$RUNNER_TEMP/php-config"
+          ${{ runner.os == 'Linux' && 'sudo ' || '' }}pie install --with-php-config="$PHP_CONFIG" php-io-extensions/posi
+          php --ri posi
+
       - name: Install Composer dependencies
         run: composer update --prefer-stable --no-interaction --no-progress
 

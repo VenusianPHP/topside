@@ -2,23 +2,65 @@
 
 namespace Surface\Typography\Drivers\PHP;
 
+use FFI;
+use FFI\CData;
 use Surface\Contracts\Typography\TypographyException;
 
 /**
- * A bounded slice of an OpenType font file's bytes, read big-endian with bounds checks on every read, plus the exact
- * integer fixed-point arithmetic shared by topside's pure-PHP OpenType readers (matching ext-letters bit for bit).
+ * A bounded slice of an OpenType font file's bytes, which lie in FFI memory and are read there, big-endian, each read
+ * checked against the slice; and the integer fixed-point arithmetic the php drivers' OpenType readers share.
  */
 final readonly class PHPFontBytes
 {
+    /** @param CData $bytes the whole file's, uint8_t[] */
     public function __construct(
-        public string $bytes,
+        public CData $bytes,
         public int $offset,
         public int $length,
     ) {}
 
-    public static function of(string $bytes): self
+    /**
+     * The bytes of the file at a path, read by the C library straight into FFI memory; null, with no warning raised, when
+     * it cannot be opened. PHP opens it first, so what PHP may not open is not read, and copies what is no plain file, such
+     * as one in an archive, to one that is.
+     */
+    public static function read(string $path): ?self
     {
-        return new self($bytes, 0, strlen($bytes));
+        set_error_handler(static fn (): bool => true);
+        try {
+            $stream = fopen($path, 'rb');
+            if ($stream === false) {
+                return null;
+            }
+            if (stream_get_meta_data($stream)['wrapper_type'] !== 'plainfile' || (fstat($stream)['mode'] & 0170000) !== 0100000) {
+                $plain = tmpfile();
+                if ($plain === false) {
+                    return null;
+                }
+                stream_copy_to_stream($stream, $plain);
+                fflush($plain);
+                $stream = $plain;
+            }
+
+            return self::load(realpath(stream_get_meta_data($stream)['uri']), fstat($stream)['size']);
+        } finally {
+            restore_error_handler();
+        }
+    }
+
+    /** $size bytes of a plain file, or as many as it has; null when it cannot be opened. */
+    private static function load(string $path, int $size): ?self
+    {
+        $ffi = PHPMemory::files();
+        $file = $ffi->fopen($path, 'rb');
+        if (is_null($file)) {
+            return null;
+        }
+        $bytes = PHPMemory::owned('uint8_t', $size);
+        $length = $size === 0 ? 0 : $ffi->fread($bytes, 1, $size, $file);
+        $ffi->fclose($file);
+
+        return new self($bytes, 0, $length);
     }
 
     public function fits(int $at, int $length): bool
@@ -44,13 +86,10 @@ final readonly class PHPFontBytes
         return new self($this->bytes, $this->offset + $at, $this->length - $at);
     }
 
-    public function raw(int $at, int $length): ?string
+    /** Copies $length bytes, natively, into memory of at least as many; the caller has checked that they fit. */
+    public function copy(int $at, int $length, CData $to): void
     {
-        if (! $this->fits($at, $length)) {
-            return null;
-        }
-
-        return substr($this->bytes, $this->offset + $at, $length);
+        FFI::memcpy($to, $this->bytes + ($this->offset + $at), $length);
     }
 
     public function u8(int $at): ?int
@@ -59,7 +98,7 @@ final readonly class PHPFontBytes
             return null;
         }
 
-        return ord($this->bytes[$this->offset + $at]);
+        return $this->bytes[$this->offset + $at];
     }
 
     public function i8(int $at): ?int
@@ -76,7 +115,7 @@ final readonly class PHPFontBytes
         }
         $p = $this->offset + $at;
 
-        return (ord($this->bytes[$p]) << 8) | ord($this->bytes[$p + 1]);
+        return ($this->bytes[$p] << 8) | $this->bytes[$p + 1];
     }
 
     public function i16(int $at): ?int
@@ -93,7 +132,7 @@ final readonly class PHPFontBytes
         }
         $p = $this->offset + $at;
 
-        return (ord($this->bytes[$p]) << 16) | (ord($this->bytes[$p + 1]) << 8) | ord($this->bytes[$p + 2]);
+        return ($this->bytes[$p] << 16) | ($this->bytes[$p + 1] << 8) | $this->bytes[$p + 2];
     }
 
     public function u32(int $at): ?int
@@ -103,10 +142,10 @@ final readonly class PHPFontBytes
         }
         $p = $this->offset + $at;
 
-        return (ord($this->bytes[$p]) << 24)
-            | (ord($this->bytes[$p + 1]) << 16)
-            | (ord($this->bytes[$p + 2]) << 8)
-            | ord($this->bytes[$p + 3]);
+        return ($this->bytes[$p] << 24)
+            | ($this->bytes[$p + 1] << 16)
+            | ($this->bytes[$p + 2] << 8)
+            | $this->bytes[$p + 3];
     }
 
     public function i32(int $at): ?int
@@ -124,7 +163,7 @@ final readonly class PHPFontBytes
         $p = $this->offset + $at;
         $v = 0;
         for ($i = 0; $i < $size; $i++) {
-            $v = ($v << 8) | ord($this->bytes[$p + $i]);
+            $v = ($v << 8) | $this->bytes[$p + $i];
         }
 
         return $v;
@@ -227,17 +266,11 @@ final readonly class PHPFontBytes
         return ($x + 0x8000) >> 16;
     }
 
-    /** Reads a file from disk into a PHPFontBytes slice. */
+    /** @throws TypographyException When the path is no file that can be read. */
     public static function readFile(string $path): self
     {
-        if (! is_file($path) || ! is_readable($path)) {
-            throw new TypographyException("The file {$path} could not be opened.");
-        }
-        $raw = @file_get_contents($path);
-        if ($raw === false) {
-            throw new TypographyException("The file {$path} could not be opened.");
-        }
+        $file = is_file($path) && is_readable($path) ? self::read($path) : null;
 
-        return self::of($raw);
+        return $file ?? throw new TypographyException("The file {$path} could not be opened.");
     }
 }

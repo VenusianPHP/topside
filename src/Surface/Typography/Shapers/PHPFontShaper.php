@@ -67,32 +67,21 @@ final class PHPFontShaper implements FontShaper
         }
         $rtl = $direction === TextDirection::RIGHT_TO_LEFT;
 
-        // The range's characters, each with the paragraph byte it starts at as its cluster.
-        $cps = [];
-        $clusters = [];
-        $at = $from;
-        while ($at < $to) {
-            $clusters[] = $at;
-            $cps[] = self::utf8Next($text, $at, $to);
+        // How many characters the range has, and its script: the one given, else the first of the characters' that is
+        // not Common, Inherited or Unknown, else Common, which is OpenType's DFLT.
+        $iso = $script;
+        $n = 0;
+        for ($at = $from; $at < $to; $n++) {
+            $cp = self::utf8Next($text, $at, $to);
+            if (is_null($iso)) {
+                $sc = PHPUnicodeTables::script($cp);
+                $iso = in_array($sc, ['Zyyy', 'Zinh', 'Zzzz'], true) ? null : $sc;
+            }
         }
-        $n = count($cps);
+        $iso ??= 'Zyyy';
         $buf = new PHPShapedBuffer($n, $rtl);
         if ($n === 0) {
             return new PHPShapedRun($from, $to, 65536, $buf);
-        }
-
-        // The script: the one given, else the first of the range's characters whose script is not Common, Inherited
-        // or Unknown, else Common, which is OpenType's DFLT.
-        $iso = $script;
-        if (is_null($iso)) {
-            $iso = 'Zyyy';
-            foreach ($cps as $cp) {
-                $sc = PHPUnicodeTables::script($cp);
-                if ($sc !== 'Zyyy' && $sc !== 'Zinh' && $sc !== 'Zzzz') {
-                    $iso = $sc;
-                    break;
-                }
-            }
         }
 
         // Characters to glyphs through cmap. A character followed by a variation selector takes the glyph of that
@@ -101,22 +90,24 @@ final class PHPFontShaper implements FontShaper
         // and otherwise a mark for a nonspacing mark that is not default-ignorable and a base for any other.
         $cmap = $face['cmap'];
         $gdef = $face['gdef'];
-        for ($i = 0; $i < $n; $i++) {
-            $cp = $cps[$i];
-            $cluster = $clusters[$i];
+        for ($at = $from; $at < $to;) {
+            $cluster = $at;
+            $cp = self::utf8Next($text, $at, $to);
             $ignorable = PHPUnicodeTables::ignorable($cp);
             $glyph = is_null($cmap) ? 0 : $cmap->glyph($cp);
-            if ($i + 1 < $n && self::isVariationSelector($cps[$i + 1]) && ! self::isVariationSelector($cp)) {
-                [$kind, $variant] = is_null($cmap) ? [0, 0] : $cmap->variation($cp, $cps[$i + 1]);
+            $after = $at;
+            $selector = $at < $to ? self::utf8Next($text, $after, $to) : 0;
+            if (self::isVariationSelector($selector) && ! self::isVariationSelector($cp)) {
+                [$kind, $variant] = is_null($cmap) ? [0, 0] : $cmap->variation($cp, $selector);
                 if ($kind !== 0) {
                     $glyph = $kind === 1 ? $variant : $glyph;
-                    $i++;
+                    $at = $after;
                 }
             }
             $klass = $gdef->hasGlyphClasses()
                 ? $gdef->glyphClass($glyph)
                 : (PHPUnicodeTables::nonspacingMark($cp) && ! $ignorable ? 3 : 1);
-            $buf->items[] = PHPShapedBuffer::glyph($glyph, $cluster, $cp, $klass, $ignorable);
+            $buf->add($glyph, $cluster, $klass, $ignorable);
         }
 
         // GSUB: 'rvrn' alone first, then the default features with the required one, each pass in lookup order. The
@@ -137,8 +128,8 @@ final class PHPFontShaper implements FontShaper
         self::refuseStopped($buf, $n, $key);
 
         // Advances from hmtx and HVAR.
-        foreach ($buf->items as $i => $g) {
-            $buf->items[$i]['xAdvance'] = $face['hmtx']->advance($g['glyph'], $face['coords']);
+        for ($i = 0; $i < $buf->count(); $i++) {
+            $buf->items[$i]->xAdvance = $face['hmtx']->advance($buf->items[$i]->glyph, $face['coords']);
         }
 
         // GPOS's default features in lookup order; 'kern' where the script and language have no GPOS 'kern' feature,
@@ -158,15 +149,15 @@ final class PHPFontShaper implements FontShaper
         $count = $buf->count();
         if (! $hasGposKern && $face['kern']->present()) {
             for ($i = 0; $i < $count; $i++) {
-                if ($buf->items[$i]['klass'] === 3) {
+                if ($buf->items[$i]->klass === 3) {
                     continue;
                 }
                 $j = $i + 1;
-                while ($j < $count && $buf->items[$j]['klass'] === 3) {
+                while ($j < $count && $buf->items[$j]->klass === 3) {
                     $j++;
                 }
                 if ($j < $count) {
-                    $buf->items[$i]['xAdvance'] += $face['kern']->pair($buf->items[$i]['glyph'], $buf->items[$j]['glyph']);
+                    $buf->items[$i]->xAdvance += $face['kern']->pair($buf->items[$i]->glyph, $buf->items[$j]->glyph);
                 }
             }
         }
@@ -174,41 +165,30 @@ final class PHPFontShaper implements FontShaper
         // A mark advances nothing; with no GPOS and left to right, its offset first moves back by the advance it had,
         // so it hangs over the glyph before it. A default-ignorable character's glyph that GSUB did not change is
         // placed nowhere. Then attachments are added up.
-        foreach ($buf->items as $i => $g) {
-            if ($g['klass'] === 3) {
+        for ($i = 0; $i < $count; $i++) {
+            $g = $buf->items[$i];
+            if ($g->klass === 3) {
                 if (is_null($face['gpos']) && ! $rtl) {
-                    $g['xOffset'] -= $g['xAdvance'];
-                    $g['yOffset'] -= $g['yAdvance'];
+                    $g->xOffset -= $g->xAdvance;
+                    $g->yOffset -= $g->yAdvance;
                 }
-                $g['xAdvance'] = 0;
-                $g['yAdvance'] = 0;
+                $g->xAdvance = 0;
+                $g->yAdvance = 0;
             }
-            if ($g['ignorable'] && ! $g['substituted']) {
-                $g['xAdvance'] = $g['yAdvance'] = $g['xOffset'] = $g['yOffset'] = 0;
+            if ($g->ignorable && ! $g->substituted) {
+                $g->xAdvance = $g->yAdvance = $g->xOffset = $g->yOffset = 0;
             }
-            $buf->items[$i] = $g;
         }
         PHPGpos::resolveAttachments($buf);
 
         // Right to left, the run is put in drawing order, last glyph first.
         if ($rtl) {
-            $buf->items = array_reverse($buf->items);
+            $buf->reverse();
         }
 
         // A default-ignorable character's glyph that GSUB did not change becomes the font's space glyph, placed
         // nowhere; with no space glyph it is taken out of the run.
-        $space = is_null($cmap) ? 0 : $cmap->glyph(0x20);
-        $kept = [];
-        foreach ($buf->items as $g) {
-            if ($g['ignorable'] && ! $g['substituted']) {
-                if ($space === 0) {
-                    continue;
-                }
-                $g['glyph'] = $space;
-            }
-            $kept[] = $g;
-        }
-        $buf->items = $kept;
+        $buf->hide(is_null($cmap) ? 0 : $cmap->glyph(0x20));
 
         // Scale into 1/65536 drawing units: s = size * 65536 rounded half away from zero, and each value
         // (|v| * s + unitsPerEm / 2) / unitsPerEm with v's sign, each in 32 bits.
@@ -287,17 +267,11 @@ final class PHPFontShaper implements FontShaper
      */
     private static function read(FontSource $source): array
     {
-        // Read through PHP's streams, as the c shaper reads; a file that cannot be opened is refused below, not warned of.
-        set_error_handler(static fn (): bool => true);
-        try {
-            $bytes = file_get_contents($source->path);
-        } finally {
-            restore_error_handler();
-        }
-        if ($bytes === false) {
+        $file = PHPFontBytes::read($source->path);
+        if (is_null($file)) {
             throw new TypographyException("The file {$source->path} could not be opened.");
         }
-        $sfnt = PHPSfnt::open(PHPFontBytes::of($bytes), $source->index);
+        $sfnt = PHPSfnt::open($file, $source->index);
         $head = $sfnt->table('head');
         if (is_null($head)) {
             throw new TypographyException("The face has no 'head' table.");

@@ -33,6 +33,12 @@ final class PHPFrameManifest
         return $this->holdsGlyphs($this->root);
     }
 
+    /** Whether a picture in the tree recorded an image: each picture is asked, as its painter told it. */
+    public function images(): bool
+    {
+        return $this->holdsImages($this->root);
+    }
+
     /** @return list<array{float, float, float, float}> x, y, width, height */
     public function changed(): array
     {
@@ -48,6 +54,17 @@ final class PHPFrameManifest
     {
         foreach ($group->children() as $child) {
             if ($child instanceof PHPGroup ? $this->holdsGlyphs($child) : $child->holdsGlyphs()) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private function holdsImages(PHPGroup $group): bool
+    {
+        foreach ($group->children() as $child) {
+            if ($child instanceof PHPGroup ? $this->holdsImages($child) : $child->holdsImages()) {
                 return true;
             }
         }

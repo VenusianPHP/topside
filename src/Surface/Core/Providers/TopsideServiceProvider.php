@@ -5,6 +5,7 @@ namespace Surface\Core\Providers;
 use Surface\Gpu\GpuServiceProvider;
 use Surface\Engines\DrawingEnginesServiceProvider;
 use Surface\Graphics\GraphicsServiceProvider;
+use Surface\Images\ImagesServiceProvider;
 use Surface\Toolkits\ToolkitsServiceProvider;
 use Surface\Typography\TypographyServiceProvider;
 use Surface\Windows\WindowsServiceProvider;
@@ -15,6 +16,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
     protected array $providers = [
         ToolkitsServiceProvider::class,
         GraphicsServiceProvider::class,
+        ImagesServiceProvider::class,
         TypographyServiceProvider::class,
         DrawingEnginesServiceProvider::class,
         GpuServiceProvider::class,
@@ -25,6 +27,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
     protected array $configs = [
         'toolkits' => 'toolkits',
         'graphics' => 'graphics',
+        'images' => 'images',
         'typography' => 'typography',
         'engines' => 'engines',
         'gpu' => 'gpu',

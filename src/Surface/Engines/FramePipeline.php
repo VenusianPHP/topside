@@ -8,16 +8,20 @@ use stdClass;
 use Throwable;
 use WeakReference;
 use Voyager\Pipeline\Pipeline;
+use Surface\Graphics\DrawList;
 use Surface\Contracts\Engines\Frame;
 use Surface\Contracts\Engines\Engine;
 use Surface\Contracts\Engines\FrameHolds;
-use Surface\Contracts\Engines\GlyphEngine;
-use Surface\Contracts\Engines\GlyphCapability;
 use Voyager\Contracts\Core\FrameworkCore;
+use Surface\Contracts\Engines\GlyphEngine;
+use Surface\Contracts\Engines\ImageEngine;
 use Surface\Contracts\Engines\FrameOutcome;
 use Voyager\Contracts\Debug\ExceptionHandler;
+use Surface\Contracts\Engines\GlyphCapability;
+use Surface\Contracts\Engines\ImageCapability;
 use Surface\Contracts\Engines\EngineException;
 use Surface\Contracts\Engines\MiddlewareStage;
+use Surface\Contracts\Engines\EngineCapability;
 use Surface\Contracts\Engines\DrawingMiddleware;
 use Surface\Contracts\Engines\Mail\CapabilityMissing;
 use Surface\Contracts\Engines\Mail\DrawingMiddlewareFailed;
@@ -55,7 +59,7 @@ class FramePipeline
      * @param Closure(string): class-string<DrawingMiddleware> $resolve the kernel's names
      * @param WeakMap<Frame, array{object, bool}> $marks the kernel's: for each frame, the draw that touched it last and
      *     whether it holds its last draw
-     * @param Closure(string, GlyphCapability): bool $first the kernel's: whether the engine of that name has not yet had
+     * @param Closure(string, EngineCapability): bool $first the kernel's: whether the engine of that name has not yet had
      *     mail for that capability, which it then has
      * @param string $name the name the engine is registered under
      * @param list<string> $middleware aliases or class names, in the order of their sources
@@ -404,27 +408,43 @@ class FramePipeline
     }
 
     /**
-     * For an engine that is not a GlyphEngine, handed a list that holds a glyph run: the response with RUNS missed as
-     * well, since the engine was never handed the run and cannot say so. The first time for the engine, its mail goes
-     * out; a listener that throws is reported, and the frame goes on.
+     * The response with what the engine was never handed, and so cannot say it missed: RUNS for an engine that is not
+     * a GlyphEngine, when a list holds a glyph run, and IMAGES for one that is not an ImageEngine, when a list holds an
+     * image. The first time for the engine, each one's mail goes out; a listener that throws is reported, and the
+     * frame goes on.
      */
     protected function leftOut(FrameRequest $request, FrameResponse $response): FrameResponse
     {
-        if ($this->engine instanceof GlyphEngine || in_array(GlyphCapability::RUNS, $response->missed, true)) {
-            return $response;
+        $missed = $response->missed;
+        if (! $this->engine instanceof GlyphEngine && array_any($request->lists, static fn (DrawList $list): bool => $list->runs())) {
+            $missed = $this->missing($missed, GlyphCapability::RUNS);
         }
-        foreach ($request->lists as $list) {
-            if ($list->runs()) {
-                $this->mail(GlyphCapability::RUNS);
-
-                return new FrameResponse($response->frame, $response->outcome, $response->changed, [...$response->missed, GlyphCapability::RUNS]);
-            }
+        if (! $this->engine instanceof ImageEngine && array_any($request->lists, static fn (DrawList $list): bool => $list->images())) {
+            $missed = $this->missing($missed, ImageCapability::IMAGES);
         }
 
-        return $response;
+        return $missed === $response->missed
+            ? $response
+            : new FrameResponse($response->frame, $response->outcome, $response->changed, $missed);
     }
 
-    protected function mail(GlyphCapability $capability): void
+    /**
+     * What was missed, with $capability after it, and its mail sent; as it was when $capability is there already.
+     *
+     * @param list<EngineCapability> $missed
+     * @return list<EngineCapability>
+     */
+    protected function missing(array $missed, EngineCapability $capability): array
+    {
+        if (in_array($capability, $missed, true)) {
+            return $missed;
+        }
+        $this->mail($capability);
+
+        return [...$missed, $capability];
+    }
+
+    protected function mail(EngineCapability $capability): void
     {
         if (! ($this->first)($this->name, $capability)) {
             return;

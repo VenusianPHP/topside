@@ -139,13 +139,13 @@ final class PHPGlyf
             throw new TypographyException("Glyph {$glyph} has {$contours} contours; a simple glyph has fewer than 4095.");
         }
         $at = 10;
-        $localEnds = [];
+        $localEnds = PHPMemory::owned('int32_t', $contours);
         for ($c = 0; $c < $contours; $c++, $at += 2) {
             $end = $d->u16($at);
             if (is_null($end) || ($c > 0 && $end <= $localEnds[$c - 1]) || PHPFontBytes::toInt16($end) < 0) {
                 throw new TypographyException("Glyph {$glyph}'s contour {$c} ends past its bytes or before the one before it.");
             }
-            $localEnds[] = $end;
+            $localEnds[$c] = $end;
         }
         $n = $localEnds[$contours - 1] + 1;
         $instructions = $d->u16($at);
@@ -153,25 +153,25 @@ final class PHPGlyf
             throw new TypographyException("Glyph {$glyph}'s instructions lie past its bytes.");
         }
         $at += 2 + $instructions;
-        $flags = [];
-        while (count($flags) < $n) {
+        $flags = PHPMemory::owned('uint8_t', $n);
+        for ($flagged = 0; $flagged < $n;) {
             $f = $d->u8($at++);
             if (is_null($f)) {
                 throw new TypographyException("Glyph {$glyph}'s point flags lie past its bytes.");
             }
-            $flags[] = $f;
+            $flags[$flagged++] = $f;
             if (($f & 0x08) !== 0) {
                 $repeat = $d->u8($at++);
-                if (is_null($repeat) || count($flags) + $repeat > $n) {
+                if (is_null($repeat) || $flagged + $repeat > $n) {
                     throw new TypographyException("Glyph {$glyph}'s point flags repeat past its points or bytes.");
                 }
                 for ($r = 0; $r < $repeat; $r++) {
-                    $flags[] = $f;
+                    $flags[$flagged++] = $f;
                 }
             }
         }
         $count = $n + 4;
-        $orig = array_fill(0, $count * 2, 0);
+        $orig = PHPMemory::owned('int64_t', $count * 2);
         $maxFont = intdiv(0x7FFFFFFF, 64);
         $minFont = intdiv(-0x80000000, 64);
         for ($axis = 0; $axis < 2; $axis++) {
@@ -202,10 +202,9 @@ final class PHPGlyf
             }
         }
         if (! is_null($normalized)) {
-            [$dx, $dy] = PHPVariation::gvarDeltas($gvar, $glyph, $normalized, $count, $orig, $localEnds);
+            [$dx, $dy] = PHPVariation::gvarDeltas($gvar, $glyph, $normalized, $count, $orig, $localEnds, $contours);
         } else {
-            $dx = array_fill(0, $count, 0);
-            $dy = array_fill(0, $count, 0);
+            $dx = $dy = PHPMemory::owned('int64_t', $count);
         }
         $c = 0;
         for ($i = 0; $i < $n; $i++) {
@@ -303,14 +302,14 @@ final class PHPGlyf
         if (! is_null($normalized) && ! is_null($gvar)) {
             $nParts = count($parts);
             $count = $nParts + 4;
-            $orig = array_fill(0, $count * 2, 0);
-            $localEnds = [];
+            $orig = PHPMemory::owned('int64_t', $count * 2);
+            $localEnds = PHPMemory::owned('int32_t', $nParts);
             for ($i = 0; $i < $nParts; $i++) {
                 $orig[$i * 2] = $parts[$i]['arg1'];
                 $orig[$i * 2 + 1] = $parts[$i]['arg2'];
-                $localEnds[] = $i;
+                $localEnds[$i] = $i;
             }
-            [$dx, $dy] = PHPVariation::gvarDeltas($gvar, $glyph, $normalized, $count, $orig, $localEnds);
+            [$dx, $dy] = PHPVariation::gvarDeltas($gvar, $glyph, $normalized, $count, $orig, $localEnds, $nParts);
             for ($i = 0; $i < $nParts; $i++) {
                 if (($parts[$i]['flags'] & 0x0002) !== 0) {
                     $parts[$i]['arg1'] = PHPFontBytes::toInt16($parts[$i]['arg1'] + (($dx[$i] + 0x8000) >> 16));

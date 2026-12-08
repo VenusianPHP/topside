@@ -7,8 +7,8 @@ require_once __DIR__.'/Support/fonts.php';
 
 use Surface\Contracts\NutsAndBolts\FillRule;
 use Surface\Contracts\Typography\MaskDepth;
+use Surface\NutsAndBolts\Color;
 use Surface\NutsAndBolts\FontRequest;
-use Surface\Typography\Drivers\PHP\PHPMemory;
 use Surface\Typography\Font;
 use Surface\Typography\Typography;
 
@@ -95,13 +95,34 @@ it('runs Typography::set() end to end under the shipped config, the c drivers, a
             ->and($cInk)->toBe($phpInk)
             ->and($cOutline->segments)->toBe($phpOutline->segments)
             ->and($cOutline->count)->toBe($phpOutline->count)
-            ->and(FFI::memcmp(PHPMemory::at($cOutline->kinds, 'uint8_t'), PHPMemory::at($phpOutline->kinds, 'uint8_t'), $cOutline->segments))->toBe(0)
-            ->and(FFI::memcmp(PHPMemory::at($cOutline->numbers, 'uint8_t'), PHPMemory::at($phpOutline->numbers, 'uint8_t'), $cOutline->count * 8))->toBe(0)
+            ->and(bytesAt($cOutline->kinds, $cOutline->segments))->toBe(bytesAt($phpOutline->kinds, $cOutline->segments))
+            ->and(bytesAt($cOutline->numbers, $cOutline->count * 8))->toBe(bytesAt($phpOutline->numbers, $cOutline->count * 8))
             ->and([$cMask->left, $cMask->top, $cMask->width, $cMask->height, $cMask->stride])
             ->toBe([$phpMask->left, $phpMask->top, $phpMask->width, $phpMask->height, $phpMask->stride])
-            ->and(FFI::memcmp(PHPMemory::at($cMask->address, 'uint8_t'), PHPMemory::at($phpMask->address, 'uint8_t'), $cMask->stride * $cMask->height))->toBe(0)
-            ->and(FFI::memcmp(PHPMemory::at($cMask4->address, 'uint8_t'), PHPMemory::at($phpMask4->address, 'uint8_t'), $cMask4->stride * $cMask4->height))->toBe(0);
+            ->and(bytesAt($cMask->address, $cMask->stride * $cMask->height))->toBe(bytesAt($phpMask->address, $cMask->stride * $cMask->height))
+            ->and(bytesAt($cMask4->address, $cMask4->stride * $cMask4->height))->toBe(bytesAt($phpMask4->address, $cMask4->stride * $cMask4->height));
     } finally {
         @unlink($path);
     }
 })->skip(! extension_loaded('letters'), 'needs the letters extension for the c drivers');
+
+it('keeps the kerning across a change of paint, and has none across a change of font', function (string $driver): void {
+    if ($driver === 'c' && ! extension_loaded('letters')) {
+        test()->markTestSkipped('The letters extension is not loaded.');
+    }
+    $path = otTempFile(buildEndToEndFont('TopsideSans'), '.ttf');
+
+    try {
+        topside(['typography' => array_fill_keys(['catalog', 'shaper', 'face', 'breaker', 'orderer', 'typesetter', 'rasterizer'], $driver) + ['files' => [$path]]]);
+        $font = new Font(new FontRequest(['TopsideSans']), 20.0);
+        $painted = Typography::setStyled(Typography::styled($font)->add('A')->add('VO', paint: new Color(1.0, 0.0, 0.0)));
+        $sized = Typography::setStyled(Typography::styled($font)->add('A')->add('VO', $font->at(40.0)));
+
+        // A is 600 less 100 of kern at 20: the V starts at 10. At 40 the V and O are 1300 units, 52, after an A of 12.
+        expect([$painted->width, $painted->height, $painted->lines[0]->placed[1]->left])->toBe([36.0, 22.0, 10.0])
+            ->and(valueAt($painted->runs()[1]->memory()->positions, 'double'))->toBe(10.0)
+            ->and([$sized->width, $sized->height, $sized->lines[0]->placed[1]->left])->toBe([64.0, 44.0, 12.0]);
+    } finally {
+        @unlink($path);
+    }
+})->with(['php', 'c']);

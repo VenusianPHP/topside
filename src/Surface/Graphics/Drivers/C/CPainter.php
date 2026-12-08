@@ -2,11 +2,14 @@
 
 namespace Surface\Graphics\Drivers\C;
 
+use DrawListException;
 use DrawRecording;
 use Surface\Contracts\Graphics\GraphicsException;
 use Surface\Contracts\Graphics\Painter;
 use Surface\Contracts\NutsAndBolts\FillRule;
 use Surface\Contracts\NutsAndBolts\GlyphRun;
+use Surface\Contracts\NutsAndBolts\Image;
+use Surface\Contracts\NutsAndBolts\ImageSampling;
 use Surface\Contracts\NutsAndBolts\Matrix;
 use Surface\Contracts\NutsAndBolts\Outline;
 use Surface\Contracts\NutsAndBolts\Paint;
@@ -160,6 +163,30 @@ final class CPainter implements Painter
             $run instanceof CGlyphRun ? $run : new CGlyphRun($run),
             $paint instanceof CSolidPaint || $paint instanceof CGradientPaint ? $paint : ($this->operands->paints[$paint] ?? $this->operands->paint($paint)),
         );
+
+        return $this;
+    }
+
+    /** @throws GraphicsException When the opacity is not finite or not 0 to 1, or the part not four ints inside the image. */
+    public function image(Image $image, float $opacity = 1.0, ?ImageSampling $sampling = null, ?array $part = null): static
+    {
+        if ($this->closed) {
+            $this->refuseClosed();
+        }
+        try {
+            $this->recording->image(
+                $image instanceof CImage ? $image : new CImage($image),
+                $opacity,
+                match ($sampling) {
+                    null => null,
+                    ImageSampling::SMOOTH => DRAW_SAMPLING_SMOOTH,
+                    ImageSampling::NEAREST => DRAW_SAMPLING_NEAREST,
+                },
+                $part,
+            );
+        } catch (DrawListException $e) {
+            throw CRefusals::of($e);
+        }
 
         return $this;
     }

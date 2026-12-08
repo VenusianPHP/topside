@@ -2,16 +2,23 @@
 
 declare(strict_types=1);
 
+use Surface\Contracts\Graphics\Painter;
+use Surface\Contracts\NutsAndBolts\Paint;
 use Surface\Contracts\Typography\FontSlant;
+use Surface\Contracts\Typography\TextDirection;
 use Surface\Contracts\Typography\TypographyException;
 use Surface\NutsAndBolts\BreakValues;
+use Surface\NutsAndBolts\Color;
 use Surface\NutsAndBolts\FaceMetrics;
 use Surface\NutsAndBolts\FontRequest;
 use Surface\NutsAndBolts\FontSource;
 use Surface\Typography\Font;
+use Surface\Typography\PlacedRun;
 use Surface\Typography\TypesetLine;
 use Surface\Typography\TypesetText;
+use Venusian\Topside\Tests\Fakes\Graphics\ProgramReader;
 use Venusian\Topside\Tests\Fakes\Typography\FakeTypesetter;
+use Venusian\Topside\Tests\Fakes\Typography\RecordShapedRun;
 
 /*
 | The values of the typography component: what each holds, its key, and what it refuses.
@@ -67,15 +74,41 @@ it('holds break byte values and refuses bytes outside 0 to 255 or equal values',
         ->and(fn () => new BreakValues(2, 2))->toThrow(TypographyException::class, "A line breaker's may and must values differ, both got 2.");
 });
 
+/** A run of the typesetter's at a size, placed on a line in a paint. */
+function placedRun(FakeTypesetter $typesetter, float $size = 16.0, ?Paint $paint = null): PlacedRun
+{
+    return new PlacedRun($typesetter->run(size: $size), $paint, 0, 1, 0.0, 10.0, TextDirection::LEFT_TO_RIGHT, new RecordShapedRun([], 64, 0, 1), 0);
+}
+
 it('gives a typeset text\'s runs line by line', function (): void {
     $typesetter = new FakeTypesetter();
-    [$a, $b, $c] = [$typesetter->run(), $typesetter->run(), $typesetter->run()];
+    [$a, $b, $c] = [placedRun($typesetter), placedRun($typesetter), placedRun($typesetter)];
     $text = new TypesetText([
-        new TypesetLine(0.0, 12.8, 16.0, 0.0, 40.0, [$a, $b]),
-        new TypesetLine(16.0, 28.8, 16.0, 0.0, 20.0, []),
-        new TypesetLine(32.0, 44.8, 16.0, 0.0, 30.0, [$c]),
+        new TypesetLine(0.0, 12.8, 16.0, 0.0, 40.0, [$a, $b], 0, 4),
+        new TypesetLine(16.0, 28.8, 16.0, 0.0, 20.0, [], 5, 5),
+        new TypesetLine(32.0, 44.8, 16.0, 0.0, 30.0, [$c], 6, 9),
     ], 40.0, 48.0);
 
-    expect($text->runs())->toBe([$a, $b, $c])
+    expect($text->runs())->toBe([$a->run, $b->run, $c->run])
+        ->and($text->lines[0]->runs)->toBe([$a->run, $b->run])
         ->and((new TypesetText([], 0.0, 0.0))->runs())->toBe([]);
+});
+
+it('draws each run once, line by line, in its own paint, or the one given where it has none', function (): void {
+    $typesetter = new FakeTypesetter(ink: [0.0, 0.0, 8.0, 8.0]);
+    $text = new TypesetText([
+        new TypesetLine(0.0, 12.8, 16.0, 0.0, 40.0, [placedRun($typesetter, 10.0), placedRun($typesetter, 11.0, new Color(1.0, 0.0, 0.0))], 0, 4),
+        new TypesetLine(16.0, 28.8, 16.0, 0.0, 20.0, [placedRun($typesetter, 12.0)], 5, 6),
+    ], 40.0, 32.0);
+    $recorder = recorder('php');
+    $picture = $recorder->record(fn (Painter $painter) => $text->draw($painter, new Color(0.0, 0.0, 1.0)));
+    $reader = new ProgramReader();
+    $recorder->list($recorder->group()->add($picture))->read($reader);
+
+    $drawn = array_values(array_filter($reader->log, static fn (array $entry): bool => $entry[0] === 'glyphs'));
+    expect(array_map(static fn (array $entry): array => [$entry[2], $entry[5]], $drawn))->toBe([
+        [10.0, ['solid', [0.0, 0.0, 1.0, 1.0]]],
+        [11.0, ['solid', [1.0, 0.0, 0.0, 1.0]]],
+        [12.0, ['solid', [0.0, 0.0, 1.0, 1.0]]],
+    ]);
 });

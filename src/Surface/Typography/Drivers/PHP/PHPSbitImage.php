@@ -2,18 +2,19 @@
 
 namespace Surface\Typography\Drivers\PHP;
 
+use FFI;
+use FFI\CData;
 use Surface\Contracts\Typography\TypographyException;
 
 /**
- * One glyph's image at one strike, put together by the steps of ext-letters' bundle page on bitmap strikes: found
+ * One glyph's image at one strike, found
  * through the strike's index subtables, its metrics read, then its rows, a byte a pixel, each pixel's value as the
- * font has it, a composite's components ORed in at their offsets in pixels. A row of packed pixels is opened into a
- * byte a pixel with strtr() over a table of every byte's pixels, and ORed in as a string, so no pixel is visited in
- * PHP.
+ * font has it, a composite's components ORed in at their offsets in pixels. The image lies in FFI memory, and the
+ * pixels of one packed byte, or eight of a byte each, are ORed into it as one integer, so no pixel is visited.
  */
 final class PHPSbitImage
 {
-    /** @var array<int, array<string, string>> bit depth => each byte => its pixels, a byte each */
+    /** @var array<int, CData> bit depth => each byte's pixels, a byte each, as one integer of them all */
     private static array $open = [];
 
     private int $array;
@@ -33,8 +34,11 @@ final class PHPSbitImage
 
     private int $rows = 0;
 
-    /** @var list<string> each row of the image, a byte a pixel */
-    private array $image = [];
+    /** The image, a byte a pixel, with room for one integer of pixels past its last. */
+    private ?CData $image = null;
+
+    /** The image's address. */
+    private int $address = 0;
 
     public function __construct(
         private readonly PHPSbit $sbit,
@@ -43,7 +47,7 @@ final class PHPSbitImage
     ) {}
 
     /**
-     * @return array{width: int, height: int, left: int, top: int, full: int, pixels: string}|null
+     * @return array{width: int, height: int, left: int, top: int, full: int, pixels: CData}|null
      *
      * @throws TypographyException When the image does not hold what is read from it, or is in color.
      */
@@ -71,7 +75,7 @@ final class PHPSbitImage
             'left' => $this->metrics['bearingX'],
             'top' => -$this->metrics['bearingY'],
             'full' => (1 << $this->depth) - 1,
-            'pixels' => implode('', $this->image),
+            'pixels' => $this->image,
         ];
     }
 
@@ -285,7 +289,8 @@ final class PHPSbitImage
         if ($this->width === 0 || $this->rows === 0) {
             return;
         }
-        $this->image = array_fill(0, $this->rows, str_repeat("\0", $this->width));
+        $this->image = PHPMemory::owned('uint8_t', $this->rows * $this->width + 8);
+        $this->address = PHPMemory::first($this->image, 'uint8_t');
         $this->allocated = true;
     }
 
@@ -308,13 +313,42 @@ final class PHPSbitImage
         if ($width === 0 || $height === 0) {
             return;
         }
-        $open = self::open($this->depth);
-        $run = $aligned ? '' : strtr($data->raw($at, $need), $open);
+        $each = $this->depth === 8 ? 8 : intdiv(8, $this->depth);
+        $type = self::integer($each);
+        $open = $this->depth === 8 ? PHPMemory::owned($type, 1) : self::open($this->depth);
+        $mask = PHPMemory::owned('uint8_t', 8);
+        FFI::memset($mask, 0xFF, ($width - 1) % $each + 1);
+        $last = PHPMemory::at(PHPMemory::first($mask, 'uint8_t'), $type)[0];
+        $groups = intdiv($width + $each - 1, $each);
         for ($r = 0; $r < $height; $r++) {
-            $row = $aligned ? substr(strtr($data->raw($at + $r * $rowBytes, $rowBytes), $open), 0, $width) : substr($run, $r * $width, $width);
-            $line = $this->image[$y + $r];
-            $this->image[$y + $r] = substr_replace($line, substr($line, $x, $width) | $row, $x, $width);
+            $row = PHPMemory::at($this->address + ($y + $r) * $this->width + $x, $type);
+            $bit = 8 * $at + $r * ($aligned ? 8 * $rowBytes : $width * $this->depth);
+            for ($g = 0; $g < $groups; $g++) {
+                if ($this->depth === 8) {
+                    $from = intdiv($bit, 8) + 8 * $g;
+                    $data->copy($from, min(8, $data->length - $from), $open);
+                    $pixels = $open[0];
+                } else {
+                    $pixels = $open[self::packed($data, $bit + 8 * $g)];
+                }
+                $row[$g] = $row[$g] | ($g === $groups - 1 ? $pixels & $last : $pixels);
+            }
         }
+    }
+
+    /** The eight bits at a bit of the data, those past its end 0. */
+    private static function packed(PHPFontBytes $data, int $bit): int
+    {
+        $at = $bit >> 3;
+        $shift = $bit & 7;
+
+        return (($data->u8($at) << $shift) | ($shift === 0 ? 0 : ($data->u8($at + 1) ?? 0) >> (8 - $shift))) & 0xFF;
+    }
+
+    /** The integer that holds that many pixels, a byte each. */
+    private static function integer(int $pixels): string
+    {
+        return match ($pixels) { 2 => 'int16_t', 4 => 'int32_t', default => 'int64_t' };
     }
 
     /** A composite's components, each placed at its offset in pixels; the glyph's own metrics kept. */
@@ -332,18 +366,15 @@ final class PHPSbitImage
         $this->metrics = ['height' => $this->rows & 0xFF, 'width' => $this->width & 0xFF] + $kept;
     }
 
-    /** Each byte's pixels at a bit depth, a byte each, first pixel in the high bits. */
-    private static function open(int $depth): array
+    /** Each byte's pixels at a bit depth of 1, 2 or 4, a byte each, the first in the high bits, as one integer of them all. */
+    private static function open(int $depth): CData
     {
         if (! isset(self::$open[$depth])) {
-            $mask = (1 << $depth) - 1;
-            $table = [];
-            for ($byte = 0; $byte < 256; $byte++) {
-                $pixels = '';
-                for ($shift = 8 - $depth; $shift >= 0; $shift -= $depth) {
-                    $pixels .= chr(($byte >> $shift) & $mask);
-                }
-                $table[chr($byte)] = $pixels;
+            $each = intdiv(8, $depth);
+            $table = PHPMemory::owned(self::integer($each), 256);
+            $bytes = PHPMemory::at(PHPMemory::first($table, 'uint8_t'), 'uint8_t');
+            for ($i = 0; $i < 256 * $each; $i++) {
+                $bytes[$i] = (intdiv($i, $each) >> (8 - $depth * ($i % $each + 1))) & ((1 << $depth) - 1);
             }
             self::$open[$depth] = $table;
         }

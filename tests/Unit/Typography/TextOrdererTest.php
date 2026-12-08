@@ -177,6 +177,43 @@ it('runs scripts with common and inherited characters joining, and a closing bra
         ->and($stretches('12 !'))->toBe([[0, 4, LTR, 'Zyyy']]);
 })->with('text orderers');
 
+it('runs scripts by Script_Extensions, a run keeping the scripts its characters share', function (string $driver): void {
+    // The danda's set holds Deva and not Latn: after a it starts a run, which क narrows to Deva; alone it is its set's
+    // first, Beng. The prolonged sound mark's set is Hira and Kana: it joins カ, and alone it is Hira. The tatweel's
+    // set holds Arab, so it joins ب.
+    $stretches = static fn (string $text): array => textOrderer($driver)->order($text, LTR)->stretches();
+
+    expect($stretches("a\u{964}\u{915}"))->toBe([[0, 1, LTR, 'Latn'], [1, 7, LTR, 'Deva']])
+        ->and($stretches("\u{915}\u{964}"))->toBe([[0, 6, LTR, 'Deva']])
+        ->and($stretches("a\u{964}"))->toBe([[0, 1, LTR, 'Latn'], [1, 4, LTR, 'Beng']])
+        ->and($stretches("\u{30AB}\u{30FC}a"))->toBe([[0, 6, LTR, 'Kana'], [6, 7, LTR, 'Latn']])
+        ->and($stretches("a\u{30FC}"))->toBe([[0, 1, LTR, 'Latn'], [1, 4, LTR, 'Hira']])
+        ->and(textOrderer($driver)->order("\u{628}\u{640}", RTL)->stretches())->toBe([[0, 4, RTL, 'Arab']]);
+})->with('text orderers');
+
+it('never starts a run at a combining mark, and gives a common run the script of its first mark', function (string $driver): void {
+    // The Devanagari vowel sign, Mc, joins a's Latin run; the Hebrew hiriq, Mn, gives the hyphen's common run Hebr.
+    $stretches = static fn (string $text): array => textOrderer($driver)->order($text, LTR)->stretches();
+
+    expect($stretches("a\u{93F}"))->toBe([[0, 4, LTR, 'Latn']])
+        ->and($stretches("-\u{5B4}"))->toBe([[0, 3, LTR, 'Hebr']]);
+})->with('text orderers');
+
+it('cuts a stretch at each paragraph\'s end', function (string $driver): void {
+    // U+2029 ends the first paragraph at its level, 0, and b, in the same script and level, is a stretch of its own.
+    expect(textOrderer($driver)->order("a\u{2029}b", LTR)->stretches())->toBe([[0, 4, LTR, 'Latn'], [4, 5, LTR, 'Latn']]);
+})->with('text orderers');
+
+it('ends one paragraph at a carriage return and the line feed after it', function (string $driver): void {
+    // "a\r\nb" is two paragraphs, not three: the line feed is in the first, with the carriage return. A carriage
+    // return alone, or a line feed alone, ends one.
+    $ordered = textOrderer($driver)->order("a\r\nb", LTR);
+
+    expect($ordered->stretches())->toBe([[0, 3, LTR, 'Latn'], [3, 4, LTR, 'Latn']])
+        ->and($ordered->line(0, 4))->toBe([[0, 3, LTR], [3, 4, LTR]])
+        ->and(textOrderer($driver)->order("a\rb\nc", LTR)->stretches())->toBe([[0, 2, LTR, 'Latn'], [2, 4, LTR, 'Latn'], [4, 5, LTR, 'Latn']]);
+})->with('text orderers');
+
 it('answers nothing for no text, and an empty line', function (string $driver): void {
     $ordered = textOrderer($driver)->order('', RTL);
 

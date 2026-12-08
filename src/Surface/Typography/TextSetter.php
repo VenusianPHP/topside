@@ -4,6 +4,7 @@ namespace Surface\Typography;
 
 use Closure;
 use Surface\Contracts\NutsAndBolts\GlyphRun;
+use Surface\Contracts\NutsAndBolts\Paint;
 use Surface\Contracts\Toolkits\Styling\TextAlignment;
 use Surface\Contracts\Typography\FontCatalog;
 use Surface\Contracts\Typography\FontFace;
@@ -20,16 +21,17 @@ use WeakMap;
 use WeakReference;
 
 /**
- * Typography::set(): text found, shaped and set, over the drivers the managers give. It works in stretches, lines and
+ * Typography::set() and setStyled(): text found, shaped and set, over the drivers the managers give. It works in stretches, lines and
  * glyphs it has not seen before, never in the glyphs of a run, in words or in break points: the typesetter reads and
  * writes glyph memory, the line breaker writes break points and the orderer works out directions.
  *
- * A text's paragraphs end at "\n", and "\r" is dropped. A paragraph's stretches of one direction and one script are
- * shaped with the font's face, each as a range of the paragraph; a range the face lacks is shaped again with the
- * first face the catalog has for its first character that lacks nothing of it and has the font's size, and the rest
- * of the stretch is shaped again around it, so no two runs hold the same byte. Lines are fitted in the order of the
- * text, then each is ordered for drawing. A shaped paragraph is kept by its text, font, language and direction, the
- * least recently used out first, so setting it again at another width shapes nothing.
+ * A paragraph is a range of the text: it ends before "\r\n", "\n" or "\r", which is in no paragraph. Its stretches of
+ * one direction, one script and one font are shaped with the font's face, each as a range of the paragraph; a range
+ * the face lacks is shaped again with the first face the catalog has for its first character that lacks nothing of it
+ * and has the font's size, and the rest of the stretch is shaped again around it, so no two runs hold the same byte.
+ * Lines are fitted in the order of the text, then each is ordered for drawing, and its runs are cut where the paint
+ * changes; no cut divides a cluster. A shaped paragraph is kept by its text, fonts, language and direction, the least
+ * recently used out first, so setting it again at another width or in other paints shapes nothing.
  */
 class TextSetter
 {
@@ -70,35 +72,120 @@ class TextSetter
         ?TextAlignment $alignment = null,
         TextDirection $direction = TextDirection::LEFT_TO_RIGHT,
     ): TypesetText {
-        if (preg_match('//u', $text) !== 1) {
-            throw new TypographyException('A text to set is UTF-8.');
-        }
+        return $this->setStyled((new StyledText($font))->add($text), $language, $width, $alignment, $direction);
+    }
+
+    /**
+     * The styled text laid out as set() lays out a text of one font: its fonts and paints in the same lines, each line
+     * as tall as its tallest part.
+     *
+     * @param string $language a BCP 47 tag; 'und' when the text's language is not known
+     * @param TextAlignment|null $alignment null for the start of a line in the paragraph's direction
+     * @param TextDirection $direction the paragraphs' direction
+     *
+     * @throws TypographyException When the width is not a finite number above 0, a font's face has fixed sizes and not
+     *                             the font's, or a driver refuses.
+     */
+    public function setStyled(
+        StyledText $text,
+        string $language = 'und',
+        ?float $width = null,
+        ?TextAlignment $alignment = null,
+        TextDirection $direction = TextDirection::LEFT_TO_RIGHT,
+    ): TypesetText {
         if (! is_null($width) && (! is_finite($width) || $width <= 0.0)) {
             throw new TypographyException("A width to set text in is a finite number above 0, got {$width}.");
         }
         [$catalog, $shaper, $faces, $typesetter, $breaker, $orderer] = ($this->drivers)();
 
-        $source = $font->source ?? $catalog->match($font->request, $font->size);
-        $face = $this->face($faces, $source);
-        $sizes = $face->sizes();
-        if ($sizes !== [] && ! in_array($font->size, $sizes, true)) {
-            throw new TypographyException("The face {$source->key()} has the sizes ".implode(', ', $sizes).", not {$font->size}.");
+        $spans = $text->spans() === [] ? [[0, 0, $text->font, $text->paint]] : $text->spans();
+        $fonts = array_map(static fn (array $span): array => [$span[0], $span[1], $span[2]], $spans);
+        $paints = array_map(static fn (array $span): array => [$span[0], $span[1], $span[3]], $spans);
+        $own = [];
+        foreach ($fonts as [$from, $to, $font]) {
+            $own[$font->key()] ??= $this->fontFace($font, $from, $to, $catalog, $faces);
         }
         $drivers = implode(',', array_map(spl_object_id(...), [$catalog, $shaper, $faces, $typesetter, $breaker, $orderer]));
 
         $lines = [];
-        foreach (explode("\n", str_replace("\r", '', $text)) as $paragraph) {
-            $key = implode("\0", [$drivers, $font->key(), $language, $direction->value, $paragraph]);
-            $shaped = $this->kept[$key] ?? $this->shapeParagraph($paragraph, $font, $face, $language, $direction, $catalog, $shaper, $faces, $typesetter, $breaker, $orderer);
+        $paragraphs = [];
+        $font = $paint = 0;
+        foreach (preg_split('/\r\n?|\n/', $text->text(), -1, PREG_SPLIT_OFFSET_CAPTURE) as [$paragraph, $base]) {
+            $ranges = self::joined(self::within($fonts, $font, $base, strlen($paragraph)));
+            $key = implode("\0", [$drivers, $language, $direction->value, ...array_map(static fn (array $range): string => "{$range[0]}-{$range[1]} {$range[2]->key()}", $ranges), '', $paragraph]);
+            $shaped = $this->kept[$key] ?? $this->shapeParagraph($paragraph, $ranges, $own, $language, $direction, $catalog, $shaper, $faces, $typesetter, $breaker, $orderer);
             unset($this->kept[$key]);
             $this->kept[$key] = $shaped;
             if (count($this->kept) > $this->keep) {
                 unset($this->kept[array_key_first($this->kept)]);
             }
-            array_push($lines, ...$this->lines($shaped, $typesetter, $face, $direction, $width));
+            $start = ($fonts[$font] ?? $fonts[array_key_last($fonts)])[2];
+            $paragraphs[] = [$base, count($lines), $shaped];
+            array_push($lines, ...$this->lines($shaped, $base, self::within($paints, $paint, $base, strlen($paragraph)), $typesetter, $own[$start->key()], $start->size, $width));
         }
 
-        return $this->place($lines, $font->size, $typesetter, $width, $alignment, $direction);
+        return $this->place($lines, $paragraphs, strlen($text->text()), $typesetter, $breaker, $width, $alignment, $direction);
+    }
+
+    /**
+     * The face of a font of the text, whose bytes $from up to $to are the first in it.
+     *
+     * @throws TypographyException When the face has fixed sizes and not the font's.
+     */
+    private function fontFace(Font $font, int $from, int $to, FontCatalog $catalog, FontFaceDriver $faces): FontFace
+    {
+        $source = $font->source ?? $catalog->match($font->request, $font->size);
+        $face = $this->face($faces, $source);
+        $sizes = $face->sizes();
+        if ($sizes !== [] && ! in_array($font->size, $sizes, true)) {
+            throw new TypographyException("The face {$source->key()} has the sizes ".implode(', ', $sizes).", not {$font->size}. Bytes {$from} up to {$to} are in that font.");
+        }
+
+        return $face;
+    }
+
+    /**
+     * The parts of a text's ranges that lie in a paragraph, in bytes of the paragraph. Paragraphs are asked for in the
+     * order of the text: $next is the first range that ends past the one before, and is moved to the first that ends
+     * past this one's first byte.
+     *
+     * @template T
+     *
+     * @param list<array{int, int, T}> $ranges
+     * @return list<array{int, int, T}>
+     */
+    private static function within(array $ranges, int &$next, int $base, int $length): array
+    {
+        while (isset($ranges[$next]) && $ranges[$next][1] <= $base) {
+            $next++;
+        }
+        $parts = [];
+        for ($i = $next; isset($ranges[$i]) && $ranges[$i][0] < $base + $length; $i++) {
+            $parts[] = [max(0, $ranges[$i][0] - $base), min($length, $ranges[$i][1] - $base), $ranges[$i][2]];
+        }
+
+        return $parts;
+    }
+
+    /**
+     * Font ranges with neighbors of one font made one: a change of paint does not cut shaping.
+     *
+     * @param list<array{int, int, Font}> $ranges
+     * @return list<array{int, int, Font}>
+     */
+    private static function joined(array $ranges): array
+    {
+        $joined = [];
+        foreach ($ranges as $range) {
+            $last = array_key_last($joined);
+            if (! is_null($last) && $joined[$last][2]->key() === $range[2]->key()) {
+                $joined[$last][1] = $range[1];
+                continue;
+            }
+            $joined[] = $range;
+        }
+
+        return $joined;
     }
 
     /** The face of the source the driver opened last, while something holds it; else the source opened. */
@@ -117,13 +204,16 @@ class TextSetter
     }
 
     /**
-     * The paragraph's stretches shaped, the ranges the font's face lacks shaped with faces that have them, and where
-     * its lines may end.
+     * The paragraph's stretches cut where the font changes and shaped, the ranges a font's face lacks shaped with faces
+     * that have them, and where its lines may end.
+     *
+     * @param list<array{int, int, Font}> $fonts the paragraph's bytes of each font, in order
+     * @param array<string, FontFace> $own each font's face, by the font's key
      */
     private function shapeParagraph(
         string $paragraph,
-        Font $font,
-        FontFace $face,
+        array $fonts,
+        array $own,
         string $language,
         TextDirection $direction,
         FontCatalog $catalog,
@@ -135,11 +225,12 @@ class TextSetter
     ): ShapedParagraph {
         $ordered = $orderer->order($paragraph, $direction);
         $pieces = [];
-        foreach ($ordered->stretches() as [$from, $to, $stretchDirection, $script]) {
+        foreach (self::cut($ordered->stretches(), $fonts) as [$from, $to, $stretchDirection, $script, $font]) {
+            $face = $own[$font->key()];
             $run = $shaper->shape($paragraph, $from, $to, $face->source(), $font->size, $stretchDirection, $script, $language);
             $missing = $typesetter->missing($run);
             if ($missing === []) {
-                $pieces[] = new ShapedPiece($run, $face, $stretchDirection);
+                $pieces[] = new ShapedPiece($run, $face, $font->size, $stretchDirection);
                 continue;
             }
             $at = $from;
@@ -149,21 +240,41 @@ class TextSetter
                     continue;
                 }
                 if ($at < $lackFrom) {
-                    $pieces[] = new ShapedPiece($shaper->shape($paragraph, $at, $lackFrom, $face->source(), $font->size, $stretchDirection, $script, $language), $face, $stretchDirection);
+                    $pieces[] = new ShapedPiece($shaper->shape($paragraph, $at, $lackFrom, $face->source(), $font->size, $stretchDirection, $script, $language), $face, $font->size, $stretchDirection);
                 }
                 $pieces[] = $fallback;
                 $at = $lackTo;
             }
             if ($at === $from) {
-                $pieces[] = new ShapedPiece($run, $face, $stretchDirection);
+                $pieces[] = new ShapedPiece($run, $face, $font->size, $stretchDirection);
             } elseif ($at < $to) {
-                $pieces[] = new ShapedPiece($shaper->shape($paragraph, $at, $to, $face->source(), $font->size, $stretchDirection, $script, $language), $face, $stretchDirection);
+                $pieces[] = new ShapedPiece($shaper->shape($paragraph, $at, $to, $face->source(), $font->size, $stretchDirection, $script, $language), $face, $font->size, $stretchDirection);
             }
         }
         $breaks = $typesetter->breakMemory(strlen($paragraph));
         $values = $breaker->breaks($paragraph, $language, $breaks);
 
-        return new ShapedParagraph($paragraph, $pieces, $ordered, $breaks, $values);
+        return new ShapedParagraph($paragraph, $pieces, $ordered, $breaks, $values, $language);
+    }
+
+    /**
+     * The stretches cut where the font changes.
+     *
+     * @param list<array{int, int, TextDirection, string}> $stretches
+     * @param list<array{int, int, Font}> $fonts
+     * @return list<array{int, int, TextDirection, string, Font}>
+     */
+    private static function cut(array $stretches, array $fonts): array
+    {
+        $parts = [];
+        $next = 0;
+        foreach ($stretches as [$from, $to, $direction, $script]) {
+            foreach (self::within($fonts, $next, $from, $to - $from) as [$first, $end, $font]) {
+                $parts[] = [$from + $first, $from + $end, $direction, $script, $font];
+            }
+        }
+
+        return $parts;
     }
 
     /**
@@ -197,7 +308,7 @@ class TextSetter
             }
             $run = $shaper->shape($paragraph, $from, $to, $source, $font->size, $direction, $script, $language);
             if ($typesetter->missing($run) === []) {
-                return new ShapedPiece($run, $candidate, $direction);
+                return new ShapedPiece($run, $candidate, $font->size, $direction);
             }
         }
 
@@ -205,25 +316,36 @@ class TextSetter
     }
 
     /**
-     * The paragraph's lines at the width: each line's pieces in the order they are drawn, with the bytes of each and
-     * how far they advance, and how far its hanging end advances.
+     * The paragraph's lines at the width: each line's parts in the order they are drawn, a part being the bytes of one
+     * piece in one paint, with how far it advances. A line with no characters has the face and size given.
      *
-     * @return list<array{list<array{ShapedPiece, int, int, float}>, float, float, list<FontFace>}> each line's pieces,
-     *                                                                                             its width without its
-     *                                                                                             hanging end, that end's
-     *                                                                                             width, and its faces
+     * @param list<array{int, int, ?Paint}> $paints the paragraph's bytes of each paint, in order
+     * @return list<array{list<array{ShapedPiece, int, int, ?Paint, float}>, float, float, list<array{FontFace, float}>, int}>
+     *         each line's parts, its width without its hanging end, that end's width, its faces with the size of each,
+     *         and its paragraph's first byte
      */
-    private function lines(ShapedParagraph $shaped, Typesetter $typesetter, FontFace $face, TextDirection $direction, ?float $width): array
+    private function lines(ShapedParagraph $shaped, int $base, array $paints, Typesetter $typesetter, FontFace $face, float $size, ?float $width): array
     {
         $length = strlen($shaped->text);
         if ($length === 0) {
-            return [[[], 0.0, 0.0, [$face]]];
+            return [[[], 0.0, 0.0, [[$face, $size]], $base]];
         }
         $ends = $typesetter->fit($shaped->text, array_map(static fn (ShapedPiece $piece) => $piece->run, $shaped->pieces), $shaped->breaks, $shaped->values, $width ?? INF);
 
         $lines = [];
+        $cuts = [];
         $start = 0;
         foreach ($ends as $end) {
+            foreach ($shaped->pieces as $piece) {
+                if ($piece->to() > $end) {
+                    $end = self::whole($piece, $end, $typesetter, $cuts);
+                    break;
+                }
+            }
+            // The cluster the line before ends with can hold all of this one's bytes.
+            if ($end <= $start) {
+                continue;
+            }
             $hang = $this->hangingFrom($shaped->text, $start, $end);
             $drawn = [];
             $total = 0.0;
@@ -235,22 +357,75 @@ class TextSetter
                     $within = array_reverse($within);
                 }
                 foreach ($within as $piece) {
-                    $a = max($from, $piece->from());
-                    $b = min($to, $piece->to());
-                    $advance = $typesetter->advance($piece->run, $a, $b);
-                    $drawn[] = [$piece, $a, $b, $advance];
-                    $total += $advance;
-                    if ($b > $hang) {
-                        $hanging += $typesetter->advance($piece->run, max($a, $hang), $b);
+                    $first = self::whole($piece, max($from, $piece->from()), $typesetter, $cuts);
+                    $last = self::whole($piece, min($to, $piece->to()), $typesetter, $cuts);
+                    foreach (self::painted($piece, $first, $last, $paints, $typesetter, $cuts) as [$a, $b, $paint]) {
+                        $advance = $typesetter->advance($piece->run, $a, $b);
+                        $drawn[] = [$piece, $a, $b, $paint, $advance];
+                        $total += $advance;
+                        if ($b > $hang) {
+                            $hanging += $typesetter->advance($piece->run, max($a, $hang), $b);
+                        }
+                        $faces[spl_object_id($piece->face).'@'.$piece->size] = [$piece->face, $piece->size];
                     }
-                    $faces[spl_object_id($piece->face)] = $piece->face;
                 }
             }
-            $lines[] = [$drawn, $total - $hanging, $hanging, $faces === [] ? [$face] : array_values($faces)];
+            $lines[] = [$drawn, $total - $hanging, $hanging, $faces === [] ? [[$face, $size]] : array_values($faces), $base];
             $start = $end;
         }
 
         return $lines;
+    }
+
+    /**
+     * Where a cut of the piece at byte $at falls, so it divides no cluster: there, or at the end of the cluster it is
+     * inside. The typesetter is asked once for a byte.
+     *
+     * @param array<int, int> $cuts where the paragraph's cuts inside its pieces fall
+     */
+    private static function whole(ShapedPiece $piece, int $at, Typesetter $typesetter, array &$cuts): int
+    {
+        if ($at <= $piece->from() || $at >= $piece->to()) {
+            return $at;
+        }
+        if (! isset($cuts[$at])) {
+            [$first, $end] = $typesetter->cluster($piece->run, $at);
+            $cuts[$at] = $first === $at ? $at : $end;
+            $cuts[$cuts[$at]] = $cuts[$at];
+        }
+
+        return $cuts[$at];
+    }
+
+    /**
+     * The piece's bytes $from up to $to cut where the paint changes, in the order they are drawn.
+     *
+     * @param list<array{int, int, ?Paint}> $paints
+     * @param array<int, int> $cuts
+     * @return list<array{int, int, ?Paint}>
+     */
+    private static function painted(ShapedPiece $piece, int $from, int $to, array $paints, Typesetter $typesetter, array &$cuts): array
+    {
+        $parts = [];
+        $at = $from;
+        foreach ($paints as [, $end, $paint]) {
+            if ($at >= $to) {
+                break;
+            }
+            if ($end <= $at) {
+                continue;
+            }
+            $cut = $end >= $to ? $to : self::whole($piece, $end, $typesetter, $cuts);
+            $last = array_key_last($parts);
+            if (! is_null($last) && $parts[$last][2] === $paint) {
+                $parts[$last][1] = $cut;
+            } else {
+                $parts[] = [$at, $cut, $paint];
+            }
+            $at = $cut;
+        }
+
+        return $piece->direction === TextDirection::RIGHT_TO_LEFT ? array_reverse($parts) : $parts;
     }
 
     /** The first byte of the line's hanging end: the characters of Typesetter::HANGING it ends with. */
@@ -275,21 +450,23 @@ class TextSetter
      * The lines laid out: each one's box below the one before, its runs placed on its baseline in the order they are
      * drawn, aligned in the width or, with none, in the widest line.
      *
-     * @param list<array{list<array{ShapedPiece, int, int, float}>, float, float, list<FontFace>}> $lines
+     * @param list<array{list<array{ShapedPiece, int, int, ?Paint, float}>, float, float, list<array{FontFace, float}>, int}> $lines
+     * @param list<array{int, int, ShapedParagraph}> $paragraphs each one's first byte, its first line and what it is set from
+     * @param int $length the text's bytes
      */
-    private function place(array $lines, float $size, Typesetter $typesetter, ?float $width, ?TextAlignment $alignment, TextDirection $direction): TypesetText
+    private function place(array $lines, array $paragraphs, int $length, Typesetter $typesetter, LineBreaker $breaker, ?float $width, ?TextAlignment $alignment, TextDirection $direction): TypesetText
     {
         $box = $width ?? max(array_map(static fn (array $line): float => $line[1], $lines));
         $alignment ??= $direction === TextDirection::RIGHT_TO_LEFT ? TextAlignment::RIGHT : TextAlignment::LEFT;
         $metrics = [];
         $set = [];
         $top = 0.0;
-        foreach ($lines as [$drawn, $content, $hanging, $faces]) {
+        foreach ($lines as [$drawn, $content, $hanging, $faces, $base]) {
             $ascent = 0.0;
             $below = 0.0;
-            foreach ($faces as $face) {
+            foreach ($faces as [$face, $size]) {
                 /** @var FaceMetrics $m */
-                $m = $metrics[spl_object_id($face)] ??= $face->metrics($size);
+                $m = $metrics[spl_object_id($face).'@'.$size] ??= $face->metrics($size);
                 $ascent = max($ascent, $m->ascent);
                 $below = max($below, $m->descent + $m->lineGap);
             }
@@ -301,18 +478,21 @@ class TextSetter
             // A right-to-left paragraph's hanging end lies at the left of its line, before the content.
             $x = $direction === TextDirection::RIGHT_TO_LEFT ? $left - $hanging : $left;
             $baseline = $top + $ascent;
-            $runs = [];
-            foreach ($drawn as [$piece, $from, $to, $advance]) {
-                $run = $typesetter->place($piece->run, $from, $to, $piece->face, $size, $x, $baseline);
-                $this->keepNewGlyphs($typesetter, $piece->face, $run, $size);
-                $runs[] = $run;
+            $placed = [];
+            $first = $end = $base;
+            foreach ($drawn as [$piece, $from, $to, $paint, $advance]) {
+                $run = $typesetter->place($piece->run, $from, $to, $piece->face, $piece->size, $x, $baseline);
+                $this->keepNewGlyphs($typesetter, $piece->face, $run, $piece->size);
+                $first = $placed === [] ? $base + $from : min($first, $base + $from);
+                $end = max($end, $base + $to);
+                $placed[] = new PlacedRun($run, $paint, $base + $from, $base + $to, $x, $advance, $piece->direction, $piece->run, $base);
                 $x += $advance;
             }
-            $set[] = new TypesetLine($top, $baseline, $ascent + $below, $left, $content, $runs);
+            $set[] = new TypesetLine($top, $baseline, $ascent + $below, $left, $content, $placed, $first, $end);
             $top += $ascent + $below;
         }
 
-        return new TypesetText($set, $box, $top);
+        return new TypesetText($set, $box, $top, new TextQueries($paragraphs, $set, $length, $top, $direction, $typesetter, $breaker));
     }
 
     /**

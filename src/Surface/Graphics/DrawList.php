@@ -17,6 +17,9 @@ final class DrawList
     /** @var array{int, bool}|null the revision runs() was last worked out for, and its answer */
     private ?array $runs = null;
 
+    /** @var array{int, bool}|null the revision images() was last worked out for, and its answer */
+    private ?array $images = null;
+
     public function __construct(private readonly PHPFrameManifest|CFrameManifest $manifest) {}
 
     /** Walks the tree in paint order, calling $reader for each group and picture. */
@@ -54,5 +57,16 @@ final class DrawList
         }
 
         return $this->runs[1];
+    }
+
+    /** Whether a picture in the tree recorded an image; worked out once for each revision. */
+    public function images(): bool
+    {
+        $revision = $this->manifest->revision();
+        if (is_null($this->images) || $this->images[0] !== $revision) {
+            $this->images = [$revision, $this->manifest->images()];
+        }
+
+        return $this->images[1];
     }
 }

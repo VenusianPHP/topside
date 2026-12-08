@@ -5,11 +5,14 @@ namespace Venusian\Topside\Tests\Fakes\Graphics;
 use Surface\Contracts\Graphics\Group;
 use Surface\Contracts\Graphics\Picture;
 use Surface\Contracts\Graphics\GlyphReader;
+use Surface\Contracts\Graphics\ImageReader;
 use Surface\Contracts\Graphics\PictureReader;
 use Surface\Contracts\Graphics\SceneReader;
 use Surface\Contracts\NutsAndBolts\FillRule;
 use Surface\Contracts\NutsAndBolts\GlyphRun;
 use Surface\Contracts\NutsAndBolts\GradientPaint;
+use Surface\Contracts\NutsAndBolts\Image;
+use Surface\Contracts\NutsAndBolts\ImageSampling;
 use Surface\Contracts\NutsAndBolts\Matrix;
 use Surface\Contracts\NutsAndBolts\Outline;
 use Surface\Contracts\NutsAndBolts\Paint;
@@ -20,7 +23,7 @@ use Surface\Contracts\NutsAndBolts\StrokeStyle;
  * Reads a whole program, tree and pictures, as an engine does, and writes down only what each operand answers to
  * its contract. Two programs that log the same are the same program, whatever kept them.
  */
-class ProgramReader implements SceneReader, PictureReader, GlyphReader
+class ProgramReader implements SceneReader, PictureReader, GlyphReader, ImageReader
 {
     /** @var list<list<mixed>> */
     public array $log = [];
@@ -78,6 +81,11 @@ class ProgramReader implements SceneReader, PictureReader, GlyphReader
     public function glyphs(GlyphRun $run, Paint $paint): void
     {
         $this->log[] = ['glyphs', $run->source()->key(), $run->size(), $run->count(), $run->box(), $this->paint($paint)];
+    }
+
+    public function image(Image $image, float $opacity, ?ImageSampling $sampling, ?array $part): void
+    {
+        $this->log[] = ['image', $image->size(), $opacity, $sampling?->value, $part];
     }
 
     /** @return list<mixed> */

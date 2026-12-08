@@ -2,6 +2,8 @@
 
 namespace Surface\Typography\Drivers\PHP;
 
+use FFI\CData;
+
 /**
  * OpenType GSUB lookups, as the c shaper applies them: Single (1), Multiple (2), Alternate (3), Ligature (4), Context
  * (5), Chaining Context (6), Extension (7) and Reverse Chaining Single (8).
@@ -30,7 +32,7 @@ final class PHPGsub
         if ($lookupType === 8) {
             for ($i = $buf->count(); $i > 0; $i--) {
                 $pos = $i - 1;
-                if (! $gdef->skip($flag, $markSet, $buf->items[$pos]['glyph'], $buf->items[$pos]['klass'])) {
+                if (! $gdef->skip($flag, $markSet, $buf->items[$pos]->glyph, $buf->items[$pos]->klass)) {
                     self::try($gsub, $gdef, $buf, $type, $lookupType, $lookup, $subtables, $flag, $markSet, $pos, 0);
                 }
             }
@@ -39,7 +41,7 @@ final class PHPGsub
         }
         $pos = 0;
         while ($pos < $buf->count() && $buf->stop === PHPShapedBuffer::OK) {
-            if ($gdef->skip($flag, $markSet, $buf->items[$pos]['glyph'], $buf->items[$pos]['klass'])
+            if ($gdef->skip($flag, $markSet, $buf->items[$pos]->glyph, $buf->items[$pos]->klass)
                 || ! self::try($gsub, $gdef, $buf, $type, $lookupType, $lookup, $subtables, $flag, $markSet, $pos, 0)) {
                 $pos++;
             }
@@ -68,7 +70,7 @@ final class PHPGsub
         ['type' => $type, 'flag' => $flag, 'markSet' => $markSet, 'lookup' => $lookup, 'subtables' => $subtables] = $info;
         $lookupType = PHPOpenTypeLayout::lookupType($type, 7, $lookup, $subtables);
         if ($lookupType === 0 || $lookupType === 8
-            || $gdef->skip($flag, $markSet, $buf->items[$pos]['glyph'], $buf->items[$pos]['klass'])) {
+            || $gdef->skip($flag, $markSet, $buf->items[$pos]->glyph, $buf->items[$pos]->klass)) {
             return false;
         }
 
@@ -119,21 +121,16 @@ final class PHPGsub
     /**
      * Gives a glyph a new glyph number from a substitution. It is marked substituted, and its class is the new
      * glyph's in GDEF when GDEF has a GlyphClassDef; without one it is $guess when that is not 0, and else stays.
-     *
-     * @param array<string, int|bool> $g
-     * @return array<string, int|bool>
      */
-    private static function set(array $g, int $glyph, PHPOpenTypeLayout $gdef, int $guess): array
+    private static function set(CData $g, int $glyph, PHPOpenTypeLayout $gdef, int $guess): void
     {
-        $g['glyph'] = $glyph;
-        $g['substituted'] = true;
+        $g->glyph = $glyph;
+        $g->substituted = true;
         if ($gdef->hasGlyphClasses()) {
-            $g['klass'] = $gdef->glyphClass($glyph);
+            $g->klass = $gdef->glyphClass($glyph);
         } elseif ($guess !== 0) {
-            $g['klass'] = $guess;
+            $g->klass = $guess;
         }
-
-        return $g;
     }
 
     private static function single(PHPFontBytes $sub, PHPOpenTypeLayout $gdef, PHPShapedBuffer $buf, int &$pos): bool
@@ -143,7 +140,7 @@ final class PHPGsub
         if (is_null($fmt) || is_null($covOff) || $covOff >= $sub->length) {
             return false;
         }
-        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]->glyph);
         if ($ci < 0) {
             return false;
         }
@@ -152,7 +149,7 @@ final class PHPGsub
             if (is_null($delta)) {
                 return false;
             }
-            $buf->items[$pos] = self::set($buf->items[$pos], ($buf->items[$pos]['glyph'] + $delta) & 0xFFFF, $gdef, 0);
+            self::set($buf->items[$pos], ($buf->items[$pos]->glyph + $delta) & 0xFFFF, $gdef, 0);
             $pos++;
 
             return true;
@@ -163,7 +160,7 @@ final class PHPGsub
             if (is_null($gid)) {
                 return false;
             }
-            $buf->items[$pos] = self::set($buf->items[$pos], $gid, $gdef, 0);
+            self::set($buf->items[$pos], $gid, $gdef, 0);
             $pos++;
 
             return true;
@@ -179,7 +176,7 @@ final class PHPGsub
         if ($sub->u16(0) !== 1 || is_null($covOff) || is_null($seqCount) || $covOff >= $sub->length) {
             return false;
         }
-        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]->glyph);
         $seqOff = $ci < 0 || $ci >= $seqCount ? null : $sub->u16(6 + $ci * 2);
         if (is_null($seqOff) || $seqOff >= $sub->length) {
             return false;
@@ -189,18 +186,16 @@ final class PHPGsub
         if (is_null($count) || 2 + $count * 2 > $seq->length) {
             return false;
         }
-        $orig = $buf->items[$pos];
         if ($count === 0) {
-            $buf->splice($pos, 1, []);
+            $buf->splice($pos, 1, 0);
 
             return true;
         }
-        $insert = [];
-        for ($i = 0; $i < $count; $i++) {
-            $insert[] = self::set($orig, $seq->u16(2 + $i * 2), $gdef, 0);
-        }
-        if (! $buf->splice($pos, 1, $insert)) {
+        if (! $buf->splice($pos, 1, $count)) {
             return false;
+        }
+        for ($i = 0; $i < $count; $i++) {
+            self::set($buf->items[$pos + $i], $seq->u16(2 + $i * 2), $gdef, 0);
         }
         $pos += $count;
 
@@ -214,7 +209,7 @@ final class PHPGsub
         if ($sub->u16(0) !== 1 || is_null($covOff) || is_null($setCount) || $covOff >= $sub->length) {
             return false;
         }
-        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]->glyph);
         $setOff = $ci < 0 || $ci >= $setCount ? null : $sub->u16(6 + $ci * 2);
         if (is_null($setOff) || $setOff >= $sub->length) {
             return false;
@@ -225,7 +220,7 @@ final class PHPGsub
         if (is_null($count) || $count === 0 || is_null($gid)) {
             return false;
         }
-        $buf->items[$pos] = self::set($buf->items[$pos], $gid, $gdef, 0);
+        self::set($buf->items[$pos], $gid, $gdef, 0);
         $pos++;
 
         return true;
@@ -238,7 +233,7 @@ final class PHPGsub
         if ($sub->u16(0) !== 1 || is_null($covOff) || is_null($setCount) || $covOff >= $sub->length) {
             return false;
         }
-        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]->glyph);
         $setOff = $ci < 0 || $ci >= $setCount ? null : $sub->u16(6 + $ci * 2);
         if (is_null($setOff) || $setOff >= $sub->length) {
             return false;
@@ -264,7 +259,7 @@ final class PHPGsub
             $cur = $pos;
             for ($c = 1; $c < $compCount; $c++) {
                 $next = $buf->next($gdef, $flag, $markSet, $cur + 1);
-                if ($next < 0 || $buf->items[$next]['glyph'] !== $lig->u16(4 + ($c - 1) * 2)) {
+                if ($next < 0 || $buf->items[$next]->glyph !== $lig->u16(4 + ($c - 1) * 2)) {
                     $ok = false;
                     break;
                 }
@@ -276,7 +271,7 @@ final class PHPGsub
             }
             // The ligature takes the first component's place and the lowest cluster; it is a ligature unless all its
             // components were marks.
-            $minCluster = $buf->items[$matched[0]]['cluster'];
+            $minCluster = $buf->items[$matched[0]]->cluster;
             $marksOnly = true;
             $buf->nextLigId = ($buf->nextLigId + 1) & 0xFFFF;
             if ($buf->nextLigId === 0) {
@@ -284,25 +279,25 @@ final class PHPGsub
             }
             $ligId = $buf->nextLigId;
             foreach ($matched as $m) {
-                $minCluster = min($minCluster, $buf->items[$m]['cluster']);
-                $marksOnly = $marksOnly && $buf->items[$m]['klass'] === 3;
+                $minCluster = min($minCluster, $buf->items[$m]->cluster);
+                $marksOnly = $marksOnly && $buf->items[$m]->klass === 3;
             }
-            $first = self::set($buf->items[$matched[0]], $ligGlyph, $gdef, $marksOnly ? 0 : 2);
-            $first['cluster'] = $minCluster;
-            $first['ligId'] = $ligId;
-            $first['ligComp'] = 0;
-            $buf->items[$matched[0]] = $first;
+            $first = $buf->items[$matched[0]];
+            self::set($first, $ligGlyph, $gdef, $marksOnly ? 0 : 2);
+            $first->cluster = $minCluster;
+            $first->ligId = $ligId;
+            $first->ligComp = 0;
             // Marks skipped between components take the ligature's id and the number, from 1, of the component they
             // follow; 0 is the ligature's own.
             for ($c = 0; $c + 1 < $compCount; $c++) {
                 for ($k = $matched[$c] + 1; $k < $matched[$c + 1]; $k++) {
-                    $buf->items[$k]['ligId'] = $ligId;
-                    $buf->items[$k]['ligComp'] = $c + 1;
-                    $buf->items[$k]['cluster'] = min($buf->items[$k]['cluster'], $minCluster);
+                    $buf->items[$k]->ligId = $ligId;
+                    $buf->items[$k]->ligComp = $c + 1;
+                    $buf->items[$k]->cluster = min($buf->items[$k]->cluster, $minCluster);
                 }
             }
             for ($c = $compCount; $c > 1; $c--) {
-                $buf->splice($matched[$c - 1], 1, []);
+                $buf->splice($matched[$c - 1], 1, 0);
             }
             $pos++;
 
@@ -371,7 +366,7 @@ final class PHPGsub
             if (is_null($covOff) || $covOff >= $sub->length) {
                 return false;
             }
-            $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+            $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]->glyph);
             if ($ci < 0) {
                 return false;
             }
@@ -384,7 +379,7 @@ final class PHPGsub
                     return false;
                 }
                 $classDef = $sub->from($cdOff);
-                $setIndex = PHPOpenTypeLayout::classDef($classDef, $buf->items[$pos]['glyph']);
+                $setIndex = PHPOpenTypeLayout::classDef($classDef, $buf->items[$pos]->glyph);
             } else {
                 $setCount = $sub->u16(4);
                 if (is_null($setCount)) {
@@ -456,7 +451,7 @@ final class PHPGsub
             if (is_null($covOff) || $covOff >= $sub->length) {
                 return false;
             }
-            $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+            $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]->glyph);
             if ($ci < 0) {
                 return false;
             }
@@ -473,7 +468,7 @@ final class PHPGsub
                 $btClasses = $btOff < $sub->length ? $sub->from($btOff) : null;
                 $inClasses = $inOff < $sub->length ? $sub->from($inOff) : null;
                 $laClasses = $laOff < $sub->length ? $sub->from($laOff) : null;
-                $setIndex = PHPOpenTypeLayout::classDef($inClasses, $buf->items[$pos]['glyph']);
+                $setIndex = PHPOpenTypeLayout::classDef($inClasses, $buf->items[$pos]->glyph);
             } else {
                 $setCount = $sub->u16(4);
                 if (is_null($setCount)) {
@@ -537,7 +532,7 @@ final class PHPGsub
         if ($sub->u16(0) !== 1 || is_null($covOff) || $covOff >= $sub->length) {
             return false;
         }
-        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]->glyph);
         $btCount = $sub->u16(4);
         if ($ci < 0 || is_null($btCount)) {
             return false;
@@ -564,7 +559,7 @@ final class PHPGsub
             || ! $buf->lookahead($gdef, $flag, $markSet, $pos, $sub, $laCount, $sub, $laAt, 3, null)) {
             return false;
         }
-        $buf->items[$pos] = self::set($buf->items[$pos], $sub->u16($at + $ci * 2), $gdef, 0);
+        self::set($buf->items[$pos], $sub->u16($at + $ci * 2), $gdef, 0);
 
         return true;
     }

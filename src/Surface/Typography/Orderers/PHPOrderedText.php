@@ -2,27 +2,32 @@
 
 namespace Surface\Typography\Orderers;
 
+use FFI\CData;
 use Surface\Contracts\Typography\OrderedText;
 use Surface\Contracts\Typography\TextDirection;
 use Surface\Contracts\Typography\TypographyException;
 use Surface\Typography\Drivers\PHP\PHPBidi;
-use Surface\Typography\Drivers\PHP\PHPUnicodeTables;
+use Surface\Typography\Drivers\PHP\PHPMemory;
+use Surface\Typography\Drivers\PHP\PHPSegments;
 
 /**
- * A paragraph as the php text orderer worked it out once, in PHP: each character's first byte, Bidi_Class and level,
- * the paragraphs rule P1 splits the text into, each after a paragraph separator, and its script runs. A stretch's or
- * a run's direction is its level's: odd is right to left. The same steps as the c driver's.
+ * A paragraph as the php text orderer worked it out once, in FFI memory: each character's first byte, Bidi_Class and level,
+ * the paragraphs rule P1 splits the text into, each after a paragraph separator, a carriage return and the line feed
+ * after it being one, and its script runs. A stretch is inside one paragraph. A stretch's or a run's direction is its
+ * level's: odd is right to left.
  */
 final class PHPOrderedText implements OrderedText
 {
-    /** @var list<int> each character's first byte, then the text's length */
-    private array $starts = [];
+    /** uint32_t: each character's first byte, then the text's length. */
+    private readonly CData $starts;
 
-    /** @var list<string> */
-    private array $classes = [];
+    /** uint8_t: each character's PHPBidi::number(). */
+    private readonly CData $classes;
 
-    /** @var list<int> */
-    private array $levels = [];
+    /** uint8_t: each character's level. */
+    private readonly CData $levels;
+
+    private readonly int $count;
 
     /** @var list<int> each paragraph's first character, then the character count */
     private array $paragraphs = [0];
@@ -37,48 +42,32 @@ final class PHPOrderedText implements OrderedText
     public function __construct(private readonly string $text, private readonly int $base)
     {
         $length = strlen($text);
-        $cps = [];
-        for ($at = 0; $at < $length;) {
-            $this->starts[] = $at;
-            $b = ord($text[$at]);
-            if ($b < 0x80) {
-                $cp = $b;
-                $at += 1;
-            } elseif ($b < 0xE0) {
-                $cp = (($b & 0x1F) << 6) | (ord($text[$at + 1]) & 0x3F);
-                $at += 2;
-            } elseif ($b < 0xF0) {
-                $cp = (($b & 0x0F) << 12) | ((ord($text[$at + 1]) & 0x3F) << 6) | (ord($text[$at + 2]) & 0x3F);
-                $at += 3;
-            } else {
-                $cp = (($b & 0x07) << 18) | ((ord($text[$at + 1]) & 0x3F) << 12)
-                    | ((ord($text[$at + 2]) & 0x3F) << 6) | (ord($text[$at + 3]) & 0x3F);
-                $at += 4;
-            }
-            $cps[] = $cp;
-            $this->classes[] = PHPUnicodeTables::bidiClass($cp);
-            // P1: a paragraph ends after each paragraph separator.
-            if ($this->classes[count($this->classes) - 1] === 'B' && $at < $length) {
-                $this->paragraphs[] = count($cps);
+        $cps = PHPMemory::owned('uint32_t', $length);
+        $this->starts = PHPMemory::owned('uint32_t', $length + 1);
+        $this->classes = PHPMemory::owned('uint8_t', $length);
+        $this->levels = PHPMemory::owned('uint8_t', $length);
+        $count = 0;
+        for ($at = 0; $at < $length; $count++) {
+            $this->starts[$count] = $at;
+            $cp = PHPSegments::take($text, $at);
+            $class = PHPBidi::number($cp);
+            $cps[$count] = $cp;
+            $this->classes[$count] = $class;
+            // P1: a paragraph ends after each paragraph separator, a carriage return and the line feed after it being one.
+            if (PHPBidi::separates($class) && $at < $length && ! ($cp === 0x0D && $text[$at] === "\n")) {
+                $this->paragraphs[] = $count + 1;
             }
         }
-        $count = count($cps);
-        $this->starts[] = $length;
-        if ($count === 0) {
-            $this->paragraphs = [0];
-        } else {
+        $this->starts[$count] = $length;
+        $this->count = $count;
+        if ($count > 0) {
             $this->paragraphs[] = $count;
         }
         for ($p = 0; $p + 1 < count($this->paragraphs); $p++) {
             $first = $this->paragraphs[$p];
-            $size = $this->paragraphs[$p + 1] - $first;
-            array_push($this->levels, ...PHPBidi::levels(
-                array_slice($cps, $first, $size),
-                array_slice($this->classes, $first, $size),
-                $base,
-            ));
+            PHPBidi::levels($cps + $first, $this->classes + $first, $this->levels + $first, $this->paragraphs[$p + 1] - $first, $base);
         }
-        $this->scripts = PHPBidi::scriptRuns($cps);
+        $this->scripts = PHPBidi::scriptRuns($cps, $count);
     }
 
     public function stretches(): array
@@ -87,14 +76,18 @@ final class PHPOrderedText implements OrderedText
             return $this->stretches;
         }
         $stretches = [];
-        $count = count($this->levels);
+        $count = $this->count;
         $s = 0;
+        $p = 0;
         for ($i = 0; $i < $count;) {
             while ($s < count($this->scripts) && $this->scripts[$s][1] <= $i) {
                 $s++;
             }
+            while ($p + 1 < count($this->paragraphs) && $this->paragraphs[$p + 1] <= $i) {
+                $p++;
+            }
             $end = $i + 1;
-            while ($end < $count && $end < $this->scripts[$s][1] && $this->levels[$end] === $this->levels[$i]) {
+            while ($end < $count && $end < $this->scripts[$s][1] && $end < $this->paragraphs[$p + 1] && $this->levels[$end] === $this->levels[$i]) {
                 $end++;
             }
             $stretches[] = [$this->starts[$i], $this->starts[$end], self::direction($this->levels[$i]), $this->scripts[$s][2]];
@@ -108,8 +101,8 @@ final class PHPOrderedText implements OrderedText
     public function line(int $from, int $to): array
     {
         LineRange::check($this->text, $from, $to);
-        $first = array_search($from, $this->starts, true);
-        $last = array_search($to, $this->starts, true);
+        $first = $this->character($from);
+        $last = $this->character($to);
         $line = [];
         for ($p = 0; $p + 1 < count($this->paragraphs); $p++) {
             $start = max($this->paragraphs[$p], $first);
@@ -133,6 +126,23 @@ final class PHPOrderedText implements OrderedText
         }
 
         return $line;
+    }
+
+    /** The character that starts at a byte, or the count of them all at the text's end. */
+    private function character(int $byte): int
+    {
+        $low = 0;
+        $high = $this->count;
+        while ($low < $high) {
+            $middle = intdiv($low + $high, 2);
+            if ($this->starts[$middle] < $byte) {
+                $low = $middle + 1;
+            } else {
+                $high = $middle;
+            }
+        }
+
+        return $low;
     }
 
     private static function direction(int $level): TextDirection

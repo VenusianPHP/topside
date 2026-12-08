@@ -2,6 +2,7 @@
 
 namespace Surface\Typography\Drivers\PHP;
 
+use FFI\CData;
 use Surface\Contracts\Typography\TypographyException;
 
 /**
@@ -13,7 +14,7 @@ final class PHPCffCharstring
      * @param array{count: int, offSize: int, offsets: ?PHPFontBytes, data: ?PHPFontBytes} $global
      * @param array{count: int, offSize: int, offsets: ?PHPFontBytes, data: ?PHPFontBytes} $local
      * @param array{count: int, offSize: int, offsets: ?PHPFontBytes, data: ?PHPFontBytes} $charstrings
-     * @param list<int> $charset
+     * @param ?CData $charset uint16_t, each glyph's SID; null for CFF2
      * @param list<int>|null $normalized
      */
     public static function run(
@@ -22,7 +23,7 @@ final class PHPCffCharstring
         array $global,
         array $local,
         array $charstrings,
-        array $charset,
+        ?CData $charset,
         ?PHPItemVariationStore $ivs,
         ?array $normalized,
         int $seed,
@@ -46,7 +47,7 @@ final class PHPCffCharstring
      * @param array{count: int, offSize: int, offsets: ?PHPFontBytes, data: ?PHPFontBytes} $global
      * @param array{count: int, offSize: int, offsets: ?PHPFontBytes, data: ?PHPFontBytes} $local
      * @param array{count: int, offSize: int, offsets: ?PHPFontBytes, data: ?PHPFontBytes} $charstrings
-     * @param list<int> $charset
+     * @param ?CData $charset uint16_t, each glyph's SID; null for CFF2
      * @param list<int>|null $normalized
      * @param array{x: int, y: int, begun: bool, first: int} $builder
      */
@@ -56,7 +57,7 @@ final class PHPCffCharstring
         array $global,
         array $local,
         array $charstrings,
-        array $charset,
+        ?CData $charset,
         ?PHPItemVariationStore $ivs,
         ?array $normalized,
         int $initialVsindex,
@@ -805,9 +806,9 @@ final class PHPCffCharstring
 
     /**
      * @param array{count: int, offSize: int, offsets: ?PHPFontBytes, data: ?PHPFontBytes} $charstrings
-     * @param list<int> $charset
+     * @param ?CData $charset uint16_t, each glyph's SID; null for CFF2
      */
-    private static function seacGlyph(array $charstrings, array $charset, int $code, int $glyph): PHPFontBytes
+    private static function seacGlyph(array $charstrings, ?CData $charset, int $code, int $glyph): PHPFontBytes
     {
         $encoding = [
             0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,
@@ -830,7 +831,7 @@ final class PHPCffCharstring
         if ($code >= 0 && $code <= 255) {
             $sid = $encoding[$code];
             for ($g = 0; $g < $charstrings['count']; $g++) {
-                if (($charset[$g] ?? -1) === $sid) {
+                if (! is_null($charset) && $charset[$g] === $sid) {
                     return PHPCff::indexGet($charstrings, $g);
                 }
             }

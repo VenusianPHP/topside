@@ -22,11 +22,17 @@ final class PHPOutline
 
     private const int CUBIC = 2;
 
-    /** @var list<int> Each point's tag, as ON, QUADRATIC or CUBIC. */
-    private array $tags = [];
+    /** Each point's tag byte, where it lies. */
+    private ?CData $tags = null;
 
-    /** @var list<int> Each contour's last point number. */
-    private array $ends = [];
+    /** Each contour's last point number, where it lies. */
+    private ?CData $ends = null;
+
+    /** The points where they lie, as coordinates; null where two points are no whole number of them apart. */
+    private ?CData $xy = null;
+
+    /** How many coordinates apart two points are. */
+    private int $step = 0;
 
     /** @var array{int, int, int, int}|null min x, min y, max x, max y, in the outline's units, y up */
     private ?array $box = null;
@@ -107,6 +113,9 @@ final class PHPOutline
     /** Point $i's x and y. @return array{int, int} */
     public function point(int $i): array
     {
+        if (! is_null($this->xy)) {
+            return [$this->xy[$i * $this->step], $this->xy[$i * $this->step + 1]];
+        }
         $at = $this->memory->xy + $i * $this->memory->pointStep;
 
         return [PHPMemory::signed($at, $this->memory->coordinateBytes), PHPMemory::signed($at + $this->memory->coordinateBytes, $this->memory->coordinateBytes)];
@@ -126,12 +135,13 @@ final class PHPOutline
     public function walk(float $ox, float $oy, float $s, Closure $move, Closure $line, Closure $quad, Closure $cubic, Closure $close): void
     {
         $first = 0;
-        foreach ($this->ends as $last) {
-            if ($this->tags[$first] === self::ON) {
+        for ($c = 0; $c < $this->memory->contours; $c++) {
+            $last = $this->ends[$c];
+            if ($this->tag($first) === self::ON) {
                 $start = $this->put($first, $ox, $oy, $s);
                 $from = $first + 1;
                 $to = $last;
-            } elseif ($this->tags[$last] === self::ON) {
+            } elseif ($this->tag($last) === self::ON) {
                 $start = $this->put($last, $ox, $oy, $s);
                 $from = $first;
                 $to = $last - 1;
@@ -145,7 +155,7 @@ final class PHPOutline
             $q = $c1 = $c2 = [0.0, 0.0];
             for ($i = $from; $i <= $to; $i++) {
                 $p = $this->put($i, $ox, $oy, $s);
-                switch ($this->tags[$i]) {
+                switch ($this->tag($i)) {
                     case self::ON:
                         if ($pend === 1) {
                             $quad($q[0], $q[1], $p[0], $p[1]);
@@ -202,6 +212,23 @@ final class PHPOutline
         return [($a[0] + $b[0]) * 0.5, ($a[1] + $b[1]) * 0.5];
     }
 
+    /**
+     * Point $i's tag, as ON, QUADRATIC or CUBIC.
+     *
+     * @throws TypographyException When it is none of the three.
+     */
+    private function tag(int $i): int
+    {
+        $tag = $this->tags[$i] & $this->memory->tagBits;
+
+        return match ($tag) {
+            $this->memory->onCurve => self::ON,
+            $this->memory->quadratic => self::QUADRATIC,
+            $this->memory->cubic => self::CUBIC,
+            default => throw new TypographyException("Point {$i}'s tag, {$tag} through the tag bits, is none of the three."),
+        };
+    }
+
     /** Reads the tags, the ends and the box, refusing as the c drivers refuse. */
     private function check(): void
     {
@@ -216,20 +243,20 @@ final class PHPOutline
         if ($m->contours === 0) {
             throw new TypographyException("An outline of {$m->points} points has no contour.");
         }
+        $this->tags = PHPMemory::at($m->tags, 'uint8_t');
+        $this->ends = PHPMemory::at($m->ends, match ($m->endBytes) { 1 => 'uint8_t', 2 => 'uint16_t', default => 'uint32_t' });
+        if ($m->pointStep % $m->coordinateBytes === 0) {
+            $this->xy = PHPMemory::at($m->xy, match ($m->coordinateBytes) { 1 => 'int8_t', 2 => 'int16_t', 4 => 'int32_t', default => 'int64_t' });
+            $this->step = intdiv($m->pointStep, $m->coordinateBytes);
+        }
         for ($i = 0; $i < $m->points; $i++) {
-            $tag = PHPMemory::unsigned($m->tags + $i, 1) & $m->tagBits;
-            $this->tags[] = match (true) {
-                $tag === $m->onCurve => self::ON,
-                $tag === $m->quadratic => self::QUADRATIC,
-                $tag === $m->cubic => self::CUBIC,
-                default => throw new TypographyException("Point {$i}'s tag, {$tag} through the tag bits, is none of the three."),
-            };
+            $this->tag($i);
             [$x, $y] = $this->point($i);
             $this->box = is_null($this->box) ? [$x, $y, $x, $y] : [min($x, $this->box[0]), min($y, $this->box[1]), max($x, $this->box[2]), max($y, $this->box[3])];
         }
         $previous = 0;
         for ($c = 0; $c < $m->contours; $c++) {
-            $end = PHPMemory::unsigned($m->ends + $c * $m->endBytes, $m->endBytes);
+            $end = $this->ends[$c];
             if (($c > 0 && $end <= $previous) || $end >= $m->points || ($c + 1 === $m->contours && $end !== $m->points - 1)) {
                 $lastPoint = $m->points - 1;
                 throw new TypographyException("Contour {$c} ends at point {$end}: ends rise one contour after another to the last point, {$lastPoint}.");
@@ -237,7 +264,6 @@ final class PHPOutline
             if (! $this->sound($c === 0 ? 0 : $previous + 1, $end)) {
                 throw new TypographyException("Contour {$c}'s points do not make segments.");
             }
-            $this->ends[] = $end;
             $previous = $end;
         }
     }
@@ -245,18 +271,18 @@ final class PHPOutline
     /** Whether one contour's tags make segments, by the walk's own steps. */
     private function sound(int $first, int $last): bool
     {
-        if ($this->tags[$first] === self::ON) {
+        if ($this->tag($first) === self::ON) {
             [$from, $to] = [$first + 1, $last];
-        } elseif ($this->tags[$last] === self::ON) {
+        } elseif ($this->tag($last) === self::ON) {
             [$from, $to] = [$first, $last - 1];
-        } elseif ($this->tags[$first] === self::QUADRATIC && $this->tags[$last] === self::QUADRATIC) {
+        } elseif ($this->tag($first) === self::QUADRATIC && $this->tag($last) === self::QUADRATIC) {
             [$from, $to] = [$first, $last];
         } else {
             return false;
         }
         $pend = 0;
         for ($i = $from; $i <= $to; $i++) {
-            switch ($this->tags[$i]) {
+            switch ($this->tag($i)) {
                 case self::ON:
                     if ($pend === 2) {
                         return false;

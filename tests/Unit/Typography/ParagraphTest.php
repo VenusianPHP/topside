@@ -8,15 +8,8 @@ use Surface\Contracts\Typography\TextDirection;
 use Surface\Contracts\Typography\TypographyException;
 use Surface\NutsAndBolts\FontRequest;
 use Surface\NutsAndBolts\FontSource;
-use Surface\Typography\Font;
 use Surface\Typography\Typography;
 use Venusian\Topside\Tests\Fakes\Typography\BlankFace;
-use Venusian\Topside\Tests\Fakes\Typography\BlankFaceDriver;
-use Venusian\Topside\Tests\Fakes\Typography\CharShaper;
-use Venusian\Topside\Tests\Fakes\Typography\CharShaperDriver;
-use Venusian\Topside\Tests\Fakes\Typography\FakeCatalog;
-use Venusian\Topside\Tests\Fakes\Typography\FakeCatalogDriver;
-use Venusian\Topside\Tests\Fakes\Typography\SpaceLineBreakerDriver;
 
 /*
 | Typography::set() over a paragraph, with the c and the php typesetter and text orderer: a shaper that writes one
@@ -26,69 +19,6 @@ use Venusian\Topside\Tests\Fakes\Typography\SpaceLineBreakerDriver;
 */
 
 dataset('typesetters', ['php', 'c']);
-
-/**
- * A core whose managers give these fakes, with topside's own typesetter, rasterizer and text orderer of $driver.
- *
- * @param array<string, array{FontSource, list<array{int, int}>, FontRequest}> $catalog the catalog's faces, by family
- * @param array<string, BlankFace> $faces by source key
- * @param list<string> $ligatures
- */
-function paragraphApp(string $driver, array $catalog = [], array $faces = [], array $ligatures = [], int $kept = 512): CharShaper
-{
-    if ($driver === 'c' && ! extension_loaded('letters')) {
-        test()->markTestSkipped('The letters extension is not loaded.');
-    }
-    topside(['typography' => [
-        'catalog' => 'fake', 'shaper' => 'chars', 'face' => 'blank', 'breaker' => 'space',
-        'typesetter' => $driver, 'rasterizer' => $driver, 'orderer' => $driver, 'kept' => $kept,
-    ]]);
-    $fake = new FakeCatalog();
-    if ($catalog !== []) {
-        $fake->faces = $catalog;
-    }
-    $advances = ['Sans' => 10.0, 'Han' => 20.0, 'Bits' => 8.0, 'Wide' => 30.0];
-    $shaped = [];
-    foreach ($fake->faces as $family => [$source, $ranges]) {
-        $shaped[$source->key()] = [$ranges, $advances[$family] ?? 10.0];
-    }
-    $shaper = new CharShaper($shaped, $ligatures);
-    app('typography.catalogs')->extend('fake', fn () => new FakeCatalogDriver($fake));
-    app('typography.shapers')->extend('chars', fn () => new CharShaperDriver($shaper));
-    app('typography.faces')->extend('blank', fn () => new BlankFaceDriver(null, $faces));
-    app('typography.breakers')->extend('space', fn () => new SpaceLineBreakerDriver());
-
-    return $shaper;
-}
-
-/** @return list<array{int, float, float}> Each glyph of the run: its number, and its origin's x and y. */
-function placedGlyphs(GlyphRun $run): array
-{
-    $m = $run->memory();
-    $glyphs = [];
-    for ($i = 0; $i < $m->count; $i++) {
-        $glyphs[] = [valueAt($m->glyphs + 4 * $i, 'uint32_t'), valueAt($m->positions + 16 * $i, 'double'), valueAt($m->positions + 16 * $i + 8, 'double')];
-    }
-
-    return $glyphs;
-}
-
-/** Each line's glyph numbers, as characters, run by run in the order they are drawn. */
-function drawnText(array $lines): array
-{
-    return array_map(
-        static fn ($line): array => array_map(
-            static fn (GlyphRun $run): string => implode('', array_map(static fn (array $g): string => $g[0] === 0 ? '?' : mb_chr($g[0], 'UTF-8'), placedGlyphs($run))),
-            $line->runs,
-        ),
-        $lines,
-    );
-}
-
-function sans(float $size = 16.0): Font
-{
-    return new Font(new FontRequest(['Sans']), $size);
-}
 
 it('shapes each stretch of one script as a range of the paragraph, the clusters of each its own bytes', function (string $driver): void {
     $shaper = paragraphApp($driver, ['Sans' => [new FontSource('/fonts/sans.otf'), [[0x20, 0x7E], [0x6F22, 0x6F22]], new FontRequest(['Sans'])]]);
@@ -128,7 +58,7 @@ it('breaks lines at the last space before the width, and a word wider than the w
         ->and([$text->width, $text->height])->toBe([55.0, 48.0]);
 })->with('typesetters');
 
-it('ends a paragraph at a line feed, drops a carriage return, and sets an empty paragraph as a line of the font', function (string $driver): void {
+it('ends a paragraph at a line feed or a carriage return and its line feed, and sets an empty paragraph as a line of the font', function (string $driver): void {
     paragraphApp($driver);
 
     $text = Typography::set("ab\r\n\ncd", sans());

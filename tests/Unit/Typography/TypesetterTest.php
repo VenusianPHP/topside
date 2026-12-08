@@ -13,7 +13,6 @@ use Surface\Typography\Typesetters\CTypesetter;
 use Surface\Typography\Typesetters\PHPTypesetter;
 use Venusian\Topside\Tests\Fakes\Typography\BlankFace;
 use Venusian\Topside\Tests\Fakes\Typography\RecordShapedRun;
-use Venusian\Topside\Tests\Fakes\Typography\SpaceLineBreaker;
 
 /*
 | The typesetter's calls over memory, the same cases for the c and the php driver: a shaped run laid in records as a
@@ -96,6 +95,104 @@ it('answers the ranges whose glyph is 0, each to the next cluster', function (st
         ->and(typesetter($driver)->missing($last))->toBe([[6, 9]]);
 })->with('typesetters');
 
+it('answers the bytes of the cluster that holds a byte', function (string $driver, array $clusters, array $expected): void {
+    $typesetter = typesetter($driver);
+    $run = new RecordShapedRun(array_map(static fn (int $c): array => [1, $c, 640, 0, 0, 0], $clusters), 64, 4, 10);
+
+    expect(array_map(static fn (int $at): array => $typesetter->cluster($run, $at), range(4, 9)))->toBe($expected);
+})->with('typesetters')->with([
+    'a cluster of two bytes, one of three, one of one' => [[4, 6, 9], [[4, 6], [4, 6], [6, 9], [6, 9], [6, 9], [9, 10]]],
+    'right to left, the glyphs last cluster first' => [[9, 6, 4], [[4, 6], [4, 6], [6, 9], [6, 9], [6, 9], [9, 10]]],
+    'two glyphs of one cluster' => [[4, 4, 7, 7], [[4, 7], [4, 7], [4, 7], [7, 10], [7, 10], [7, 10]]],
+    'no glyph of the first bytes, which go with the first cluster' => [[6, 8], [[4, 8], [4, 8], [4, 8], [4, 8], [8, 10], [8, 10]]],
+    'values outside the run, passed over' => [[2, 4, 6, 10, 12], [[4, 6], [4, 6], [6, 10], [6, 10], [6, 10], [6, 10]]],
+    'no glyphs' => [[], array_fill(0, 6, [4, 10])],
+]);
+
+it('refuses a cluster of a byte outside the run', function (string $driver, int $at): void {
+    $typesetter = typesetter($driver);
+
+    expect(fn () => $typesetter->cluster(threeGlyphs(), $at))->toThrow(TypographyException::class, "Byte {$at} does not lie in the run's 0 up to 3.");
+})->with('typesetters')->with([-1, 3]);
+
+it('shares a cluster\'s advance equally among its characters, for a place and for a point alike', function (string $driver): void {
+    // A ligature of bytes 0 and 1, 20 wide, then byte 2, 10 wide; a stop after each byte.
+    $typesetter = typesetter($driver);
+    $run = new RecordShapedRun([[1, 0, 1280, 0, 0, 0], [2, 2, 640, 0, 0, 0]], 64, 0, 3);
+    $stops = breakPoints("\x01\x01\x01");
+    $point = static fn (float $distance): array => $typesetter->stop($run, 0, 3, $distance, $stops, 1);
+
+    expect(array_map(static fn (int $at): float => $typesetter->reach($run, 0, $at, $stops, 1), [0, 1, 2, 3]))->toBe([0.0, 10.0, 20.0, 30.0])
+        ->and($typesetter->reach($run, 1, 3, $stops, 1))->toBe(20.0)
+        ->and(array_map($point, [2.0, 7.0, 12.0, 17.0]))->toBe([[0, true], [1, false], [1, true], [2, false]])
+        ->and(array_map($point, [5.0, -INF, 30.0, INF]))->toBe([[0, true], [0, true], [3, false], [3, false]]);
+})->with('typesetters');
+
+it('reads a right-to-left run along the text', function (string $driver): void {
+    $typesetter = typesetter($driver);
+    $run = new RecordShapedRun([[3, 6, 320, 0, 0, 0], [2, 5, 640, 0, 0, 0], [1, 4, 1280, 0, 0, 0]], 64, 4, 7);
+    $stops = breakPoints(str_repeat("\x01", 7));
+
+    expect(array_map(static fn (int $at): float => $typesetter->reach($run, 4, $at, $stops, 1), [4, 5, 6, 7]))->toBe([0.0, 20.0, 30.0, 35.0])
+        ->and($typesetter->stop($run, 4, 7, 34.0, $stops, 1))->toBe([7, false])
+        ->and($typesetter->stop($run, 5, 7, 1.0, $stops, 1))->toBe([5, true]);
+})->with('typesetters');
+
+it('answers the stops of a character a range cuts, and puts no point in one of no width', function (string $driver): void {
+    $typesetter = typesetter($driver);
+    // A letter at 0, 10 wide; its accent at 1 and 2, a cluster of its own 4 wide; a letter at 3, 10 wide.
+    $apart = new RecordShapedRun([[1, 0, 640, 0, 0, 0], [2, 1, 256, 0, 0, 0], [3, 3, 640, 0, 0, 0]], 64, 0, 4);
+    $accent = breakPoints("\x00\x00\x01\x01");
+    $flat = new RecordShapedRun([[1, 0, 640, 0, 0, 0], [2, 1, 0, 0, 0, 0], [3, 2, 640, 0, 0, 0], [4, 3, 0, 0, 0, 0]], 64, 0, 4);
+    $each = breakPoints("\x01\x01\x01\x01");
+
+    expect($typesetter->stop($apart, 1, 4, 1.0, $accent, 1))->toBe([0, true])
+        ->and($typesetter->stop($apart, 1, 4, 3.0, $accent, 1))->toBe([3, false])
+        ->and($typesetter->stop($apart, 0, 1, 9.0, $accent, 1))->toBe([3, false])
+        ->and($typesetter->stop($flat, 0, 4, 10.0, $each, 1))->toBe([2, true])
+        ->and($typesetter->stop($flat, 0, 4, 20.0, $each, 1))->toBe([3, false])
+        ->and($typesetter->stop($flat, 3, 4, 5.0, $each, 1))->toBe([3, true])
+        ->and($typesetter->stop($flat, 2, 2, 5.0, $each, 1))->toBe([2, true]);
+})->with('typesetters');
+
+it('finds one place for a byte, whatever the clusters', function (string $driver, array $clusters, array $reaches): void {
+    $typesetter = typesetter($driver);
+    $run = new RecordShapedRun(array_map(static fn (int $c): array => [1, $c, 384, 0, 0, 0], $clusters), 64, 4, 10);
+    // Byte 6 is inside a character.
+    $stops = breakPoints("\x01\x01\x01\x01\x01\x00\x01\x01\x01\x01");
+
+    expect(array_map(static fn (int $at): float => $typesetter->reach($run, 4, $at, $stops, 1), range(4, 10)))->toBe($reaches);
+})->with('typesetters')->with([
+    // Each glyph is 6 wide.
+    'two glyphs of one cluster' => [[4, 4, 7, 7], [0.0, 6.0, 6.0, 12.0, 16.0, 20.0, 24.0]],
+    'no glyph of the first bytes' => [[6, 8], [0.0, 2.0, 2.0, 4.0, 6.0, 9.0, 12.0]],
+    'values outside the run, passed over' => [[2, 4, 10], [0.0, 1.2, 1.2, 2.4, 3.6, 4.8, 6.0]],
+    'no glyphs' => [[], array_fill(0, 7, 0.0)],
+]);
+
+it('answers the stops around a byte, held within the text', function (string $driver): void {
+    $typesetter = typesetter($driver);
+    $stops = breakPoints("\x00\x01\x01\x00\x00\x01");
+
+    expect(array_map(static fn (int $at): array => $typesetter->around($stops, 1, $at), range(0, 6)))
+        ->toBe([[0, 0, 2], [0, 0, 2], [2, 0, 3], [3, 2, 6], [3, 2, 6], [3, 2, 6], [6, 3, 6]])
+        ->and($typesetter->around($typesetter->breakMemory(0), 1, 0))->toBe([0, 0, 0]);
+})->with('typesetters');
+
+it('refuses caret stops that are not the run\'s, and a distance that is not a number', function (string $driver): void {
+    $typesetter = typesetter($driver);
+    [$run, $stops] = [threeGlyphs(), breakPoints("\x01\x01\x01")];
+
+    expect(fn () => $typesetter->reach($run, 2, 1, $stops, 1))->toThrow(TypographyException::class, 'Bytes 2 up to 1 do not lie')
+        ->and(fn () => $typesetter->reach($run, 0, 3, breakPoints("\x01\x01"), 1))->toThrow(TypographyException::class, 'Caret stops hold 2 bytes, need 3.')
+        ->and(fn () => $typesetter->reach($run, 0, 3, new BreakMemory(0, 3, new stdClass()), 1))->toThrow(TypographyException::class, 'address 0')
+        ->and(fn () => $typesetter->reach($run, 0, 3, $stops, 256))->toThrow(TypographyException::class, 'got 256')
+        ->and(fn () => $typesetter->stop($run, 0, 4, 1.0, $stops, 1))->toThrow(TypographyException::class, 'Bytes 0 up to 4 do not lie')
+        ->and(fn () => $typesetter->stop($run, 0, 3, NAN, $stops, 1))->toThrow(TypographyException::class, 'is a number')
+        ->and(fn () => $typesetter->around($stops, 1, 4))->toThrow(TypographyException::class, 'Byte 4 is not within 0 and 3.')
+        ->and(fn () => $typesetter->around($stops, 1, -1))->toThrow(TypographyException::class, 'Byte -1 is not within 0 and 3.');
+})->with('typesetters');
+
 it('adds the advances of the glyphs from a range of bytes', function (string $driver): void {
     // 640 + 640 + 320 = 1600 of 64 a unit is 25; bytes 1 to 3 are 960, 15.
     expect(typesetter($driver)->advance(threeGlyphs(), 0, 3))->toBe(25.0)
@@ -143,22 +240,22 @@ it('ends lines at the last place they may end within the width, and wherever the
 
 it('makes zeroed break memory for a line breaker to write into, and fits from it', function (string $driver): void {
     $typesetter = typesetter($driver);
+    $breaker = lineBreaker($driver);
     $empty = $typesetter->breakMemory(0);
     $memory = $typesetter->breakMemory(3);
 
     expect([$empty->address, $empty->length])->toBe([0, 0])
-        ->and($typesetter->fit('', [], $empty, (new SpaceLineBreaker())->breaks('', 'en', $empty), 15.0))->toBe([])
+        ->and($typesetter->fit('', [], $empty, $breaker->breaks('', 'en', $empty), 15.0))->toBe([])
         ->and($memory->length)->toBe(3)
         ->and($memory->address)->not->toBe(0)
         ->and([valueAt($memory->address, 'uint8_t'), valueAt($memory->address + 1, 'uint8_t'), valueAt($memory->address + 2, 'uint8_t')])->toBe([0, 0, 0]);
 
-    $values = (new SpaceLineBreaker())->breaks("a b", 'en', $memory);
+    $values = $breaker->breaks('a b', 'en', $memory);
 
-    expect([$values->may, $values->must])->toBe([1, 2])
-        ->and($typesetter->fit('a b', [threeGlyphs()], $memory, $values, 15.0))->toBe([2, 3]);
+    expect($typesetter->fit('a b', [threeGlyphs()], $memory, $values, 15.0))->toBe([2, 3]);
 
     $forced = $typesetter->breakMemory(3);
-    $forcedValues = (new SpaceLineBreaker())->breaks("a\nb", 'en', $forced);
+    $forcedValues = $breaker->breaks("a\nb", 'en', $forced);
 
     expect($typesetter->fit("a\nb", [threeGlyphs()], $forced, $forcedValues, 100.0))->toBe([2, 3]);
 })->with('typesetters');
@@ -171,7 +268,7 @@ it('refuses invalid break memory lengths, and fitting with broken break memory o
         ->and(fn () => $typesetter->fit('abc', [threeGlyphs()], new BreakMemory(0, 3, new stdClass()), new BreakValues(1, 2), 15.0))->toThrow(TypographyException::class)
         ->and(fn () => $typesetter->fit('abc', [threeGlyphs()], breakPoints('xx'), new BreakValues(1, 2), 15.0))->toThrow(TypographyException::class, 'Break memory holds 2 bytes, need 3.')
         ->and(fn () => $typesetter->fit("a\xFFc", [threeGlyphs()], breakPoints('xxx'), new BreakValues(1, 2), 15.0))->toThrow(TypographyException::class, 'A paragraph to fit is UTF-8.')
-        ->and(fn () => (new SpaceLineBreaker())->breaks('abc', 'en', $typesetter->breakMemory(2)))->toThrow(TypographyException::class);
+        ->and(fn () => lineBreaker($driver)->breaks('abc', 'en', $typesetter->breakMemory(2)))->toThrow(TypographyException::class);
 })->with('typesetters');
 
 it('adds each byte\'s width from every run, in the order of the text', function (string $driver): void {

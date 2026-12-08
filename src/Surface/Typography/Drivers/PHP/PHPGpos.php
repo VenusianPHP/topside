@@ -2,6 +2,8 @@
 
 namespace Surface\Typography\Drivers\PHP;
 
+use FFI\CData;
+
 /**
  * OpenType GPOS lookups, as the c shaper applies them: Single (1), Pair (2), Cursive (3), Mark to Base (4), Mark to
  * Ligature (5), Mark to Mark (6), Context (7), Chaining Context (8) and Extension (9); and the attachments they make,
@@ -30,7 +32,7 @@ final class PHPGpos
         }
         $pos = 0;
         while ($pos < $buf->count() && $buf->stop === PHPShapedBuffer::OK) {
-            if ($gdef->skip($flag, $markSet, $buf->items[$pos]['glyph'], $buf->items[$pos]['klass'])
+            if ($gdef->skip($flag, $markSet, $buf->items[$pos]->glyph, $buf->items[$pos]->klass)
                 || ! self::try($gpos, $gdef, $coords, $buf, $type, $lookupType, $lookup, $subtables, $flag, $markSet, $pos, 0)) {
                 $pos++;
             }
@@ -53,36 +55,36 @@ final class PHPGpos
 
     private static function resolveOne(PHPShapedBuffer $buf, int $i, int $nesting): void
     {
-        $chain = $buf->items[$i]['attachTo'];
-        $type = $buf->items[$i]['attachType'];
+        $chain = $buf->items[$i]->attachTo;
+        $type = $buf->items[$i]->attachType;
         if ($chain === 0) {
             return;
         }
-        $buf->items[$i]['attachTo'] = 0;
+        $buf->items[$i]->attachTo = 0;
         $j = $i + $chain;
         if ($j < 0 || $j >= $buf->count() || $nesting === 0) {
             return;
         }
         self::resolveOne($buf, $j, $nesting - 1);
         if ($type === 2) {
-            $buf->items[$i]['yOffset'] += $buf->items[$j]['yOffset'];
+            $buf->items[$i]->yOffset += $buf->items[$j]->yOffset;
 
             return;
         }
-        $buf->items[$i]['xOffset'] += $buf->items[$j]['xOffset'];
-        $buf->items[$i]['yOffset'] += $buf->items[$j]['yOffset'];
+        $buf->items[$i]->xOffset += $buf->items[$j]->xOffset;
+        $buf->items[$i]->yOffset += $buf->items[$j]->yOffset;
         if ($j > $i) {
             return;
         }
         if (! $buf->rtl) {
             for ($k = $j; $k < $i; $k++) {
-                $buf->items[$i]['xOffset'] -= $buf->items[$k]['xAdvance'];
-                $buf->items[$i]['yOffset'] -= $buf->items[$k]['yAdvance'];
+                $buf->items[$i]->xOffset -= $buf->items[$k]->xAdvance;
+                $buf->items[$i]->yOffset -= $buf->items[$k]->yAdvance;
             }
         } else {
             for ($k = $j + 1; $k <= $i; $k++) {
-                $buf->items[$i]['xOffset'] += $buf->items[$k]['xAdvance'];
-                $buf->items[$i]['yOffset'] += $buf->items[$k]['yAdvance'];
+                $buf->items[$i]->xOffset += $buf->items[$k]->xAdvance;
+                $buf->items[$i]->yOffset += $buf->items[$k]->yAdvance;
             }
         }
     }
@@ -109,7 +111,7 @@ final class PHPGpos
         }
         ['type' => $type, 'flag' => $flag, 'markSet' => $markSet, 'lookup' => $lookup, 'subtables' => $subtables] = $info;
         $lookupType = PHPOpenTypeLayout::lookupType($type, 9, $lookup, $subtables);
-        if ($lookupType === 0 || $gdef->skip($flag, $markSet, $buf->items[$pos]['glyph'], $buf->items[$pos]['klass'])) {
+        if ($lookupType === 0 || $gdef->skip($flag, $markSet, $buf->items[$pos]->glyph, $buf->items[$pos]->klass)) {
             return false;
         }
 
@@ -178,14 +180,13 @@ final class PHPGpos
     /**
      * Adds a ValueRecord read from $base at $at to a glyph; its device offsets are from $base.
      *
-     * @param array<string, int|bool> $g
      * @param ?list<int> $coords
      */
-    private static function valueRecord(PHPFontBytes $base, int $at, int $format, PHPOpenTypeLayout $gdef, ?array $coords, array &$g): void
+    private static function valueRecord(PHPFontBytes $base, int $at, int $format, PHPOpenTypeLayout $gdef, ?array $coords, CData $g): void
     {
         foreach ([0x0001 => 'xOffset', 0x0002 => 'yOffset', 0x0004 => 'xAdvance', 0x0008 => 'yAdvance'] as $bit => $field) {
             if (($format & $bit) !== 0) {
-                $g[$field] += $base->i16($at) ?? 0;
+                $g->{$field} += $base->i16($at) ?? 0;
                 $at += 2;
             }
         }
@@ -193,7 +194,7 @@ final class PHPGpos
             if (($format & $bit) !== 0) {
                 $off = $base->u16($at);
                 if (! is_null($off) && $off !== 0 && $off < $base->length) {
-                    $g[$field] += $gdef->deviceDelta($base, $off, $coords);
+                    $g->{$field} += $gdef->deviceDelta($base, $off, $coords);
                 }
                 $at += 2;
             }
@@ -238,7 +239,7 @@ final class PHPGpos
         if (is_null($fmt) || is_null($covOff) || is_null($vf) || $covOff >= $sub->length) {
             return false;
         }
-        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]->glyph);
         if ($ci < 0) {
             return false;
         }
@@ -276,7 +277,7 @@ final class PHPGpos
         if (is_null($fmt) || is_null($covOff) || is_null($vf1) || is_null($vf2) || $covOff >= $sub->length) {
             return false;
         }
-        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+        $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]->glyph);
         if ($ci < 0) {
             return false;
         }
@@ -298,7 +299,7 @@ final class PHPGpos
             if (is_null($count) || 2 + $count * $stride > $set->length) {
                 return false;
             }
-            $second = $buf->items[$next]['glyph'];
+            $second = $buf->items[$next]->glyph;
             $lo = 0;
             $hi = $count;
             while ($lo < $hi) {
@@ -330,8 +331,8 @@ final class PHPGpos
                 || $cd1Off >= $sub->length || $cd2Off >= $sub->length) {
                 return false;
             }
-            $k1 = PHPOpenTypeLayout::classDef($sub->from($cd1Off), $buf->items[$pos]['glyph']);
-            $k2 = PHPOpenTypeLayout::classDef($sub->from($cd2Off), $buf->items[$next]['glyph']);
+            $k1 = PHPOpenTypeLayout::classDef($sub->from($cd1Off), $buf->items[$pos]->glyph);
+            $k2 = PHPOpenTypeLayout::classDef($sub->from($cd2Off), $buf->items[$next]->glyph);
             if ($k1 >= $c1Count || $k2 >= $c2Count) {
                 return false;
             }
@@ -361,11 +362,11 @@ final class PHPGpos
         $path = [];
         $at = $i;
         while (count($path) < $count) {
-            $chain = $buf->items[$at]['attachTo'];
-            if ($chain === 0 || $buf->items[$at]['attachType'] !== 2) {
+            $chain = $buf->items[$at]->attachTo;
+            if ($chain === 0 || $buf->items[$at]->attachType !== 2) {
                 break;
             }
-            $buf->items[$at]['attachTo'] = 0;
+            $buf->items[$at]->attachTo = 0;
             $next = $at + $chain;
             if ($next < 0 || $next >= $count || $next === $newParent) {
                 break;
@@ -377,9 +378,9 @@ final class PHPGpos
         for ($k = count($path) - 1; $k > 0; $k--) {
             $from = $path[$k - 1];
             $to = $path[$k];
-            $buf->items[$to]['yOffset'] = -$buf->items[$from]['yOffset'];
-            $buf->items[$to]['attachTo'] = $from - $to;
-            $buf->items[$to]['attachType'] = 2;
+            $buf->items[$to]->yOffset = -$buf->items[$from]->yOffset;
+            $buf->items[$to]->attachTo = $from - $to;
+            $buf->items[$to]->attachType = 2;
         }
     }
 
@@ -402,7 +403,7 @@ final class PHPGpos
             return false;
         }
         $cov = $sub->from($covOff);
-        $cj = PHPOpenTypeLayout::coverage($cov, $buf->items[$pos]['glyph']);
+        $cj = PHPOpenTypeLayout::coverage($cov, $buf->items[$pos]->glyph);
         $entryOff = $cj < 0 || $cj >= $count ? null : $sub->u16(6 + $cj * 4);
         if (is_null($entryOff) || $entryOff === 0) {
             return false;
@@ -411,7 +412,7 @@ final class PHPGpos
         if ($prev < 0) {
             return false;
         }
-        $ci = PHPOpenTypeLayout::coverage($cov, $buf->items[$prev]['glyph']);
+        $ci = PHPOpenTypeLayout::coverage($cov, $buf->items[$prev]->glyph);
         $exitOff = $ci < 0 || $ci >= $count ? null : $sub->u16(6 + $ci * 4 + 2);
         if (is_null($exitOff) || $exitOff === 0) {
             return false;
@@ -426,15 +427,15 @@ final class PHPGpos
         $i = $prev;
         $j = $pos;
         if (! $buf->rtl) {
-            $d = $entryX + $buf->items[$j]['xOffset'];
-            $buf->items[$i]['xAdvance'] = $exitX + $buf->items[$i]['xOffset'];
-            $buf->items[$j]['xAdvance'] -= $d;
-            $buf->items[$j]['xOffset'] -= $d;
+            $d = $entryX + $buf->items[$j]->xOffset;
+            $buf->items[$i]->xAdvance = $exitX + $buf->items[$i]->xOffset;
+            $buf->items[$j]->xAdvance -= $d;
+            $buf->items[$j]->xOffset -= $d;
         } else {
-            $d = $exitX + $buf->items[$i]['xOffset'];
-            $buf->items[$i]['xAdvance'] -= $d;
-            $buf->items[$i]['xOffset'] -= $d;
-            $buf->items[$j]['xAdvance'] = $entryX + $buf->items[$j]['xOffset'];
+            $d = $exitX + $buf->items[$i]->xOffset;
+            $buf->items[$i]->xAdvance -= $d;
+            $buf->items[$i]->xOffset -= $d;
+            $buf->items[$j]->xAdvance = $entryX + $buf->items[$j]->xOffset;
         }
         $child = $i;
         $parent = $j;
@@ -445,12 +446,12 @@ final class PHPGpos
             $yOffset = -$yOffset;
         }
         self::reverseCursive($buf, $child, $parent);
-        $buf->items[$child]['attachType'] = 2;
-        $buf->items[$child]['attachTo'] = $parent - $child;
-        $buf->items[$child]['yOffset'] = $yOffset;
-        if ($buf->items[$parent]['attachTo'] === -$buf->items[$child]['attachTo']) {
-            $buf->items[$parent]['attachTo'] = 0;
-            $buf->items[$parent]['yOffset'] = 0;
+        $buf->items[$child]->attachType = 2;
+        $buf->items[$child]->attachTo = $parent - $child;
+        $buf->items[$child]->yOffset = $yOffset;
+        if ($buf->items[$parent]->attachTo === -$buf->items[$child]->attachTo) {
+            $buf->items[$parent]->attachTo = 0;
+            $buf->items[$parent]->yOffset = 0;
         }
         $pos++;
 
@@ -461,7 +462,7 @@ final class PHPGpos
     private static function markBase(PHPShapedBuffer $buf, int $at): int
     {
         for ($i = $at - 1; $i >= 0; $i--) {
-            if ($buf->items[$i]['klass'] !== 3) {
+            if ($buf->items[$i]->klass !== 3) {
                 return $i;
             }
         }
@@ -514,7 +515,7 @@ final class PHPGpos
             return false;
         }
         [$markCovOff, $baseCovOff, $classes, $markArrOff, $baseArrOff] = $header;
-        $mi = PHPOpenTypeLayout::coverage($sub->from($markCovOff), $buf->items[$pos]['glyph']);
+        $mi = PHPOpenTypeLayout::coverage($sub->from($markCovOff), $buf->items[$pos]->glyph);
         if ($mi < 0 || $pos === 0) {
             return false;
         }
@@ -522,7 +523,7 @@ final class PHPGpos
         if ($base < 0) {
             return false;
         }
-        $bi = PHPOpenTypeLayout::coverage($sub->from($baseCovOff), $buf->items[$base]['glyph']);
+        $bi = PHPOpenTypeLayout::coverage($sub->from($baseCovOff), $buf->items[$base]->glyph);
         if ($bi < 0) {
             return false;
         }
@@ -549,7 +550,7 @@ final class PHPGpos
             return false;
         }
         [$markCovOff, $ligCovOff, $classes, $markArrOff, $ligArrOff] = $header;
-        $mi = PHPOpenTypeLayout::coverage($sub->from($markCovOff), $buf->items[$pos]['glyph']);
+        $mi = PHPOpenTypeLayout::coverage($sub->from($markCovOff), $buf->items[$pos]->glyph);
         if ($mi < 0 || $pos === 0) {
             return false;
         }
@@ -557,7 +558,7 @@ final class PHPGpos
         if ($lig < 0) {
             return false;
         }
-        $li = PHPOpenTypeLayout::coverage($sub->from($ligCovOff), $buf->items[$lig]['glyph']);
+        $li = PHPOpenTypeLayout::coverage($sub->from($ligCovOff), $buf->items[$lig]->glyph);
         if ($li < 0) {
             return false;
         }
@@ -578,8 +579,8 @@ final class PHPGpos
             return false;
         }
         // The component the mark follows, when it belongs to this ligature, else the last.
-        $markComp = $buf->items[$pos]['ligComp'];
-        $comp = $buf->items[$lig]['ligId'] !== 0 && $buf->items[$lig]['ligId'] === $buf->items[$pos]['ligId'] && $markComp > 0
+        $markComp = $buf->items[$pos]->ligComp;
+        $comp = $buf->items[$lig]->ligId !== 0 && $buf->items[$lig]->ligId === $buf->items[$pos]->ligId && $markComp > 0
             ? min($markComp, $compCount) - 1
             : $compCount - 1;
         $ligAnchorOff = $attach->u16(2 + ($comp * $classes + $mark[0]) * 2);
@@ -598,24 +599,24 @@ final class PHPGpos
             return false;
         }
         [$mark1CovOff, $mark2CovOff, $classes, $mark1ArrOff, $mark2ArrOff] = $header;
-        $m1i = PHPOpenTypeLayout::coverage($sub->from($mark1CovOff), $buf->items[$pos]['glyph']);
+        $m1i = PHPOpenTypeLayout::coverage($sub->from($mark1CovOff), $buf->items[$pos]->glyph);
         if ($m1i < 0 || $pos === 0) {
             return false;
         }
         // The mark before it, as the lookup's flag skips but for its three ignore bits: both on the same base, or on
         // the same component of one ligature, or one of them a ligature itself.
         $prev = $buf->prev($gdef, $flag & ~0x000E, $markSet, $pos - 1);
-        if ($prev < 0 || $buf->items[$prev]['klass'] !== 3) {
+        if ($prev < 0 || $buf->items[$prev]->klass !== 3) {
             return false;
         }
-        $id1 = $buf->items[$pos]['ligId'];
-        $id2 = $buf->items[$prev]['ligId'];
-        $comp1 = $buf->items[$pos]['ligComp'];
-        $comp2 = $buf->items[$prev]['ligComp'];
+        $id1 = $buf->items[$pos]->ligId;
+        $id2 = $buf->items[$prev]->ligId;
+        $comp1 = $buf->items[$pos]->ligComp;
+        $comp2 = $buf->items[$prev]->ligComp;
         if ($id1 === $id2 ? $id1 !== 0 && $comp1 !== $comp2 : ! (($id1 > 0 && $comp1 === 0) || ($id2 > 0 && $comp2 === 0))) {
             return false;
         }
-        $m2i = PHPOpenTypeLayout::coverage($sub->from($mark2CovOff), $buf->items[$prev]['glyph']);
+        $m2i = PHPOpenTypeLayout::coverage($sub->from($mark2CovOff), $buf->items[$prev]->glyph);
         if ($m2i < 0) {
             return false;
         }
@@ -645,10 +646,10 @@ final class PHPGpos
         if (is_null($markAnchor) || is_null($baseAnchor)) {
             return false;
         }
-        $buf->items[$pos]['xOffset'] = $baseAnchor[0] - $markAnchor[0];
-        $buf->items[$pos]['yOffset'] = $baseAnchor[1] - $markAnchor[1];
-        $buf->items[$pos]['attachTo'] = $to - $pos;
-        $buf->items[$pos]['attachType'] = 1;
+        $buf->items[$pos]->xOffset = $baseAnchor[0] - $markAnchor[0];
+        $buf->items[$pos]->yOffset = $baseAnchor[1] - $markAnchor[1];
+        $buf->items[$pos]->attachTo = $to - $pos;
+        $buf->items[$pos]->attachType = 1;
         $pos++;
 
         return true;
@@ -704,7 +705,7 @@ final class PHPGpos
             if (is_null($covOff) || $covOff >= $sub->length) {
                 return false;
             }
-            $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+            $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]->glyph);
             if ($ci < 0) {
                 return false;
             }
@@ -717,7 +718,7 @@ final class PHPGpos
                     return false;
                 }
                 $classDef = $sub->from($cdOff);
-                $setIndex = PHPOpenTypeLayout::classDef($classDef, $buf->items[$pos]['glyph']);
+                $setIndex = PHPOpenTypeLayout::classDef($classDef, $buf->items[$pos]->glyph);
             } else {
                 $setCount = $sub->u16(4);
                 if (is_null($setCount)) {
@@ -793,7 +794,7 @@ final class PHPGpos
             if (is_null($covOff) || $covOff >= $sub->length) {
                 return false;
             }
-            $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]['glyph']);
+            $ci = PHPOpenTypeLayout::coverage($sub->from($covOff), $buf->items[$pos]->glyph);
             if ($ci < 0) {
                 return false;
             }
@@ -810,7 +811,7 @@ final class PHPGpos
                 $btClasses = $btOff < $sub->length ? $sub->from($btOff) : null;
                 $inClasses = $inOff < $sub->length ? $sub->from($inOff) : null;
                 $laClasses = $laOff < $sub->length ? $sub->from($laOff) : null;
-                $setIndex = PHPOpenTypeLayout::classDef($inClasses, $buf->items[$pos]['glyph']);
+                $setIndex = PHPOpenTypeLayout::classDef($inClasses, $buf->items[$pos]->glyph);
             } else {
                 $setCount = $sub->u16(4);
                 if (is_null($setCount)) {

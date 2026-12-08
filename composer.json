@@ -38,6 +38,7 @@
         "venusian-surface/engines": "self.version",
         "venusian-surface/gpu": "self.version",
         "venusian-surface/graphics": "self.version",
+        "venusian-surface/images": "self.version",
         "venusian-surface/nuts-and-bolts": "self.version",
         "venusian-surface/panels": "self.version",
         "venusian-surface/targets": "self.version",

@@ -5,6 +5,7 @@ declare(strict_types=1);
 use Surface\Contracts\Graphics\Painter;
 use Surface\Contracts\NutsAndBolts\FillRule;
 use Surface\Contracts\NutsAndBolts\GradientSpread;
+use Surface\Contracts\NutsAndBolts\ImageSampling;
 use Surface\Contracts\NutsAndBolts\StrokeCap;
 use Surface\Contracts\NutsAndBolts\StrokeJoin;
 use Surface\NutsAndBolts\Affine;
@@ -17,6 +18,7 @@ use Venusian\Topside\Tests\Fakes\Graphics\ForeignMatrix;
 use Venusian\Topside\Tests\Fakes\Graphics\ForeignSolid;
 use Venusian\Topside\Tests\Fakes\Graphics\ForeignStroke;
 use Venusian\Topside\Tests\Fakes\Graphics\ProgramReader;
+use Venusian\Topside\Tests\Fakes\Images\FakeImage;
 use Venusian\Topside\Tests\Fakes\Typography\BlankFace;
 use Venusian\Topside\Tests\Fakes\Typography\FakeTypesetter;
 
@@ -112,6 +114,34 @@ it('gives the program written here for a glyph run', function (string $driver): 
         ['leave'],
     ])
         ->and($picture->bounds())->toBe([1.0, -9.0, 45.0, 36.0]);
+})->with('recorders');
+
+it('gives the program written here for an image', function (string $driver): void {
+    $recorder = recorder($driver);
+    $image = new FakeImage(30, 20);
+
+    $root = $recorder->group()->add($recorder->record(fn (Painter $painter) => $painter
+        ->save()
+        ->transform(Affine::translation(16.0, 24.0))
+        ->image($image)
+        ->restore()
+        ->image($image, 0.25, ImageSampling::NEAREST, [1, 2, 3, 4])
+        ->image($image, 1.0, ImageSampling::SMOOTH)));
+
+    $reader = new ProgramReader();
+    $recorder->list($root)->read($reader);
+
+    expect($reader->log)->toBe([
+        ['enter', null, null, 1.0],
+        ['picture'],
+        ['save'],
+        ['transform', [1.0, 0.0, 0.0, 1.0, 16.0, 24.0]],
+        ['image', [30, 20], 1.0, null, null],
+        ['restore'],
+        ['image', [30, 20], 0.25, 'nearest', [1, 2, 3, 4]],
+        ['image', [30, 20], 1.0, 'smooth', null],
+        ['leave'],
+    ]);
 })->with('recorders');
 
 it('lets a run go with the picture that recorded it', function (): void {

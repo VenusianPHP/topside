@@ -4,5 +4,5 @@ namespace Surface\Contracts\Engines;
 
 use BackedEnum;
 
-/** What an engine can lack: a Capability or a GlyphCapability. */
+/** What an engine can lack: a Capability, a GlyphCapability or an ImageCapability. */
 interface EngineCapability extends BackedEnum {}

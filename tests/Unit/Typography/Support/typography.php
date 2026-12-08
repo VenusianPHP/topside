@@ -3,18 +3,31 @@
 declare(strict_types=1);
 
 use Surface\Contracts\NutsAndBolts\FillRule;
+use Surface\Contracts\NutsAndBolts\GlyphRun;
 use Surface\Contracts\Typography\LineBreaker;
 use Surface\Contracts\Typography\MaskDepth;
 use Surface\Contracts\Typography\Rasterizer;
 use Surface\Contracts\Typography\TextOrderer;
 use Surface\Contracts\Typography\Typesetter;
 use Surface\NutsAndBolts\BreakMemory;
+use Surface\NutsAndBolts\FontRequest;
+use Surface\NutsAndBolts\FontSource;
 use Surface\NutsAndBolts\GlyphMask;
 use Surface\NutsAndBolts\OutlineMemory;
+use Surface\Typography\Font;
+use Venusian\Topside\Tests\Fakes\HeldMemory;
+use Venusian\Topside\Tests\Fakes\Typography\BlankFace;
+use Venusian\Topside\Tests\Fakes\Typography\BlankFaceDriver;
+use Venusian\Topside\Tests\Fakes\Typography\CharShaper;
+use Venusian\Topside\Tests\Fakes\Typography\CharShaperDriver;
+use Venusian\Topside\Tests\Fakes\Typography\FakeCatalog;
+use Venusian\Topside\Tests\Fakes\Typography\FakeCatalogDriver;
+use Venusian\Topside\Tests\Fakes\Typography\HeldTypesetter;
+use Venusian\Topside\Tests\Fakes\Typography\SpaceLineBreakerDriver;
 
 /*
-| Helpers for the typesetter's and the rasterizer's tests: memory a test writes as literal bytes, as a face or a
-| breaker lends it, and readers of single values at chosen places. Every expected number is worked by hand.
+| Helpers for the typesetter's, the rasterizer's and the paragraphs' tests: memory a test writes as literal bytes, as a
+| face or a breaker lends it, readers of single values at chosen places, and a core that sets paragraphs over fakes. Every expected number is worked by hand.
 */
 
 /** The rasterizer the manager makes for the driver named. */
@@ -59,46 +72,41 @@ function typesetter(string $driver): Typesetter
 }
 
 /**
- * Memory of its own holding $bytes, and its address; the memory lives as long as the CData.
+ * Memory of its own holding $bytes, and its address.
  *
- * @return array{FFI\CData, int}
+ * @return array{HeldMemory, int}
  */
 function heldBytes(string $bytes): array
 {
-    $ffi = FFI::cdef();
-    $memory = $ffi->new('uint8_t['.max(1, strlen($bytes)).']');
-    FFI::memcpy($memory, $bytes, strlen($bytes));
+    $memory = new HeldMemory($bytes);
 
-    return [$memory, $ffi->cast('uintptr_t', $ffi->cast('uint8_t*', FFI::addr($memory)))->cdata];
+    return [$memory, $memory->address];
 }
 
 /** A value of a C type at an address. */
 function valueAt(int $address, string $type): int|float
 {
-    $ffi = FFI::cdef();
-    $integer = $ffi->new('uintptr_t');
-    $integer->cdata = $address;
+    [$format, $bytes] = match ($type) {
+        'uint8_t' => ['C', 1],
+        'uint16_t' => ['S', 2],
+        'uint32_t' => ['L', 4],
+        'int32_t' => ['l', 4],
+        'double' => ['d', 8],
+    };
 
-    return $ffi->cast("{$type}*", $integer)[0];
+    return unpack($format, bytesAt($address, $bytes))[1];
 }
 
 /** The bytes at an address, copied out. */
 function bytesAt(int $address, int $length): string
 {
-    $ffi = FFI::cdef();
-    $integer = $ffi->new('uintptr_t');
-    $integer->cdata = $address;
-
-    return $length > 0 ? FFI::string($ffi->cast('uint8_t*', $integer), $length) : '';
+    return HeldMemory::read($address, $length);
 }
 
-/** Writes one byte at an address. */
+/** Writes one byte at the address of memory a test holds. */
 function writeByte(int $address, int $value): void
 {
-    $ffi = FFI::cdef();
-    $integer = $ffi->new('uintptr_t');
-    $integer->cdata = $address;
-    $ffi->cast('uint8_t*', $integer)[0] = $value;
+    HeldMemory::write($address, chr($value));
 }
 
 /**
@@ -146,4 +154,68 @@ function breakPoints(string $bytes): BreakMemory
     [$memory, $at] = heldBytes($bytes);
 
     return new BreakMemory($at, strlen($bytes), (object) ['memory' => $memory]);
+}
+
+/**
+ * A core whose managers give these fakes, with topside's own typesetter, rasterizer and text orderer of $driver.
+ *
+ * @param array<string, array{FontSource, list<array{int, int}>, FontRequest}> $catalog the catalog's faces, by family
+ * @param array<string, BlankFace> $faces by source key
+ * @param list<string> $ligatures
+ */
+function paragraphApp(string $driver, array $catalog = [], array $faces = [], array $ligatures = [], int $kept = 512): CharShaper
+{
+    if ($driver === 'c' && ! extension_loaded('letters')) {
+        test()->markTestSkipped('The letters extension is not loaded.');
+    }
+    topside(['typography' => [
+        'catalog' => 'fake', 'shaper' => 'chars', 'face' => 'blank', 'breaker' => 'space',
+        'typesetter' => 'held', 'rasterizer' => $driver, 'orderer' => $driver, 'kept' => $kept,
+    ]]);
+    $fake = new FakeCatalog();
+    if ($catalog !== []) {
+        $fake->faces = $catalog;
+    }
+    $advances = ['Sans' => 10.0, 'Han' => 20.0, 'Bits' => 8.0, 'Wide' => 30.0, 'Flat' => 0.0];
+    $shaped = [];
+    foreach ($fake->faces as $family => [$source, $ranges]) {
+        $shaped[$source->key()] = [$ranges, $advances[$family] ?? 10.0];
+    }
+    $shaper = new CharShaper($shaped, $ligatures);
+    app('typography.catalogs')->extend('fake', fn () => new FakeCatalogDriver($fake));
+    app('typography.shapers')->extend('chars', fn () => new CharShaperDriver($shaper));
+    app('typography.faces')->extend('blank', fn () => new BlankFaceDriver(null, $faces));
+    app('typography.breakers')->extend('space', fn () => new SpaceLineBreakerDriver());
+    app('typography.typesetters')->extend('held', fn () => new HeldTypesetter(app('typography.typesetters')->driver($driver)));
+
+    return $shaper;
+}
+
+/** @return list<array{int, float, float}> Each glyph of the run: its number, and its origin's x and y. */
+function placedGlyphs(GlyphRun $run): array
+{
+    $m = $run->memory();
+    $glyphs = [];
+    for ($i = 0; $i < $m->count; $i++) {
+        $glyphs[] = [valueAt($m->glyphs + 4 * $i, 'uint32_t'), valueAt($m->positions + 16 * $i, 'double'), valueAt($m->positions + 16 * $i + 8, 'double')];
+    }
+
+    return $glyphs;
+}
+
+/** Each line's glyph numbers, as characters, run by run in the order they are drawn. */
+function drawnText(array $lines): array
+{
+    return array_map(
+        static fn ($line): array => array_map(
+            static fn (GlyphRun $run): string => implode('', array_map(static fn (array $g): string => $g[0] === 0 ? '?' : mb_chr($g[0], 'UTF-8'), placedGlyphs($run))),
+            $line->runs,
+        ),
+        $lines,
+    );
+}
+
+function sans(float $size = 16.0): Font
+{
+    return new Font(new FontRequest(['Sans']), $size);
 }

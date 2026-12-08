@@ -10,7 +10,6 @@ use Surface\Contracts\Typography\ShapedRun;
 use Surface\Contracts\Typography\TextDirection;
 use Surface\Contracts\Typography\TypographyException;
 use Surface\NutsAndBolts\FontSource;
-use Surface\Typography\Drivers\PHP\PHPMemory;
 
 function makeShaper(string $driver): FontShaper
 {
@@ -96,7 +95,7 @@ function otLayoutTable(array $features, array $lookups, string $script = 'DFLT')
 }
 
 /**
- * Unpacks a ShapedRun's contiguous memory arrays via FFI::string.
+ * Unpacks a ShapedRun's contiguous memory arrays.
  *
  * @return array{glyphs: list<int>, clusters: list<int>, xAdvances: list<int>, yAdvances: list<int>, xOffsets: list<int>, yOffsets: list<int>}
  */
@@ -110,12 +109,12 @@ function unpackRun(ShapedRun $run): array
     $bytes = $n * 4;
 
     return [
-        'glyphs' => array_values(unpack('L*', FFI::string(PHPMemory::at($m->glyphs, 'uint8_t'), $bytes))),
-        'clusters' => array_values(unpack('L*', FFI::string(PHPMemory::at($m->clusters, 'uint8_t'), $bytes))),
-        'xAdvances' => array_values(unpack('l*', FFI::string(PHPMemory::at($m->xAdvances, 'uint8_t'), $bytes))),
-        'yAdvances' => array_values(unpack('l*', FFI::string(PHPMemory::at($m->yAdvances, 'uint8_t'), $bytes))),
-        'xOffsets' => array_values(unpack('l*', FFI::string(PHPMemory::at($m->xOffsets, 'uint8_t'), $bytes))),
-        'yOffsets' => array_values(unpack('l*', FFI::string(PHPMemory::at($m->yOffsets, 'uint8_t'), $bytes))),
+        'glyphs' => array_values(unpack('L*', bytesAt($m->glyphs, $bytes))),
+        'clusters' => array_values(unpack('L*', bytesAt($m->clusters, $bytes))),
+        'xAdvances' => array_values(unpack('l*', bytesAt($m->xAdvances, $bytes))),
+        'yAdvances' => array_values(unpack('l*', bytesAt($m->yAdvances, $bytes))),
+        'xOffsets' => array_values(unpack('l*', bytesAt($m->xOffsets, $bytes))),
+        'yOffsets' => array_values(unpack('l*', bytesAt($m->yOffsets, $bytes))),
     ];
 }
 
@@ -131,12 +130,12 @@ function assertRunsIdentical(ShapedRun $a, ShapedRun $b): void
         return;
     }
     $len = $ma->count * 4;
-    expect(FFI::memcmp(PHPMemory::at($ma->glyphs, 'uint8_t'), PHPMemory::at($mb->glyphs, 'uint8_t'), $len))->toBe(0)
-        ->and(FFI::memcmp(PHPMemory::at($ma->clusters, 'uint8_t'), PHPMemory::at($mb->clusters, 'uint8_t'), $len))->toBe(0)
-        ->and(FFI::memcmp(PHPMemory::at($ma->xAdvances, 'uint8_t'), PHPMemory::at($mb->xAdvances, 'uint8_t'), $len))->toBe(0)
-        ->and(FFI::memcmp(PHPMemory::at($ma->yAdvances, 'uint8_t'), PHPMemory::at($mb->yAdvances, 'uint8_t'), $len))->toBe(0)
-        ->and(FFI::memcmp(PHPMemory::at($ma->xOffsets, 'uint8_t'), PHPMemory::at($mb->xOffsets, 'uint8_t'), $len))->toBe(0)
-        ->and(FFI::memcmp(PHPMemory::at($ma->yOffsets, 'uint8_t'), PHPMemory::at($mb->yOffsets, 'uint8_t'), $len))->toBe(0);
+    expect(bytesAt($ma->glyphs, $len))->toBe(bytesAt($mb->glyphs, $len))
+        ->and(bytesAt($ma->clusters, $len))->toBe(bytesAt($mb->clusters, $len))
+        ->and(bytesAt($ma->xAdvances, $len))->toBe(bytesAt($mb->xAdvances, $len))
+        ->and(bytesAt($ma->yAdvances, $len))->toBe(bytesAt($mb->yAdvances, $len))
+        ->and(bytesAt($ma->xOffsets, $len))->toBe(bytesAt($mb->xOffsets, $len))
+        ->and(bytesAt($ma->yOffsets, $len))->toBe(bytesAt($mb->yOffsets, $len));
 }
 
 function buildRichShapingFont(): string

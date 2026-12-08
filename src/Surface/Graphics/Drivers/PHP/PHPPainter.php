@@ -5,6 +5,8 @@ namespace Surface\Graphics\Drivers\PHP;
 use Surface\Contracts\Graphics\Painter;
 use Surface\Contracts\NutsAndBolts\FillRule;
 use Surface\Contracts\NutsAndBolts\GlyphRun;
+use Surface\Contracts\NutsAndBolts\Image;
+use Surface\Contracts\NutsAndBolts\ImageSampling;
 use Surface\Contracts\NutsAndBolts\Matrix;
 use Surface\Contracts\NutsAndBolts\Outline;
 use Surface\Contracts\NutsAndBolts\Paint;
@@ -39,10 +41,14 @@ final class PHPPainter implements Painter
 
     public const int GLYPHS = 6;
 
-    /** @var list<array{0: int, 1?: mixed, 2?: mixed, 3?: mixed}> */
+    public const int IMAGE = 7;
+
+    /** @var list<array{0: int, 1?: mixed, 2?: mixed, 3?: mixed, 4?: mixed}> */
     private array $calls = [];
 
     private bool $glyphs = false;
+
+    private bool $images = false;
 
     public function __construct(private readonly int $maker, private readonly PHPBlocks $blocks) {}
 
@@ -120,7 +126,16 @@ final class PHPPainter implements Painter
         return $this;
     }
 
-    /** @return list<array{0: int, 1?: mixed, 2?: mixed, 3?: mixed}> */
+    /** An image is kept as it is handed: its pixels do not change, so nothing is copied, converted or measured. */
+    public function image(Image $image, float $opacity = 1.0, ?ImageSampling $sampling = null, ?array $part = null): static
+    {
+        $this->images = true;
+        $this->calls[] = [self::IMAGE, $image, $opacity, $sampling, $part];
+
+        return $this;
+    }
+
+    /** @return list<array{0: int, 1?: mixed, 2?: mixed, 3?: mixed, 4?: mixed}> */
     public function calls(): array
     {
         return $this->calls;
@@ -130,5 +145,11 @@ final class PHPPainter implements Painter
     public function holdsGlyphs(): bool
     {
         return $this->glyphs;
+    }
+
+    /** Whether image() was called. */
+    public function holdsImages(): bool
+    {
+        return $this->images;
     }
 }

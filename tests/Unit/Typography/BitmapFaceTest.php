@@ -318,5 +318,5 @@ it('sets a text in a bitmap face end to end, its run drawn from the font\'s pixe
         ->and(maskBox($mask))->toBe([1, 3, 6, 5])
         ->and([pixelAt($mask, 0, 0), pixelAt($mask, 1, 0), pixelAt($mask, 1, 1), pixelAt($mask, 4, 4), pixelAt($mask, 5, 4)])->toBe([255, 0, 255, 255, 255])
         ->and(strikeRefusal(fn () => Typography::set('A', new Font(new FontRequest(['TopsidePixels']), 11.0))))
-        ->toBe("The face {$path}#0 has the sizes 10, 12, not 11.");
+        ->toBe("The face {$path}#0 has the sizes 10, 12, not 11. Bytes 0 up to 1 are in that font.");
 })->with(['c', 'php']);

@@ -399,13 +399,7 @@ describe('the c and php face drivers', function (): void {
                 return 1;
             }
         };
-        $maskBytes = static function (GlyphMask $mask): string {
-            $ffi = FFI::cdef();
-            $at = $ffi->new('uintptr_t');
-            $at->cdata = $mask->address;
-
-            return FFI::string($ffi->cast('uint8_t*', $at), $mask->height * $mask->stride);
-        };
+        $maskBytes = static fn (GlyphMask $mask): string => bytesAt($mask->address, $mask->height * $mask->stride);
 
         try {
             $source = new FontSource($path);

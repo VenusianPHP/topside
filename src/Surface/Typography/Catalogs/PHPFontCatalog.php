@@ -9,6 +9,7 @@ use Surface\Contracts\Typography\TypographyException;
 use Surface\NutsAndBolts\FontRequest;
 use Surface\NutsAndBolts\FontSource;
 use Surface\Typography\Drivers\PHP\PHPCmap;
+use Surface\Typography\Drivers\PHP\PHPCoverage;
 use Surface\Typography\Drivers\PHP\PHPFontBytes;
 use Surface\Typography\Drivers\PHP\PHPName;
 use Surface\Typography\Drivers\PHP\PHPSbit;
@@ -34,7 +35,7 @@ final class PHPFontCatalog implements FontCatalog
      *     wghtMin: float,
      *     wghtDef: float,
      *     wghtMax: float,
-     *     ranges: list<array{int, int}>,
+     *     coverage: ?PHPCoverage,
      *     sizes: list<int>
      * }>
      */
@@ -104,7 +105,7 @@ final class PHPFontCatalog implements FontCatalog
         $nFamilies = count($wanted);
         $rows = [];
         foreach ($this->entries as $idx => $entry) {
-            if (! PHPCmap::rangesHave($entry['ranges'], $codepoint)) {
+            if ($entry['coverage']?->has($codepoint) !== true) {
                 continue;
             }
             $rank = array_search($entry['familyLower'], $wanted, true);
@@ -144,11 +145,11 @@ final class PHPFontCatalog implements FontCatalog
             }
         }
         try {
-            $bytes = self::read($source->path);
-            if (is_null($bytes)) {
+            $file = PHPFontBytes::read($source->path);
+            if (is_null($file)) {
                 throw new TypographyException("The file {$source->path} could not be opened.");
             }
-            $sfnt = PHPSfnt::open(PHPFontBytes::of($bytes), $source->index);
+            $sfnt = PHPSfnt::open($file, $source->index);
             $macStyle = self::macStyle($sfnt);
             $family = PHPName::family($sfnt);
             [$weight, $slant] = self::extractWeightSlant($sfnt, $macStyle);
@@ -186,11 +187,11 @@ final class PHPFontCatalog implements FontCatalog
 
             return;
         }
-        $bytes = self::read($path);
-        if (is_null($bytes)) {
+        $file = PHPFontBytes::read($path);
+        if (is_null($file)) {
             throw new TypographyException("The file {$path} could not be opened.");
         }
-        $this->addBytes($path, $bytes, true);
+        $this->addBytes($path, $file, true);
     }
 
     /**
@@ -226,9 +227,9 @@ final class PHPFontCatalog implements FontCatalog
                     $this->addDir($child, $walk);
                 }
             } elseif ($type === 0100000) {
-                $bytes = self::read($child);
-                if (! is_null($bytes)) {
-                    $this->addBytes($child, $bytes, false);
+                $file = PHPFontBytes::read($child);
+                if (! is_null($file)) {
+                    $this->addBytes($child, $file, false);
                 }
             }
         }
@@ -241,9 +242,8 @@ final class PHPFontCatalog implements FontCatalog
      * is no OpenType font or collection, or a collection whose bytes cannot hold the faces it says it has, is refused
      * when it was given ($strict) and passed over when it was found in a directory.
      */
-    private function addBytes(string $path, string $bytes, bool $strict): void
+    private function addBytes(string $path, PHPFontBytes $file, bool $strict): void
     {
-        $file = PHPFontBytes::of($bytes);
         $magic = $file->u32(0);
         if (is_null($magic) || ! in_array($magic, [0x00010000, 0x4F54544F, 0x74727565, 0x74797031, 0x74746366], true)) {
             if ($strict) {
@@ -298,7 +298,6 @@ final class PHPFontCatalog implements FontCatalog
             } catch (TypographyException) {
                 $hasWght = false;
             }
-            $cmap = PHPCmap::read($sfnt);
             $this->entries[] = [
                 'path' => $path,
                 'index' => $i,
@@ -310,23 +309,10 @@ final class PHPFontCatalog implements FontCatalog
                 'wghtMin' => $wghtMin,
                 'wghtDef' => $wghtDef,
                 'wghtMax' => $wghtMax,
-                'ranges' => is_null($cmap) ? [] : $cmap->ranges(),
+                'coverage' => PHPCmap::read($sfnt)?->coverage(),
                 'sizes' => $sizes,
             ];
         }
-    }
-
-    /** The bytes of the file at a path, read through PHP's streams; null when it cannot be opened. */
-    private static function read(string $path): ?string
-    {
-        $stream = self::quietly(static fn (): mixed => fopen($path, 'rb'));
-        if ($stream === false) {
-            return null;
-        }
-        $bytes = self::quietly(static fn (): string|false => stream_get_contents($stream));
-        fclose($stream);
-
-        return $bytes === false ? '' : $bytes;
     }
 
     /**

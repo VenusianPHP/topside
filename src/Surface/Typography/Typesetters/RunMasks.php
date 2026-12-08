@@ -9,14 +9,14 @@ use Surface\Contracts\Typography\Rasterizer;
 use Surface\Contracts\Typography\TypographyException;
 use Surface\NutsAndBolts\GlyphMask;
 use Surface\NutsAndBolts\OutlineMemory;
-use Surface\Typography\Drivers\PHP\PHPMemory;
 use WeakMap;
 
 /**
  * A run's coverage put together over a rasterizer's calls, for a typesetter that makes no native call for it: each
  * glyph's coverage made by cover() or enlarge() and kept, image() once, add() once for each glyph. It keeps each
  * glyph's coverage and each run's image under a bound of bytes, the least recently used out first. Its steps are
- * the c typesetter's, in the same order, so the image's bytes are the same.
+ * the c typesetter's, in the same order, so the image's bytes are the same. It reads no memory: the typesetter that
+ * placed the run answers its glyphs, one at a time.
  */
 final class RunMasks
 {
@@ -46,13 +46,14 @@ final class RunMasks
      * to the em, its origin on a quarter of a pixel along the line and a whole one across it; each glyph with kept
      * pixels enlarged on a whole pixel both ways.
      *
+     * @param Closure(int): array{int, float, float} $at a glyph of the run by its place: its number and its origin
      * @param object $keep what the glyphs are kept in, which names them in the keys
      * @param Closure(int): ?OutlineMemory $outline a glyph's kept outline, for a face with outlines
      * @param Closure(int): ?GlyphMask $pixels a glyph's kept pixels at the run's size, for a face without
      *
      * @throws TypographyException When the rasterizer refuses.
      */
-    public function mask(GlyphRun $run, object $keep, bool $outlines, Closure $outline, Closure $pixels, float $scale, MaskDepth $depth): GlyphMask
+    public function mask(GlyphRun $run, Closure $at, object $keep, bool $outlines, Closure $outline, Closure $pixels, float $scale, MaskDepth $depth): GlyphMask
     {
         $size = $run->size();
         $memory = $run->memory();
@@ -66,9 +67,7 @@ final class RunMasks
         $left = $top = $right = $bottom = 0;
         $keepSerial = $this->serialOf($keep);
         for ($i = 0; $i < $memory->count; $i++) {
-            $glyph = PHPMemory::unsigned($memory->glyphs + 4 * $i, 4);
-            $px = PHPMemory::at($memory->positions + 16 * $i, 'double')[0];
-            $py = PHPMemory::at($memory->positions + 16 * $i + 8, 'double')[0];
+            [$glyph, $px, $py] = $at($i);
             if ($outlines) {
                 $kept = $outline($glyph);
                 if (is_null($kept) || $kept->points === 0) {

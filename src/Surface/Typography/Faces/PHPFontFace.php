@@ -214,7 +214,7 @@ final class PHPFontFace implements FontFace
         if (is_null($pixels)) {
             return null;
         }
-        $memory = PHPMemory::bytes($pixels['pixels']);
+        $memory = $pixels['pixels'];
 
         return new GlyphMask(
             PHPMemory::first($memory, 'uint8_t'), $pixels['width'], $pixels['height'], $pixels['width'],

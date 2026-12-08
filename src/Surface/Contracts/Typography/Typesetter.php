@@ -22,12 +22,21 @@ interface Typesetter
     /** @return list<array{int, int}> The byte ranges whose glyph is 0: characters the face lacks. */
     public function missing(ShapedRun $run): array;
 
+    /**
+     * The first byte of the cluster that holds byte $at, and the byte after its last.
+     *
+     * @return array{int, int}
+     *
+     * @throws TypographyException When $at does not lie in the run's bytes.
+     */
+    public function cluster(ShapedRun $run, int $at): array;
+
     /** How far the glyphs that came from bytes $from up to $to advance, in drawing units. */
     public function advance(ShapedRun $run, int $from, int $to): float;
 
     /**
-     * Memory of one byte for each byte of a paragraph, for a line breaker to write its break points into; it lasts as
-     * long as what it answers is held.
+     * Memory of one byte for each byte of a paragraph, for a line breaker to write its break points into, or
+     * its caret stops or word boundaries; it lasts as long as what it answers is held.
      */
     public function breakMemory(int $length): BreakMemory;
 
@@ -45,6 +54,40 @@ interface Typesetter
      *                             is not a number above 0.
      */
     public function fit(string $text, array $runs, BreakMemory $breaks, BreakValues $values, float $width): array;
+
+    /**
+     * How far the caret stop at byte $at lies past byte $from, along the text, in drawing units. A cluster's advance is
+     * shared equally among its characters, and a byte inside a character of a cluster is taken as the character's first.
+     *
+     * @param BreakMemory $stops the paragraph's caret stops
+     * @param int $stop the byte value that says a caret may stand after that byte
+     *
+     * @throws TypographyException When $from and $at are not bytes of the run with $from first, or the memory holds
+     *                             fewer bytes than the run's last.
+     */
+    public function reach(ShapedRun $run, int $from, int $at, BreakMemory $stops, int $stop): float;
+
+    /**
+     * The caret stop nearest a point $distance past byte $from, along the text, within bytes $from up to $to, and
+     * whether the point lies in the character after that stop. A character the range cuts answers its own stop, outside
+     * the range.
+     *
+     * @return array{int, bool}
+     *
+     * @throws TypographyException When the bytes are not a range of the run's, $distance is not a number, or the memory
+     *                             holds fewer bytes than the run's last.
+     */
+    public function stop(ShapedRun $run, int $from, int $to, float $distance, BreakMemory $stops, int $stop): array;
+
+    /**
+     * The caret stop at or before byte $at, the one before that, and the one after $at, each held within 0 and the
+     * memory's length; or, handed a paragraph's word boundaries, the boundaries.
+     *
+     * @return array{int, int, int}
+     *
+     * @throws TypographyException When $at is not within 0 and the memory's length.
+     */
+    public function around(BreakMemory $stops, int $stop, int $at): array;
 
     /** The glyphs that came from a byte range, as a run of $face at $size whose first glyph's origin is ($x, $y). */
     public function place(ShapedRun $run, int $from, int $to, FontFace $face, float $size, float $x, float $y): GlyphRun;

@@ -35,6 +35,12 @@ final class CFrameManifest
         return $this->root->native->holdsGlyphs();
     }
 
+    /** Whether a picture in the tree recorded an image: the store walks it. */
+    public function images(): bool
+    {
+        return $this->root->native->holdsImages();
+    }
+
     /** @return list<array{float, float, float, float}> x, y, width, height */
     public function changed(): array
     {

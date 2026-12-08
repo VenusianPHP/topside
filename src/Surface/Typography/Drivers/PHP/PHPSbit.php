@@ -2,6 +2,7 @@
 
 namespace Surface\Typography\Drivers\PHP;
 
+use FFI\CData;
 use Surface\Contracts\Typography\TypographyException;
 
 /**
@@ -71,7 +72,7 @@ final class PHPSbit
      * Glyph $glyph's pixels at size $size (an index of $sizes): its width, height, left, top (y down), the value of
      * full coverage, and its pixels a byte each with the font's values; null for a glyph with none.
      *
-     * @return array{width: int, height: int, left: int, top: int, full: int, pixels: string}|null
+     * @return array{width: int, height: int, left: int, top: int, full: int, pixels: CData}|null
      *
      * @throws TypographyException When the glyph's image does not hold what is read from it, or is in color.
      */

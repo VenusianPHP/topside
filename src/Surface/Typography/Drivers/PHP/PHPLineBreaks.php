@@ -2,9 +2,13 @@
 
 namespace Surface\Typography\Drivers\PHP;
 
+use FFI;
+use FFI\CData;
+
 /**
  * Line breaking: the rules of UAX #14 in their order, LB2 to LB31, at the Unicode version of PHPUnicodeTables, with no
- * tailoring, each at the place between two units of rule LB9. The same steps as the c line breaker, in PHP.
+ * tailoring, each at the place between two units of rule LB9. The units lie in FFI memory, read where they lie, and each
+ * break is written where it goes.
  */
 final class PHPLineBreaks
 {
@@ -29,120 +33,140 @@ final class PHPLineBreaks
 
     private const array IDEOGRAPHIC = ['ID' => true, 'EB' => true, 'EM' => true];
 
-    /** A unit flag beside PHPUnicodeTables' LB_ flags: the unit's last code point is a zero width joiner (LB8a). */
-    private const int JOINED = 0x80;
+    /** uint32_t[]: the byte each unit's last code point ends at. */
+    private readonly CData $lasts;
+
+    /** uint32_t[]: each unit's first code point; U+0041 for a unit of rule LB10. */
+    private readonly CData $cps;
+
+    /** uint8_t[]: each unit's number in PHPUnicodeTables::LINE_CLASSES. */
+    private readonly CData $kinds;
+
+    /** uint8_t[]: 1 for a unit whose last code point is a zero width joiner (LB8a). */
+    private readonly CData $joined;
+
+    /** How many units the text has. */
+    private readonly int $count;
 
     /**
-     * One byte for each byte of UTF-8 text: a break between two code points is written at the last byte of the first;
-     * every other byte of a code point is NONE, and the text's last byte is MUST (rule LB3). The text must be UTF-8.
+     * Writes one byte for each byte of UTF-8 text: a break between two code points at the last byte of the first, NONE at
+     * every other byte of a code point, and MUST at the text's last byte (rule LB3). The text must be UTF-8.
      */
-    public static function of(string $text): string
+    public static function write(string $text, CData $out): void
+    {
+        if ($text === '') {
+            return;
+        }
+        FFI::memset($out, self::NONE, strlen($text));
+        (new self($text))->breaks($out);
+    }
+
+    /**
+     * Reads the units of rule LB9: a combining mark (CM) or zero width joiner (ZWJ) joins the unit before it, and takes
+     * its class, unless that unit is BK, CR, LF, NL, SP or ZW; then it is a unit of its own, of class AL with the
+     * properties of U+0041 (rule LB10), which later marks join.
+     */
+    private function __construct(string $text)
     {
         $length = strlen($text);
-        if ($length === 0) {
-            return '';
+        $lasts = PHPMemory::owned('uint32_t', $length);
+        $cps = PHPMemory::owned('uint32_t', $length);
+        $kinds = PHPMemory::owned('uint8_t', $length);
+        $joined = PHPMemory::owned('uint8_t', $length);
+        $table = PHPClasses::lines();
+        $count = 0;
+        for ($at = 0; $at < $length;) {
+            $cp = PHPSegments::take($text, $at);
+            $kind = $table[$cp];
+            $class = PHPUnicodeTables::LINE_CLASSES[$kind][0];
+            if ($class === 'CM' || $class === 'ZWJ') {
+                if ($count > 0) {
+                    $base = PHPUnicodeTables::LINE_CLASSES[$kinds[$count - 1]][0];
+                    if (! isset(self::HARD[$base]) && $base !== 'SP' && $base !== 'ZW') {
+                        $lasts[$count - 1] = $at - 1;
+                        $joined[$count - 1] = $class === 'ZWJ' ? 1 : 0;
+
+                        continue;
+                    }
+                }
+                $cp = 0x41;
+                $kind = 0;
+            }
+            $lasts[$count] = $at - 1;
+            $cps[$count] = $cp;
+            $kinds[$count] = $kind;
+            $joined[$count] = $class === 'ZWJ' ? 1 : 0;
+            $count++;
         }
-        $out = str_repeat(chr(self::NONE), $length);
-        $units = self::units($text);
-        $count = count($units);
-        $state = [
-            'before_spaces' => $units[0]['class'] === 'SP' ? -1 : 0,
-            'regional' => $units[0]['class'] === 'RI' ? 1 : 0,
-            'numeric' => $units[0]['class'] === 'NU',
-            'numeric_closed' => false,
-        ];
-        for ($k = 1; $k < $count; $k++) {
-            $c = $units[$k]['class'];
-            $numeric = $c === 'NU' || (($c === 'SY' || $c === 'IS') && $state['numeric']);
-            $out[$units[$k - 1]['last']] = chr(self::before($units, $count, $k, $state));
-            $state['numeric_closed'] = ($c === 'CL' || $c === 'CP') && $state['numeric'];
-            $state['numeric'] = $numeric;
-            $state['regional'] = $c === 'RI' ? $state['regional'] + 1 : 0;
+        $this->lasts = $lasts;
+        $this->cps = $cps;
+        $this->kinds = $kinds;
+        $this->joined = $joined;
+        $this->count = $count;
+    }
+
+    private function breaks(CData $out): void
+    {
+        $first = $this->class(0);
+        $spaces = $first === 'SP' ? -1 : 0;
+        $regional = $first === 'RI';
+        $numeric = $first === 'NU';
+        $closed = false;
+        for ($k = 1; $k < $this->count; $k++) {
+            $out[$this->lasts[$k - 1]] = $this->before($k, $spaces, $regional, $numeric, $closed);
+            $c = $this->class($k);
+            $closed = ($c === 'CL' || $c === 'CP') && $numeric;
+            $numeric = $c === 'NU' || (($c === 'SY' || $c === 'IS') && $numeric);
+            $regional = $c === 'RI' && ! $regional;
             if ($c !== 'SP') {
-                $state['before_spaces'] = $k;
+                $spaces = $k;
             }
         }
         // LB3: always break at the end of text.
-        $out[$units[$count - 1]['last']] = chr(self::MUST);
-
-        return $out;
+        $out[$this->lasts[$this->count - 1]] = self::MUST;
     }
 
-    /**
-     * The units of rule LB9: a combining mark (CM) or zero width joiner (ZWJ) joins the unit before it, and takes its
-     * class, unless that unit is BK, CR, LF, NL, SP or ZW; then it is a unit of its own, of class AL with the
-     * properties of U+0041 (rule LB10), which later marks join.
-     *
-     * @return list<array{last: int, cp: int, class: string, flags: int}>
-     */
-    private static function units(string $text): array
+    /** A unit's Line_Break class. */
+    private function class(int $k): string
     {
-        $units = [];
-        $length = strlen($text);
-        $at = 0;
-        while ($at < $length) {
-            $b = ord($text[$at]);
-            if ($b < 0x80) {
-                $cp = $b;
-                $at += 1;
-            } elseif ($b < 0xE0) {
-                $cp = (($b & 0x1F) << 6) | (ord($text[$at + 1]) & 0x3F);
-                $at += 2;
-            } elseif ($b < 0xF0) {
-                $cp = (($b & 0x0F) << 12) | ((ord($text[$at + 1]) & 0x3F) << 6) | (ord($text[$at + 2]) & 0x3F);
-                $at += 3;
-            } else {
-                $cp = (($b & 0x07) << 18) | ((ord($text[$at + 1]) & 0x3F) << 12)
-                    | ((ord($text[$at + 2]) & 0x3F) << 6) | (ord($text[$at + 3]) & 0x3F);
-                $at += 4;
-            }
-            [$class, $flags] = PHPUnicodeTables::lineBreak($cp);
-            $joined = $class === 'ZWJ' ? self::JOINED : 0;
-            if ($class === 'CM' || $class === 'ZWJ') {
-                $last = count($units) - 1;
-                if ($last >= 0 && ! isset(self::HARD[$units[$last]['class']]) && $units[$last]['class'] !== 'SP' && $units[$last]['class'] !== 'ZW') {
-                    $units[$last]['last'] = $at - 1;
-                    $units[$last]['flags'] = ($units[$last]['flags'] & ~self::JOINED) | $joined;
+        return PHPUnicodeTables::LINE_CLASSES[$this->kinds[$k]][0];
+    }
 
-                    continue;
-                }
-                $cp = 0x41;
-                $class = 'AL';
-                $flags = 0;
-            }
-            $units[] = ['last' => $at - 1, 'cp' => $cp, 'class' => $class, 'flags' => $flags | $joined];
-        }
-
-        return $units;
+    /** Whether a unit has an LB_ flag. */
+    private function has(int $k, int $flag): bool
+    {
+        return (PHPUnicodeTables::LINE_CLASSES[$this->kinds[$k]][1] & $flag) !== 0;
     }
 
     /** Whether a unit is AK, AS or U+25CC DOTTED CIRCLE: the [◌] of rule LB28a is that one character. */
-    private static function aksara(array $unit): bool
+    private function aksara(int $k): bool
     {
-        return $unit['class'] === 'AK' || $unit['class'] === 'AS' || $unit['cp'] === 0x25CC;
+        $class = $this->class($k);
+
+        return $class === 'AK' || $class === 'AS' || $this->cps[$k] === 0x25CC;
     }
 
     /** Whether a unit is $EastAsian of rules LB19a and LB30: East_Asian_Width F, W or H. */
-    private static function eastAsian(array $unit): bool
+    private function eastAsian(int $k): bool
     {
-        return ($unit['flags'] & PHPUnicodeTables::LB_EAST_ASIAN) !== 0;
+        return $this->has($k, PHPUnicodeTables::LB_EAST_ASIAN);
     }
 
     /**
-     * What the place before unit k is (rules LB4 to LB31), given what came before it.
+     * What the place before unit $k is (rules LB4 to LB31), given what came before it.
      *
-     * @param list<array{last: int, cp: int, class: string, flags: int}> $units
-     * @param array{before_spaces: int, regional: int, numeric: bool, numeric_closed: bool} $s
+     * @param int $p the last unit before it that is no space; -1 for none
+     * @param bool $regional whether an odd number of regional indicators end there
+     * @param bool $numeric whether a number ends there, by rule LB25
+     * @param bool $closed whether a number and its closing punctuation do
      */
-    private static function before(array $units, int $count, int $k, array $s): int
+    private function before(int $k, int $p, bool $regional, bool $numeric, bool $closed): int
     {
-        $prev = $units[$k - 1];
-        $cur = $units[$k];
-        $a = $prev['class'];
-        $b = $cur['class'];
-        $p = $s['before_spaces'];
-        $pc = $p < 0 ? '' : $units[$p]['class'];
-        $next = $k + 1 < $count ? $units[$k + 1]['class'] : '';
+        $count = $this->count;
+        $a = $this->class($k - 1);
+        $b = $this->class($k);
+        $pc = $p < 0 ? '' : $this->class($p);
+        $next = $k + 1 < $count ? $this->class($k + 1) : '';
 
         // LB4, LB5: mandatory breaks.
         if ($a === 'BK') {
@@ -163,7 +187,7 @@ final class PHPLineBreaks
             return self::MAY;
         }
         // LB8a: ZWJ ×.
-        if ($prev['flags'] & self::JOINED) {
+        if ($this->joined[$k - 1] === 1) {
             return self::NONE;
         }
         // LB11, LB12, LB12a.
@@ -178,12 +202,12 @@ final class PHPLineBreaks
             return self::NONE;
         }
         // LB15a: (sot | BK | CR | LF | NL | OP | QU | GL | SP | ZW) [\p{Pi}&QU] SP* ×.
-        if ($pc === 'QU' && ($units[$p]['flags'] & PHPUnicodeTables::LB_INITIAL)
-            && ($p === 0 || in_array($units[$p - 1]['class'], ['BK', 'CR', 'LF', 'NL', 'OP', 'QU', 'GL', 'SP', 'ZW'], true))) {
+        if ($pc === 'QU' && $this->has($p, PHPUnicodeTables::LB_INITIAL)
+            && ($p === 0 || in_array($this->class($p - 1), ['BK', 'CR', 'LF', 'NL', 'OP', 'QU', 'GL', 'SP', 'ZW'], true))) {
             return self::NONE;
         }
         // LB15b: × [\p{Pf}&QU] (SP | GL | WJ | CL | QU | CP | EX | IS | SY | BK | CR | LF | NL | ZW | eot).
-        if ($b === 'QU' && ($cur['flags'] & PHPUnicodeTables::LB_FINAL)
+        if ($b === 'QU' && $this->has($k, PHPUnicodeTables::LB_FINAL)
             && ($k + 1 === $count || in_array($next, ['SP', 'GL', 'WJ', 'CL', 'CP', 'QU', 'EX', 'IS', 'SY', 'BK', 'CR', 'LF', 'NL', 'ZW'], true))) {
             return self::NONE;
         }
@@ -206,14 +230,14 @@ final class PHPLineBreaks
             return self::MAY;
         }
         // LB19: × [QU - \p{Pi}], [QU - \p{Pf}] ×.
-        if (($b === 'QU' && ! ($cur['flags'] & PHPUnicodeTables::LB_INITIAL)) || ($a === 'QU' && ! ($prev['flags'] & PHPUnicodeTables::LB_FINAL))) {
+        if (($b === 'QU' && ! $this->has($k, PHPUnicodeTables::LB_INITIAL)) || ($a === 'QU' && ! $this->has($k - 1, PHPUnicodeTables::LB_FINAL))) {
             return self::NONE;
         }
         // LB19a: quotation marks not between East Asian characters.
-        if ($b === 'QU' && (! self::eastAsian($prev) || $k + 1 === $count || ! self::eastAsian($units[$k + 1]))) {
+        if ($b === 'QU' && (! $this->eastAsian($k - 1) || $k + 1 === $count || ! $this->eastAsian($k + 1))) {
             return self::NONE;
         }
-        if ($a === 'QU' && (! self::eastAsian($cur) || $k === 1 || ! self::eastAsian($units[$k - 2]))) {
+        if ($a === 'QU' && (! $this->eastAsian($k) || $k === 1 || ! $this->eastAsian($k - 2))) {
             return self::NONE;
         }
         // LB20: ÷ CB, CB ÷.
@@ -222,7 +246,7 @@ final class PHPLineBreaks
         }
         // LB20a: (sot | BK | CR | LF | NL | SP | ZW | CB | GL) (HY | HH) × (AL | HL).
         if (isset(self::HYPHEN[$a]) && isset(self::ALPHA[$b])
-            && ($k === 1 || in_array($units[$k - 2]['class'], ['BK', 'CR', 'LF', 'NL', 'SP', 'ZW', 'CB', 'GL'], true))) {
+            && ($k === 1 || in_array($this->class($k - 2), ['BK', 'CR', 'LF', 'NL', 'SP', 'ZW', 'CB', 'GL'], true))) {
             return self::NONE;
         }
         // LB21: × BA, × HH, × HY, × NS, BB ×.
@@ -230,7 +254,7 @@ final class PHPLineBreaks
             return self::NONE;
         }
         // LB21a: HL (HY | HH) × [^HL]. LB21b: SY × HL. LB22: × IN.
-        if ($k >= 2 && $units[$k - 2]['class'] === 'HL' && isset(self::HYPHEN[$a]) && $b !== 'HL') {
+        if ($k >= 2 && $this->class($k - 2) === 'HL' && isset(self::HYPHEN[$a]) && $b !== 'HL') {
             return self::NONE;
         }
         if (($a === 'SY' && $b === 'HL') || $b === 'IN') {
@@ -247,14 +271,14 @@ final class PHPLineBreaks
             return self::NONE;
         }
         // LB25: numbers.
-        if (isset(self::AFFIX[$b]) && ($s['numeric'] || $s['numeric_closed'])) {
+        if (isset(self::AFFIX[$b]) && ($numeric || $closed)) {
             return self::NONE;
         }
         if (isset(self::AFFIX[$a]) && $b === 'OP'
-            && ($next === 'NU' || ($next === 'IS' && $k + 2 < $count && $units[$k + 2]['class'] === 'NU'))) {
+            && ($next === 'NU' || ($next === 'IS' && $k + 2 < $count && $this->class($k + 2) === 'NU'))) {
             return self::NONE;
         }
-        if ($b === 'NU' && (isset(self::AFFIX[$a]) || $a === 'HY' || $a === 'IS' || $s['numeric'])) {
+        if ($b === 'NU' && (isset(self::AFFIX[$a]) || $a === 'HY' || $a === 'IS' || $numeric)) {
             return self::NONE;
         }
         // LB26, LB27: Korean syllable blocks.
@@ -271,10 +295,10 @@ final class PHPLineBreaks
             return self::NONE;
         }
         // LB28a: the orthographic syllables of Brahmic scripts.
-        if (($a === 'AP' && self::aksara($cur))
-            || (self::aksara($prev) && ($b === 'VF' || $b === 'VI'))
-            || ($k >= 2 && self::aksara($units[$k - 2]) && $a === 'VI' && ($b === 'AK' || $cur['cp'] === 0x25CC))
-            || (self::aksara($prev) && self::aksara($cur) && $next === 'VF')) {
+        if (($a === 'AP' && $this->aksara($k))
+            || ($this->aksara($k - 1) && ($b === 'VF' || $b === 'VI'))
+            || ($k >= 2 && $this->aksara($k - 2) && $a === 'VI' && ($b === 'AK' || $this->cps[$k] === 0x25CC))
+            || ($this->aksara($k - 1) && $this->aksara($k) && $next === 'VF')) {
             return self::NONE;
         }
         // LB29: IS × (AL | HL).
@@ -282,16 +306,16 @@ final class PHPLineBreaks
             return self::NONE;
         }
         // LB30: (AL | HL | NU) × [OP - $EastAsian], [CP - $EastAsian] × (AL | HL | NU).
-        if (((isset(self::ALPHA[$a]) || $a === 'NU') && $b === 'OP' && ! self::eastAsian($cur))
-            || ($a === 'CP' && ! self::eastAsian($prev) && (isset(self::ALPHA[$b]) || $b === 'NU'))) {
+        if (((isset(self::ALPHA[$a]) || $a === 'NU') && $b === 'OP' && ! $this->eastAsian($k))
+            || ($a === 'CP' && ! $this->eastAsian($k - 1) && (isset(self::ALPHA[$b]) || $b === 'NU'))) {
             return self::NONE;
         }
         // LB30a: no break inside a pair of regional indicators.
-        if ($a === 'RI' && $b === 'RI' && $s['regional'] % 2 === 1) {
+        if ($a === 'RI' && $b === 'RI' && $regional) {
             return self::NONE;
         }
         // LB30b: EB × EM, [\p{Extended_Pictographic}&\p{Cn}] × EM.
-        if ($b === 'EM' && ($a === 'EB' || ($prev['flags'] & PHPUnicodeTables::LB_PICTOGRAPHIC_UNASSIGNED))) {
+        if ($b === 'EM' && ($a === 'EB' || $this->has($k - 1, PHPUnicodeTables::LB_PICTOGRAPHIC_UNASSIGNED))) {
             return self::NONE;
         }
 

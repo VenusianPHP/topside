@@ -2,6 +2,7 @@
 
 namespace Surface\Typography\Orderers;
 
+use Surface\Contracts\Typography\TypographyException;
 use Surface\Typography\TypographyManager;
 
 /**
@@ -30,9 +31,20 @@ class TextOrdererLibraryManager extends TypographyManager
         return new PHPTextOrdererDriver();
     }
 
-    /** 'c' where the letters extension is loaded, else 'php', which needs no extension. */
+    /**
+     * 'c' where the letters extension is loaded, else 'php' where ffi is.
+     *
+     * @throws TypographyException When neither extension is loaded.
+     */
     public function createAutoDriver(): TextOrdererDriver
     {
-        return extension_loaded('letters') ? $this->createCDriver() : $this->createPHPDriver();
+        if (extension_loaded('letters')) {
+            return $this->createCDriver();
+        }
+        if (extension_loaded('ffi')) {
+            return $this->createPHPDriver();
+        }
+
+        throw new TypographyException('The text orderer needs the letters extension, or ffi for the php driver; neither is loaded.');
     }
 }

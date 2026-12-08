@@ -63,7 +63,7 @@ class PHPDrawListRecorder extends DrawListRecorder
     protected function seal(Painter $painter): Picture
     {
         /** @var PHPPainter $painter */
-        return new PHPPicture($this, $painter->calls(), $painter->holdsGlyphs());
+        return new PHPPicture($this, $painter->calls(), $painter->holdsGlyphs(), $painter->holdsImages());
     }
 
     protected function made(Node $node): bool
