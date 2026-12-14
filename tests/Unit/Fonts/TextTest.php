@@ -4,7 +4,9 @@ use Surface\Fonts\Text;
 use Surface\Fonts\Fonts;
 use Surface\Fonts\TextSettingManager;
 use Surface\Fonts\FontsServiceProvider;
+use Surface\Contracts\Toolkits\UI\TextAlign;
 use Venusian\Topside\Tests\Fixtures\Fonts\TestTextSetter;
+use Venusian\Topside\Tests\Fixtures\Fonts\TestParagraphSetter;
 
 /**
  * A font file the app ships, in a temporary folder config lists, found as the bootstrapper finds it;
@@ -63,4 +65,37 @@ it('sets no line when no package added a driver for the painting library config 
 
     expect(Text::line('Hamburgefonstiv', 'body', 32.0))->toBeNull()
         ->and(test()->app->make('log')->logged('Text was not set: config.painting.default names [absent], but no package has added a text setting driver of that name.'))->toBeTrue();
+});
+
+it('sets a paragraph to a width in a font config lists, with the driver of the painting library config names', function () {
+    $setter = new TestParagraphSetter();
+    test()->app['config']['painting.default'] = 'wraps';
+    test()->app->make(TextSettingManager::class)->extend('wraps', fn() => $setter);
+
+    $paragraph = Text::paragraph('Hamburgefonstiv', 'body', 32.0, 6.0, TextAlign::CENTER);
+    $left = Text::paragraph('Hamburgefonstiv', 'body', 32.0, 6.0);
+
+    expect($paragraph)->not->toBeNull()
+        ->and($paragraph->text())->toBe('Hamburgefonstiv')
+        ->and($paragraph->font()->file)->toBe(test()->file)
+        ->and($paragraph->width())->toBe(6.0)
+        ->and($paragraph->align())->toBe(TextAlign::CENTER)
+        ->and($paragraph->lines())->toBe(3)
+        ->and($paragraph->height())->toBe(96.0)
+        ->and($paragraph->ascent())->toBe(24.0)
+        ->and($left->align())->toBe(TextAlign::LEFT)
+        ->and($setter->calls)->toHaveCount(2)
+        ->and(test()->app->make('log')->warnings)->toBe([]);
+});
+
+it('sets no paragraph with a library that sets lines only, in a font config does not list, or to no width, and says why', function () {
+    $log = test()->app->make('log');
+
+    expect(Text::paragraph('Hamburgefonstiv', 'body', 32.0, 6.0))->toBeNull()
+        ->and($log->logged('Text was not set in a paragraph: painting library [test] sets lines only, it has no call that wraps text.'))->toBeTrue()
+        ->and(Text::paragraph('Hamburgefonstiv', 'heading', 32.0, 6.0))->toBeNull()
+        ->and($log->logged('Font [heading] is not loaded'))->toBeTrue()
+        ->and(Text::paragraph('Hamburgefonstiv', 'body', 32.0, 0.0))->toBeNull()
+        ->and($log->logged('Text was not set in a paragraph: its width [0] is not over 0.'))->toBeTrue()
+        ->and(test()->setter->calls)->toBe([]);
 });

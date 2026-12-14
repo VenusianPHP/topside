@@ -9,6 +9,11 @@ use Surface\Painting\Testing\SceneImages;
 use Surface\Painting\Testing\PaintingScenes;
 use Surface\Painting\Testing\OutlineGlyphRun;
 use Surface\Painting\Routing\RoutedGlyphRun;
+use Surface\Painting\Routing\RoutedParagraph;
+use Surface\Contracts\Toolkits\UI\TextAlign;
+use Surface\Contracts\Drawing\Commands\FontSource;
+use Venusian\Topside\Tests\Fixtures\Fonts\TestSetLine;
+use Venusian\Topside\Tests\Fixtures\Fonts\TestSetParagraph;
 use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\PixelMemory;
 use Surface\Contracts\Drawing\Commands\Matrix;
@@ -154,6 +159,35 @@ it('copies an image into shared memory for a worker process, once, and sends its
 
     posi_mem_free($address);
 });
+
+it('carries a paragraph\'s text, font, width, alignment and measures to the painting side, and a line as a run without them', function (bool $shares_memory) {
+    $font = new FontSource('/fonts/sans.ttf', 1, ['wght' => 500.0], 4);
+    $paragraph = new TestSetParagraph('Hamburgefonstiv', $font, 16.0, 6.0, TextAlign::RIGHT);
+    $buffer = new CommandBuffer();
+    $buffer->glyphs($paragraph, 0.0, 0.0, 0xFF000000);
+    $buffer->glyphs(new TestSetLine('Hamburgefonstiv', $font, 16.0), 0.0, 40.0, 0xFF000000);
+    $buffer->finish();
+
+    $received = (new CommandBufferPacker())->unpack((new CommandBufferPacker($shares_memory))->pack($buffer));
+    $table = $received->export()['table'];
+    $routed = array_values(array_filter($table, fn(object $o) => $o instanceof RoutedParagraph))[0];
+    $line = array_values(array_filter($table, fn(object $o) => $o instanceof RoutedGlyphRun))[0];
+
+    expect($routed->text())->toBe('Hamburgefonstiv')
+        ->and($routed->library())->toBe('test')
+        ->and($routed->size())->toBe(16.0)
+        ->and($routed->font())->toEqual($font)
+        ->and($routed->width())->toBe(6.0)
+        ->and($routed->align())->toBe(TextAlign::RIGHT)
+        ->and($routed->lines())->toBe(3)
+        ->and($routed->height())->toBe(48.0)
+        ->and($routed->ascent())->toBe(12.0)
+        ->and($line->text())->toBe('Hamburgefonstiv')
+        ->and($line->font()->instance)->toBe(4);
+})->with([
+    'a painting thread' => [true],
+    'a worker process' => [false],
+]);
 
 it('copies the ids and positions of a glyph run into one shared object for a worker process', function () {
     $ids = posi_mem_alloc(3 * 4);

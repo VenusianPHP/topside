@@ -13,6 +13,8 @@ use Surface\Contracts\Drawing\Commands\Matrix;
 use Surface\Contracts\Drawing\Commands\Spread;
 use Surface\Contracts\Drawing\Commands\Stroke;
 use Surface\Contracts\Drawing\Commands\GlyphRun;
+use Surface\Contracts\Fonts\SetParagraph;
+use Surface\Contracts\Toolkits\UI\TextAlign;
 use Surface\Contracts\Drawing\Commands\ColorStop;
 use Surface\Contracts\Drawing\Commands\StrokeCap;
 use Surface\Contracts\Drawing\Commands\FontSource;
@@ -259,12 +261,15 @@ class CommandBufferPacker
                 'count' => $object->count(),
                 'glyphs' => $object->glyphs(),
                 'positions' => $object->positions(),
-                'font' => [$font->file, $font->face_index, $font->variations],
+                'font' => [$font->file, $font->face_index, $font->variations, $font->instance],
                 'library' => $object->library(),
                 'placement' => $object->placement(),
                 'glyph_stride' => $object->glyphStride(),
                 'position_stride' => $object->positionStride(),
                 'text' => $object->text(),
+                'paragraph' => $object instanceof SetParagraph
+                    ? [$object->width(), $object->align()->value, $object->height(), $object->lines(), $object->ascent()]
+                    : null,
                 'shared' => $this->shares_memory ? null : $this->shareGlyphRun($object),
             ];
 
@@ -408,9 +413,9 @@ class CommandBufferPacker
     /**
      * @param array<string, mixed> $def
      */
-    private function instantiateGlyphRun(array $def): RoutedGlyphRun
+    private function instantiateGlyphRun(array $def): RoutedGlyphRun|RoutedParagraph
     {
-        $font = new FontSource($def['font'][0], $def['font'][1], $def['font'][2]);
+        $font = new FontSource($def['font'][0], $def['font'][1], $def['font'][2], $def['font'][3]);
         $outline = is_null($def['outline_id']) ? null : $this->received[$def['outline_id']];
         $glyphs = $def['glyphs'];
         $positions = $def['positions'];
@@ -427,7 +432,7 @@ class CommandBufferPacker
             $positions = $positions === 0 ? 0 : $shared->address + $def['shared']['offset'];
         }
 
-        return new RoutedGlyphRun(
+        $run = new RoutedGlyphRun(
             $outline,
             $def['size'],
             $def['count'],
@@ -441,6 +446,11 @@ class CommandBufferPacker
             $def['text'],
             $shared,
         );
+        $paragraph = $def['paragraph'] ?? null;
+
+        return is_null($paragraph)
+            ? $run
+            : new RoutedParagraph($run, $paragraph[0], TextAlign::from($paragraph[1]), $paragraph[2], $paragraph[3], $paragraph[4]);
     }
 
     private function formatFromName(string $name): PixelFormat

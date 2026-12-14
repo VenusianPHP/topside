@@ -17,7 +17,7 @@ interface FontLoadingDriver
     public function online(): bool;
 
     /**
-     * The face $source names, opened by this library: one object for each file and face until it
+     * The face $source names, opened by this library: one object for each file, face and named instance until it
      * is released; null when the file is not there, the library is offline, or it refuses the face.
      */
     public function load(FontSource $source): ?LoadedFont;

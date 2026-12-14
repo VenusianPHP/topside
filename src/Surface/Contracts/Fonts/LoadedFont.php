@@ -10,7 +10,7 @@ use Surface\Contracts\Drawing\Commands\FontSource;
 interface LoadedFont
 {
     /**
-     * The file and face it was opened from, the file resolved.
+     * The file, face and named instance it was opened from, the file resolved.
      */
     public function source(): FontSource;
 

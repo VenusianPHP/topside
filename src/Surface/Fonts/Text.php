@@ -5,22 +5,25 @@ namespace Surface\Fonts;
 use InvalidArgumentException;
 use Surface\Contracts\Fonts\SetLine;
 use Surface\Contracts\Fonts\OpensFonts;
+use Surface\Contracts\Fonts\SetParagraph;
+use Surface\Contracts\Fonts\SetsParagraphs;
+use Surface\Contracts\Toolkits\UI\TextAlign;
 use Voyager\Contracts\Core\FrameworkCore;
 use Surface\Contracts\Fonts\TextSettingDriver;
 use Surface\Contracts\Drawing\Commands\FontSource;
 
 /**
- * Text set for the application, asked for statically: each line is set in a font config lists, by
- * the text setting driver of the library config.painting.default names. The same driver opens those
- * fonts as the application boots, and on a painting thread or worker process as its library comes
- * online.
+ * Text set for the application, asked for statically: each line or paragraph is set in a font config
+ * lists, by the text setting driver of the library config.painting.default names. The same driver
+ * opens those fonts as the application boots, and on a painting thread or worker process as its
+ * library comes online.
  */
 class Text
 {
     private static ?self $instance = null;
 
     /**
-     * The fonts open() opened, by file and face.
+     * The fonts open() opened, by file, face and named instance.
      *
      * @var array<string, FontSource>
      */
@@ -50,6 +53,35 @@ class Text
     }
 
     /**
+     * The UTF-8 $text set in the font config lists as $font, at $size, into lines no wider than
+     * $width, each aligned across it as $align says; a line break in the text ends a line. Null when
+     * that font is not loaded, the width is not over 0, no painting library is configured, no package
+     * added a driver for it, its library sets no paragraphs or refuses the text, or Text was not
+     * initialized with $app.
+     */
+    public static function paragraph(string $text, string $font, float $size, float $width, TextAlign $align = TextAlign::LEFT): ?SetParagraph
+    {
+        $results = null;
+        $app = self::$instance?->app;
+        $source = Fonts::font($font);
+
+        if (!is_null($source) && !is_null($app) && $width <= 0.0) {
+            self::logFailure($app, "Text was not set in a paragraph: its width [{$width}] is not over 0.");
+        } elseif (!is_null($source)) {
+            $driver = self::driver();
+
+            if ($driver instanceof SetsParagraphs) {
+                $results = $driver->paragraph($text, $source, $size, $width, $align);
+            } elseif (!is_null($driver)) {
+                $library = $app->get(TextSettingManager::class)->getDefaultDriver();
+                self::logFailure($app, "Text was not set in a paragraph: painting library [{$library}] sets lines only, it has no call that wraps text.");
+            }
+        }
+
+        return $results;
+    }
+
+    /**
      * Opens each font in the library config.painting.default names, and answers how many are open:
      * the faces in $fonts, or every font config lists that was found. A font the library refuses is
      * logged. With no painting library configured, nothing is opened and nothing is logged: the
@@ -67,7 +99,7 @@ class Text
             $library = $instance->app->get(TextSettingManager::class)->getDefaultDriver();
 
             foreach ($fonts ?? Fonts::sources() as $font) {
-                $key = "{$font->file}#{$font->face_index}";
+                $key = $font->key();
 
                 if (isset($instance->opened[$key])) {
                     $results++;
@@ -75,7 +107,7 @@ class Text
                     $instance->opened[$key] = $font;
                     $results++;
                 } else {
-                    self::logFailure($instance->app, "Font [{$font->file}] face [{$font->face_index}] was not opened: painting library [{$library}] refused it.");
+                    self::logFailure($instance->app, "Font [{$font->file}] face [{$font->face_index}] instance [{$font->instance}] was not opened: painting library [{$library}] refused it.");
                 }
             }
         }

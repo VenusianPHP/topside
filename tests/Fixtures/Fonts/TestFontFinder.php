@@ -12,7 +12,7 @@ use Surface\Contracts\Drawing\Commands\FontSource;
  */
 class TestFontFinder extends FontFinder
 {
-    /** @var array<string, array{file: string, face: int}> */
+    /** @var array<string, array{file: string, face: int, instance?: int}> */
     public array $installed = [];
 
     public ?string $nearest = null;
@@ -47,7 +47,7 @@ class TestFontFinder extends FontFinder
 
             if (!is_null($family)) {
                 $font = $this->installed[$family];
-                $results = new InstalledFont(new FontSource($font['file'], $font['face']), $family, $family !== $name);
+                $results = new InstalledFont(new FontSource($font['file'], $font['face'], [], $font['instance'] ?? 0), $family, $family !== $name);
             }
         }
 

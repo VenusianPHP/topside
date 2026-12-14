@@ -83,7 +83,7 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
      * and rings once per reply until it is told to shut down.
      *
      * @param array<string, mixed> $config
-     * @param list<array{file: string, face_index: int, variations: array<string, float>}> $fonts
+     * @param list<array{file: string, face_index: int, variations: array<string, float>, instance: int}> $fonts
      */
     public static function serve(
         Channel $inbox,

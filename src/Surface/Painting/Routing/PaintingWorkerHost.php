@@ -45,12 +45,12 @@ final class PaintingWorkerHost
     /**
      * The fonts this application found, as a thread or worker process is sent them.
      *
-     * @return list<array{file: string, face_index: int, variations: array<string, float>}>
+     * @return list<array{file: string, face_index: int, variations: array<string, float>, instance: int}>
      */
     public static function sendableFonts(): array
     {
         return array_map(
-            fn(FontSource $font) => ['file' => $font->file, 'face_index' => $font->face_index, 'variations' => $font->variations],
+            fn(FontSource $font) => ['file' => $font->file, 'face_index' => $font->face_index, 'variations' => $font->variations, 'instance' => $font->instance],
             array_values(Fonts::sources()),
         );
     }
@@ -62,7 +62,7 @@ final class PaintingWorkerHost
      *
      * @param class-string<PaintingBridge> $bridge_class
      * @param array<string, mixed> $config
-     * @param list<array{file: string, face_index: int, variations: array<string, float>}> $fonts
+     * @param list<array{file: string, face_index: int, variations: array<string, float>, instance: int}> $fonts
      */
     public static function boot(string $autoload, string $bridge_class, array $config, array $fonts = []): self
     {
@@ -76,7 +76,7 @@ final class PaintingWorkerHost
         }
 
         return new self(new $bridge_class($app), array_map(
-            fn(array $font) => new FontSource($font['file'], $font['face_index'], $font['variations']),
+            fn(array $font) => new FontSource($font['file'], $font['face_index'], $font['variations'], $font['instance']),
             $fonts,
         ));
     }

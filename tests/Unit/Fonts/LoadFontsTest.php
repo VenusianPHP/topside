@@ -27,7 +27,7 @@ beforeEach(function () {
     test()->finder = new TestFontFinder(test()->app);
     test()->finder->installed = [
         'System Sans' => ['file' => '/system/fonts/SystemSans.ttc', 'face' => 0],
-        'System Sans:bold' => ['file' => '/system/fonts/SystemSans.ttc', 'face' => 1],
+        'System Sans:bold' => ['file' => '/system/fonts/SystemSans.ttc', 'face' => 1, 'instance' => 4],
     ];
 
 });
@@ -83,6 +83,8 @@ it('loads the fonts the application ships from its own folders, and asks the sys
         ->and($fonts->font('System Sans')->file)->toBe('/system/fonts/SystemSans.ttc')
         ->and($fonts->font('System Sans')->face_index)->toBe(0)
         ->and($fonts->font('strong')->face_index)->toBe(1)
+        ->and($fonts->font('strong')->instance)->toBe(4)
+        ->and($fonts->font('System Sans')->instance)->toBe(0)
         ->and($fonts->font('unshipped')->file)->toBe('/system/fonts/SystemSans.ttc')
         ->and($fonts->font('unshipped')->face_index)->toBe(0)
         ->and($log->warnings)->toBe([])
@@ -156,7 +158,7 @@ it('opens each font it found in the painting library\'s text setting driver, onc
     (new LoadFonts())->bootstrap(test()->app);
 
     expect($setter->opens)->toBe(["open:{$root}/Body.ttf", "open:{$root}/brand/Title.otf"])
-        ->and($log->logged("Font [{$root}/brand/Title.otf] face [0] was not opened: painting library [test] refused it."))->toBeTrue()
+        ->and($log->logged("Font [{$root}/brand/Title.otf] face [0] instance [0] was not opened: painting library [test] refused it."))->toBeTrue()
         // A font already open is not opened again.
         ->and(Text::open())->toBe(1)
         ->and($setter->opens)->toHaveCount(3);

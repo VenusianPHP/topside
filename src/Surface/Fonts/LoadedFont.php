@@ -53,7 +53,7 @@ abstract class LoadedFont implements LoadedFontContract
             $this->native = $this->open();
 
             if (is_null($this->native)) {
-                $this->loader->logFailure("Font [{$this->source->file}] face [{$this->source->face_index}] was not loaded: its library refused it.");
+                $this->loader->logFailure("Font [{$this->source->file}] face [{$this->source->face_index}] instance [{$this->source->instance}] was not loaded: its library refused it.");
             } else {
                 $results = true;
             }

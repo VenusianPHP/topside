@@ -34,7 +34,7 @@ abstract class FontLoader implements FontLoadingDriver
     abstract protected function wireAPILibrary(): void;
 
     /**
-     * A new, unopened font for the resolved file and face.
+     * A new, unopened font for the resolved file, face and named instance.
      */
     abstract protected function factoryFont(FontSource $source): ?LoadedFont;
 
@@ -58,12 +58,13 @@ abstract class FontLoader implements FontLoadingDriver
         } elseif (!$this->online()) {
             $this->logFailure("Font [{$source->file}] was not loaded: its library is offline.");
         } else {
-            $key = "{$resolved}#{$source->face_index}";
+            $resolved_source = new FontSource($resolved, $source->face_index, $source->variations, $source->instance);
+            $key = $resolved_source->key();
 
             if (isset($this->fonts[$key])) {
                 $results = $this->fonts[$key];
             } else {
-                $font = $this->factoryFont(new FontSource($resolved, $source->face_index, $source->variations));
+                $font = $this->factoryFont($resolved_source);
 
                 if (!is_null($font) && $font->load()) {
                     $this->fonts[$key] = $results = $font;
@@ -79,7 +80,7 @@ abstract class FontLoader implements FontLoadingDriver
      */
     public function forget(LoadedFont $font): void
     {
-        $key = "{$font->source()->file}#{$font->source()->face_index}";
+        $key = $font->source()->key();
 
         if (($this->fonts[$key] ?? null) === $font) {
             unset($this->fonts[$key]);

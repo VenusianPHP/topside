@@ -14,7 +14,7 @@ use Surface\Contracts\Drawing\Commands\FontSource;
  */
 class TestTextSetter implements TextSettingDriver, OpensFonts
 {
-    /** @var array<int, array{text: string, font: FontSource, size: float}> */
+    /** @var array<int, array{text: string, font: FontSource, size: float, width?: float, align?: \Surface\Contracts\Toolkits\UI\TextAlign}> */
     public array $calls = [];
 
     /** @var array<int, string> each open and close asked of it, as "open:file" or "close:file" */
