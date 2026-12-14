@@ -3,6 +3,9 @@
 namespace Surface\Windowing;
 
 use Closure;
+use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\OutputsPixels;
+use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Drawing\SurfaceBacking;
 use Surface\Contracts\Drawing\SurfaceGeometry;
@@ -193,6 +196,29 @@ abstract class Window implements NativeWindow
     public function drawable(): bool
     {
         return ($this->status() == ProvisioningStatus::STAGED) && ($this->drawingSurface()?->drawable() ?? false);
+    }
+
+    public function showPixels(DrawingSurface $surface, PixelMemory $pixels, Rect ...$changed): bool
+    {
+        $refusal = match(true) {
+            $surface !== $this->drawingSurface() => 'the surface is not the one it hosts',
+            $this->status() != ProvisioningStatus::STAGED => 'it is '.strtolower($this->status()->name),
+            !($this instanceof OutputsPixels) => 'its library shows no pixel memory',
+            !$this->output($pixels, ...$changed) => 'its library showed nothing',
+            default => null,
+        };
+
+        if($refusal)
+        {
+            $this->logFailure("Window [{$this->name}] did not show its surface's pixels: {$refusal}.");
+        }
+
+        return is_null($refusal);
+    }
+
+    public function logFailure(string $message, array $context = []): void
+    {
+        $this->bridge->logFailure($message, $context);
     }
 
     /**

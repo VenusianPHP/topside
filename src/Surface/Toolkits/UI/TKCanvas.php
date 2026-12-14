@@ -3,6 +3,9 @@
 namespace Surface\Toolkits\UI;
 
 use Closure;
+use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\OutputsPixels;
+use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Toolkits\WindowKit;
 use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Drawing\SurfaceBacking;
@@ -108,6 +111,23 @@ abstract class TKCanvas extends TKPrimitive implements CanvasContract
     public function drawable(): bool
     {
         return !$this->isRemoved() && ($this->surface?->drawable() ?? false);
+    }
+
+    public function showPixels(DrawingSurface $surface, PixelMemory $pixels, Rect ...$changed): bool
+    {
+        $refusal = match (true) {
+            $this->isRemoved() => 'it has been removed',
+            $surface !== $this->surface => 'the surface is not the one it hosts',
+            !($this instanceof OutputsPixels) => 'its library shows no pixel memory',
+            !$this->output($pixels, ...$changed) => 'its library showed nothing',
+            default => null,
+        };
+
+        if ($refusal) {
+            $this->logFailure("Canvas [{$this->path()}] did not show its surface's pixels: {$refusal}.");
+        }
+
+        return is_null($refusal);
     }
 
     public function refresh(): void
@@ -221,7 +241,7 @@ abstract class TKCanvas extends TKPrimitive implements CanvasContract
     /**
      * @param array<string, mixed> $context
      */
-    private function logFailure(string $message, array $context = []): void
+    public function logFailure(string $message, array $context = []): void
     {
         $bridge = $this->kit->bridge();
 

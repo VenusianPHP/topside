@@ -63,6 +63,10 @@ Two concerns a library's painter takes when it needs them:
 
 Each has its own design page, `designs/painting-<library>.md`. No painter opens a window.[^design][^completion]
 
+# The Painting front
+
+`Surface\Painting\Painting::painter($name)` hands an application a routed painter of the `painting.default` library, made once for each name by the application's `PaintingRouter` on its event loop. `open()` readies the router at boot through `ConnectPaintingLibraries`; `close()` releases every painter and shuts the workers down, and runs first in `WindowedMVCApplication::shutdown()`. `Surface\Images\Images::image($path)` does the same for decoded images of the `images.default` library. See `designs/presenting.md`.
+
 # Shared scenes
 
 `Surface\Painting\Testing\PaintingScenes` ships the scenes every painter is tested against, with their expected pixels; `SceneCheck` paints them inline and through a route. The suite owns the memory and hands over four closures over ext-posi, so topside's own code makes no memory call. A library that cannot draw something declares a fallback and the log line it writes; a warning with no declared fallback fails.[^scenes]

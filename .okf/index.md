@@ -12,7 +12,7 @@ The Venusian visual output framework at 0.11.6: windowing, drawing surfaces, com
 
 # Core
 
-* [WindowedMVCApplication](core/kernel.md) - The kernel a windowed app extends: four bootstrappers, startup → activate → loop → shutdown, quit and widget mail wiring.
+* [WindowedMVCApplication and WindowStageApplication](core/kernel.md) - The toolkit and staged kernels a windowed app extends: bootstrappers, startup → activate → loop → shutdown, quit and widget mail wiring.
 * [Application shells](core/shells.md) - WindowedShell, ToolkitShell, ActorStageShell: library choice, online, opening main, releasing.
 * [Console commands](core/console.md) - sharp:cache, make:controller, make:middleware, and why each is bound.
 

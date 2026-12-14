@@ -2,13 +2,14 @@
 
 namespace Surface\Contracts\Drawing;
 
+use Surface\Contracts\Painting\PaintsMemory;
 use Surface\Contracts\Drawing\StateMachines\AttachmentStatus;
 
 /**
  * A rectangle of pixels that does not know where it will be shown. A host claims it, then attaches it
  * with the geometry and backing it has, and reshapes it as they change.
  *
- * The first six calls are for whoever draws. The last five are for the host: each takes the host, and
+ * The first seven calls are for whoever draws. The last five are for the host: each takes the host, and
  * answers false to any host but the one that claimed the surface.
  */
 interface DrawingSurface
@@ -40,6 +41,15 @@ interface DrawingSurface
      * drawer keeps the number it last saw and compares, to learn of a resize or a loss.
      */
     public function generation(): int;
+
+    /**
+     * Puts what the painter last painted on the surface's target: the painter's memory and the
+     * rectangles it repainted are handed to the host. The painter is one prepared for the surface's
+     * size, in the format its host states.
+     *
+     * @return bool false when nothing was shown; why is logged through the host
+     */
+    public function present(PaintsMemory $painter): bool;
 
     /**
      * Queues the surface on a host.

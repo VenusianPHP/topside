@@ -247,16 +247,27 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
             return;
         }
 
-        $rings = fread($this->bell, 4096);
-        $this->rung += ($rings === false) ? 0 : substr_count($rings, '!');
+        $this->drainBell();
+
+        if (feof($this->bell)) {
+            $this->die('closed its bell');
+        }
+    }
+
+    /**
+     * Reads every ring waiting on the bell and takes the reply each one follows. The thread rings for
+     * every reply, a blocking request's too, and a socket holds only so many rings: one left unread
+     * would in time stop the thread on its next ring.
+     */
+    private function drainBell(): void
+    {
+        while (is_resource($this->bell) && (($rings = fread($this->bell, 4096)) !== false) && ($rings !== '')) {
+            $this->rung += substr_count($rings, '!');
+        }
 
         // Each ring follows its reply onto the channel, so a reply is waiting for every ring.
         while ($this->taken < $this->rung) {
             $this->take();
-        }
-
-        if (feof($this->bell)) {
-            $this->die('closed its bell');
         }
     }
 
@@ -341,6 +352,8 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
 
         $reply = $this->answered[$seq];
         unset($this->answered[$seq]);
+
+        $this->drainBell();
 
         return $reply;
     }

@@ -6,6 +6,8 @@ use Surface\Windowing\Window;
 use Surface\Drawing\ShaderSurface;
 use Surface\Contracts\Drawing\NativeHandle;
 use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\OutputsPixels;
+use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Drawing\SurfaceBacking;
 use Surface\Contracts\Drawing\SurfaceGeometry;
@@ -18,9 +20,10 @@ use Surface\Contracts\Windowing\StateMachines\StagedWindowState;
 
 /**
  * A window whose library answers from fixed values: the geometry it measures, the backing it gives, and
- * the graphics API names it has a creation switch for. It counts the native windows it makes and closes.
+ * the graphics API names it has a creation switch for. It counts the native windows it makes and closes,
+ * and keeps the pixels its library is asked to show.
  */
-class TestWindow extends Window implements MixedFunctionWindow
+class TestWindow extends Window implements MixedFunctionWindow, OutputsPixels
 {
     public SurfaceGeometry $measured;
 
@@ -36,6 +39,15 @@ class TestWindow extends Window implements MixedFunctionWindow
     public int $made = 0;
 
     public int $closed = 0;
+
+    /** @var list<array{0: PixelMemory, 1: list<Rect>}> the pixels output() was handed, with their rectangles */
+    public array $shown = [];
+
+    /** What the window was last staged or opened with; null until it is asked. */
+    public ?WindowOptions $options = null;
+
+    /** Whether the library shows what it is handed. */
+    public bool $outputs = true;
 
     public function __construct(string $name, TestWindowBridge $bridge)
     {
@@ -57,6 +69,7 @@ class TestWindow extends Window implements MixedFunctionWindow
 
     public function stage(WindowOptions $options = new WindowOptions()): static
     {
+        $this->options = $options;
         $refusal = $this->refusal($options);
         $surface = $this->drawingSurface();
 
@@ -83,6 +96,7 @@ class TestWindow extends Window implements MixedFunctionWindow
 
     public function open(WindowOptions $options = new WindowOptions()): bool
     {
+        $this->options = $options;
         $refusal = $this->refusal($options, true);
 
         if($refusal)
@@ -120,5 +134,14 @@ class TestWindow extends Window implements MixedFunctionWindow
     protected function back(DrawingSurface $surface): ?SurfaceBacking
     {
         return $this->backing;
+    }
+
+    public function output(PixelMemory $pixels, Rect ...$changed): bool
+    {
+        if ($this->outputs) {
+            $this->shown[] = [$pixels, array_values($changed)];
+        }
+
+        return $this->outputs;
     }
 }

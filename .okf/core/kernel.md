@@ -1,15 +1,18 @@
 ---
 type: Module
-title: WindowedMVCApplication
-description: The kernel a windowed app's MainApplication extends — its four bootstrappers, the run from startup() through the loop to shutdown(), and how quit and widget mail are wired.
+title: WindowedMVCApplication and WindowStageApplication
+description: The two kernels a windowed app's MainApplication extends — the toolkit one and the staged one, their bootstrappers, the run from startup() through the loop to shutdown(), and how quit and widget mail are wired.
 resource: src/Surface/Core/Kernels/WindowedMVCApplication.php
 tags: [core, kernel, bootstrappers, lifecycle]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T05:00:53Z }
+generated: { by: claude-code/claude-fable-5-2, at: 2026-12-14T19:30:00Z }
 sources:
   - id: kernel
     resource: src/Surface/Core/Kernels/WindowedMVCApplication.php
     title: WindowedMVCApplication
+  - id: stage-kernel
+    resource: src/Surface/Core/Kernels/WindowStageApplication.php
+    title: WindowStageApplication
   - id: voyager-kernel
     resource: ../framework/src/Voyager/Core/ApplicationKernel.php
     title: Voyager ApplicationKernel
@@ -50,6 +53,23 @@ Voyager's `run()`: `startup()`, `activate()`, `$loop->run()`, and `shutdown()` i
 
 What `open()` and `close()` do is on [shells](/core/shells.md).
 
+# WindowStageApplication
+
+`Surface\Core\Kernels\WindowStageApplication` is the staged flavour, beside the toolkit one: the primary window is a stage whose one surface the app draws itself. It has no Kit, Navigator, routes or views.[^stage-kernel]
+
+| | In this kernel |
+|---|---|
+| Bootstrappers | `LoadEventLoopBreaker`, `LoadStageSignals`, `ConnectWindowingBridge`, `LoadFonts`, `ConnectPaintingLibraries` |
+| `startup()` | empty, for the app: the library is online and no window is up |
+| `activate()` | for an `ActorStageShell`: `open()` it, then `staged($shell->surface())` |
+| `staged(DrawingSurface $surface)` | empty, for the app or a kernel extending this one: called once, when the surface is first drawable, at once or after the library's turn that reports the window's size (GTK's, a few turns after showing) |
+| `shutdown()` | `Painting::close()`, `Images::close()`, `WindowedShell::close()`, `Text::close()` |
+
+- `LoadStageSignals` turns `WindowClosed` for `main` into `QuitRequested` unless `window-stages.window.quit_on_close` is false. `LoadSignals` is the toolkit kernel's alone.
+- The kernel holds no painter: the app asks `Painting` for one and hands it to the surface, and compares `generation()` to learn of a resize.
+- Both kernels extend `TopsideApplicationKernel`, which holds the shared `shutdown()` and `releaseVisualOutputs()`. The staged kernel stops waiting for a drawable surface before the window is let go.
+- A surface is typed `DrawingSurface`, so a shell that makes a `ShaderSurface` is served unchanged.
+
 # Ending the app
 
 - **Quit item and Cmd+Q** post `QuitRequested` through the toolkit mailbox; `LoadEventLoopBreaker` stops the loop.
@@ -61,6 +81,7 @@ What `open()` and `close()` do is on [shells](/core/shells.md).
 `apps/topside-dev`: `App\MainApplication extends WindowedMVCApplication`, `AppShellServiceProvider` binds `ApplicationShell` to `ToolkitShell` when `main.presentation.mode` is `toolkit`, and `routes/navigation.php` maps `/` to `HelloWorldController@index`. Run it with `zhp main` (ZTS PHP with the toolkit extensions and ext-kqueue).[^topside-dev]
 
 [^kernel]: WindowedMVCApplication
+[^stage-kernel]: WindowStageApplication
 [^voyager-kernel]: Voyager ApplicationKernel
 [^bootstrap]: Topside bootstrappers
 [^topside-dev]: topside-dev, the app that runs it

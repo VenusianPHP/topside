@@ -30,8 +30,14 @@ class ToolkitShell extends WindowedShell
 
     }
 
-    protected function primaryWindowProvisioned(MixedFunctionWindow $window): void
+    protected function primaryWindowProvisioned(NativeWindow $window): void
     {
+        if(!($window instanceof MixedFunctionWindow))
+        {
+            $window_class = $window::class;
+            throw new ToolkitException("{$window_class} cannot hold UI toolkit widgets.");
+        }
+
         $configured = $this->app['config']['ui-toolkits.window'] ?? [];
         $options = new WindowOptions(
             title: (string) ($configured['title'] ?? ''),

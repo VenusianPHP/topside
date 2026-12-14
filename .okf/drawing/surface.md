@@ -37,7 +37,7 @@ A rectangle of pixels that does not know where it will be shown.[^surface]
 
 # The host
 
-`SurfaceHost`: `queueSurface()`, `unqueueSurface()`, `drawingSurface()`. A surface is queued before the host comes up, because a host can fix at creation what depends on what will draw. A refusal is logged and leaves things as they were.[^host]
+`SurfaceHost`: `queueSurface()`, `unqueueSurface()`, `drawingSurface()`, `showPixels()`, `logFailure()`. A surface is queued before the host comes up, because a host can fix at creation what depends on what will draw. A refusal is logged and leaves things as they were.[^host]
 
 | Host | Built | Concept |
 |---|---|---|
@@ -47,6 +47,12 @@ A rectangle of pixels that does not know where it will be shown.[^surface]
 | an IC panel | no | |
 
 All four fit the same two contracts with no change to them.[^design]
+
+# Presenting
+
+`$surface->present($painter)` hands what a painter last painted to the surface's host: the painter's memory and the rectangles it repainted go to `showPixels()`. The surface refuses, through the host's `logFailure()`, when it is not attached, is a `ShaderSurface`, its host states no pixel format, the painter holds no pixels, or the painter was prepared for another size or format. `ARGB8888` passes on a host of `XRGB8888`, and `ABGR8888` on `XBGR8888`.
+
+`Window` and `TKCanvas` answer `showPixels()`: they refuse a surface not their own, then call `output()` on a library class that implements `OutputsPixels`. A class that does not is refused: its library shows no pixel memory. A `RoutedPainter` is a `PaintsMemory` too, and its `onPainted()` closure runs before its waiting frame is sent, which is where it is presented. See `designs/presenting.md`.
 
 # What a host gives
 

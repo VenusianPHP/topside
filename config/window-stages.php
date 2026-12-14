@@ -15,6 +15,22 @@ return [
 
     /*
     |----------------------------------------------------------------------
+    | Primary Window
+    |----------------------------------------------------------------------
+    |
+    | The stage the 'staged' shell opens. Its title is main.title and its
+    | size is main.presentation.starting_resolution. With 'quit_on_close'
+    | on, closing it ends the application.
+    |
+    */
+    'window' => [
+        'bordered' => true,
+        'resizable' => true,
+        'quit_on_close' => true,
+    ],
+
+    /*
+    |----------------------------------------------------------------------
     | Libraries
     |----------------------------------------------------------------------
     |

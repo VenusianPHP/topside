@@ -33,6 +33,7 @@ function before(): void
         'painting' => require dirname(__DIR__).'/config/painting.php',
         'windowing' => require dirname(__DIR__).'/config/windowing.php',
         'ui-toolkits' => require dirname(__DIR__).'/config/ui-toolkits.php',
+        'window-stages' => require dirname(__DIR__).'/config/window-stages.php',
         'main' => ['presentation' => require dirname(__DIR__).'/config/presentation.php'],
     ]));
     // A test starts with no menu bar: one that wants a bar sets its own.

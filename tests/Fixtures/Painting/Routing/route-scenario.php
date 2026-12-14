@@ -19,6 +19,7 @@ use Surface\Painting\Testing\WatchedScript;
 use Surface\Painting\Testing\PaintingScenes;
 use Surface\Painting\Routing\PaintingRouter;
 use Surface\Painting\Routing\ProcessPaintingWorker;
+use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\SurfaceGeometry;
 use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Painting\PaintingFrameResult;
@@ -126,6 +127,20 @@ $result = match ($scenario) {
         }
 
         return ['failed' => $failed, 'held' => $painter->worker()->heldObjects()];
+    })(),
+
+    'refused' => (function () use ($router, $bridge, $route): array {
+        // Prepares the painter refuses, with no frame ever owed: each answer is a blocking request's.
+        $painter = $router->painter('plain', $bridge, $route);
+        $refused = 0;
+
+        for ($i = 0; $i < 3000; $i++) {
+            if (!$painter->prepare(new SurfaceGeometry(32, 32), PixelFormat::XRGB8888)) {
+                $refused++;
+            }
+        }
+
+        return ['refused' => $refused, 'prepared_after' => $painter->prepare(new SurfaceGeometry(32, 32))];
     })(),
 
     'throws' => (function () use ($router, $bridge, $loop, $route, $frame, $summary): array {

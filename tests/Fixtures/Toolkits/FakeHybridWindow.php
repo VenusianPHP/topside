@@ -3,6 +3,8 @@
 namespace Venusian\Topside\Tests\Fixtures\Toolkits;
 
 use Closure;
+use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Windowing\WindowBridge;
 use Surface\Contracts\Windowing\WindowOptions;
@@ -57,6 +59,11 @@ class FakeHybridWindow implements MixedFunctionWindow
     public function unqueueSurface(): static { return $this; }
 
     public function drawingSurface(): ?DrawingSurface { return null; }
+
+    /** An open window hosts no surface, so it shows none. */
+    public function showPixels(DrawingSurface $surface, PixelMemory $pixels, Rect ...$changed): bool { return false; }
+
+    public function logFailure(string $message, array $context = []): void {}
 
     public function beforeClose(Closure $callback): void { $this->beforeClose[] = $callback; }
 

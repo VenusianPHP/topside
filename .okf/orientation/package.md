@@ -5,7 +5,7 @@ description: The Venusian visual output framework at 0.11.6 — its split compon
 resource: composer.json
 tags: [orientation, composer, components, config]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T05:00:53Z }
+generated: { by: claude-code/claude-fable-5-2, at: 2026-12-14T19:30:00Z }
 sources:
   - id: composer
     resource: composer.json
@@ -52,7 +52,7 @@ Each folder under `src/Surface/` with a `composer.json` is split to its own pack
 | `painting` | `config/painting.php` | `default` painter library, `libraries` |
 | `windowing` | `config/windowing.php` | `default` windowing library |
 | `ui-toolkits` | `config/ui-toolkits.php` | `default` toolkit, `starting_route`, `window`, `menus`, `sharp`, `libraries` |
-| `window-stages` | `config/window-stages.php` | `default` stager, `libraries` |
+| `window-stages` | `config/window-stages.php` | `default` stager, `window` (`bordered`, `resizable`, `quit_on_close`), `libraries` |
 | `main.presentation` | `config/presentation.php` | `mode` (default `toolkit`), `starting_resolution` |
 
 No library is chosen by default: an installed package does nothing until its name is in a `default` key.

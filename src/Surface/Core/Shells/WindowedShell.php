@@ -2,10 +2,7 @@
 
 namespace Surface\Core\Shells;
 
-use Surface\Contracts\Windowing\MixedFunctionWindow;
 use Surface\Contracts\Windowing\NativeWindow;
-use Surface\Contracts\Windowing\WindowOptions;
-use Surface\Toolkits\ToolkitLibraryConnectionBridge;
 use Surface\Windowing\WindowingEngine;
 use Surface\Windowing\WindowingLibraryConnectionBridge;
 use Voyager\Contracts\Core\FrameworkCore;
@@ -33,8 +30,13 @@ abstract class WindowedShell extends TopsideApplicationShell
 
         $this->putBridgeOnEventLoop($bridge->getEngine());
 
-        /** @var MixedFunctionWindow $window */
         $window = $bridge->window('main');
+
+        if(is_null($window))
+        {
+            throw new WindowingException("The [{$bridge->getEngine()}] bridge made no primary window.");
+        }
+
         $this->primaryWindowProvisioned($window);
     }
 
@@ -75,7 +77,11 @@ abstract class WindowedShell extends TopsideApplicationShell
 
     protected function primaryWindowReleased(NativeWindow $window): void {}
 
-    protected function primaryWindowProvisioned(MixedFunctionWindow $window): void {}
+    /**
+     * Brings the primary window up. Any library's window is a NativeWindow; a shell that needs more of
+     * it asks for that itself.
+     */
+    protected function primaryWindowProvisioned(NativeWindow $window): void {}
 
     protected function putBridgeOnEventLoop(string $engine): void
     {

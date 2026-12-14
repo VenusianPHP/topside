@@ -1,5 +1,13 @@
 # venusian/topside Update Log
 
+## 2026-12-14
+* **Fix**: the thread route's bell is drained after every blocking request, not only while a frame is owed. The thread rings for every reply; with thousands of refused prepares and no frame, the unread rings filled the socket on Linux, the thread stopped on its next ring, and shutdown waited on it forever. `ThreadRouteTest`'s `refused` scenario: 3,000 refused prepares, then shutdown; it hung at 60 s on fnk before the fix and passes after, with the other six thread scenarios. [Routing](/painting/routing.md)
+* **Update**: an application prepares its painter in `ARGB8888`, which every host shows, not in the host's own format, which a painter may not have (SDL's `XRGB8888` on Linux). [Surface](/drawing/surface.md)
+* **Creation**: presenting, step 5 of `designs/presenting.md`: `ActorStageShell` stages `main` with a surface it makes, `WindowStageApplication` and its `staged()` hook, the `LoadStageSignals` bootstrapper and `window-stages.window`; `WindowedShell`'s hook takes any `NativeWindow`. [Kernel](/core/kernel.md), [shells](/core/shells.md)
+* **Update**: both kernels extend `TopsideApplicationKernel`, which holds their shutdown; `staged()` waits for the surface to be drawable. [Kernel](/core/kernel.md)
+* **Creation**: the `Painting` and `Images` fronts, the `ConnectPaintingLibraries` bootstrapper, and their release at the kernel's shutdown, so an app asks for a painter or an image statically. [Painters](/painting/painters.md)
+* **Creation**: presenting, step 1 of `designs/presenting.md`: `DrawingSurface::present()`, `SurfaceHost::showPixels()` and `logFailure()`, the `OutputsPixels` contract, and `RoutedPainter` as a `PaintsMemory` with `onPainted()`. [Surface](/drawing/surface.md)
+
 ## 2026-12-12
 * **Creation**: bundle written from the source, the design pages and the git history: [package](/orientation/package.md); Core [kernel](/core/kernel.md), [shells](/core/shells.md), [console](/core/console.md); Windowing [bridge](/windowing/bridge.md), [windows](/windowing/window.md); Drawing [surface](/drawing/surface.md), [command buffer](/drawing/command-buffer.md); Painting [painters](/painting/painters.md), [routing](/painting/routing.md); Toolkits [kit](/toolkits/kit.md), [navigation](/toolkits/navigation.md), [views and Sharp](/toolkits/views-and-sharp.md), [menus](/toolkits/menus.md), [mail](/toolkits/mail.md), [canvas](/toolkits/canvas.md); [the Sharp editor extension](/tools/sharp-editor.md); [code style](/conventions/code-style.md), [designs and commits](/conventions/designs-and-commits.md), [testing](/runbooks/testing.md); three decisions. Every concept is `draft` until reviewed.
 

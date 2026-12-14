@@ -45,6 +45,13 @@ it('forgets the recordings of 2,000 one-off frames on the thread', function () {
         ->and($result['held'])->toBeLessThanOrEqual(2);
 });
 
+it('answers thousands of refused prepares with no frame owed, and shuts the thread down after them', function () {
+    $result = routeScenario('thread', 'refused');
+
+    expect($result['refused'])->toBe(3000)
+        ->and($result['prepared_after'])->toBeTrue();
+});
+
 it('answers a painter that throws as a failed frame and keeps the thread running', function () {
     $result = routeScenario('thread', 'throws');
 

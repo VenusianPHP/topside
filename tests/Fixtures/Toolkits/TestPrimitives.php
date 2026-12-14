@@ -40,6 +40,10 @@ use Surface\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\Insets;
 use Surface\Drawing\ShaderSurface;
 use Surface\Contracts\Drawing\NativeHandle;
+use Surface\Contracts\Drawing\PixelFormat;
+use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\OutputsPixels;
+use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Drawing\SurfaceBacking;
 use Surface\Contracts\Drawing\SurfaceGeometry;
@@ -450,10 +454,13 @@ class TestSpacer extends TKSpacer
 /**
  * A canvas whose library is the test: it is in a window when told, has the size and scale it is
  * given, gives a shader surface a handle and a pixel surface neither, and has no creation switch for a
- * named graphics API but 'test'.
+ * named graphics API but 'test'. It keeps the pixels its library is asked to show.
  */
-class TestCanvas extends TKCanvas
+class TestCanvas extends TKCanvas implements OutputsPixels
 {
+    /** @var list<array{0: PixelMemory, 1: list<Rect>}> the pixels output() was handed, with their rectangles */
+    public array $shown = [];
+
     public object $node;
     public bool $inWindow = false;
     public int $width = 0;
@@ -461,6 +468,9 @@ class TestCanvas extends TKCanvas
     public float $scale = 2.0;
     public bool $backs = true;
     public int $backed = 0;
+
+    /** The format the widget states it shows pixels in; null for one that states none. */
+    public ?PixelFormat $format = null;
 
     public function native(): object { return $this->node; }
     protected function bootstrapNative(): void { $this->node = (object) ['kind' => 'canvas', 'madeFor' => $this->hosted()]; }
@@ -477,7 +487,14 @@ class TestCanvas extends TKCanvas
 
     protected function realized(): bool { return $this->inWindow; }
 
-    protected function measure(): SurfaceGeometry { return new SurfaceGeometry($this->width, $this->height, $this->scale); }
+    public function output(PixelMemory $pixels, Rect ...$changed): bool
+    {
+        $this->shown[] = [$pixels, array_values($changed)];
+
+        return true;
+    }
+
+    protected function measure(): SurfaceGeometry { return new SurfaceGeometry($this->width, $this->height, $this->scale, $this->format); }
 
     protected function back(DrawingSurface $surface): ?SurfaceBacking
     {

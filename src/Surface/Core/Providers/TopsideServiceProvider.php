@@ -3,6 +3,8 @@
 namespace Surface\Core\Providers;
 
 use Voyager\Filesystem\Filesystem;
+use Voyager\Contracts\Core\FrameworkCore;
+use Surface\Core\Shells\ActorStageShell;
 use Surface\Core\Console\SharpCacheCommand;
 use Surface\Core\Console\ControllerMakeCommand;
 use Surface\Core\Console\MiddlewareMakeCommand;
@@ -38,6 +40,9 @@ class TopsideServiceProvider extends AggregateServiceProvider
         $this->mergeConfigs();
 
         parent::register();
+
+        // The staged shell is one for the application, as the toolkit shell is.
+        $this->app->registerSingleton(ActorStageShell::class, fn (FrameworkCore $app) => new ActorStageShell($app));
 
         // The console loads a command only when the container has it bound, so each is bound here.
         $this->app->registerSingleton(SharpCacheCommand::class);

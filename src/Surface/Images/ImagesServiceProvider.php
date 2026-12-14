@@ -18,6 +18,8 @@ class ImagesServiceProvider extends ServiceProvider
      */
     protected function registerSingletons(): void
     {
+        Images::make($this->app);
+
         $this->app->registerSingleton(
             ImageBridgeRepository::class,
             fn(FrameworkCore $app) => new ImageBridgeRepository($app),

@@ -18,6 +18,8 @@ class PaintingServiceProvider extends ServiceProvider
      */
     protected function registerSingletons(): void
     {
+        Painting::make($this->app);
+
         $this->app->registerSingleton(
             PaintingBridgeRepository::class,
             fn(FrameworkCore $app) => new PaintingBridgeRepository($app),

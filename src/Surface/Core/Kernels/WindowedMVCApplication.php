@@ -2,11 +2,9 @@
 
 namespace Surface\Core\Kernels;
 
-use Surface\Fonts\Text;
 use Surface\Core\Bootstrap\LoadFonts;
+use Surface\Core\Bootstrap\ConnectPaintingLibraries;
 use Surface\Core\Shells\ToolkitShell;
-use Surface\Core\Shells\WindowedShell;
-use Voyager\Core\ApplicationKernel;
 use Surface\Core\Bootstrap\LoadSignals;
 use Surface\Core\Bootstrap\LoadEventLoopBreaker;
 use Surface\Core\Bootstrap\ConnectWindowingBridge;
@@ -14,7 +12,7 @@ use Surface\Core\Bootstrap\LoadNavigationService;
 use Surface\Toolkits\Navigation\Navigator;
 use Voyager\Contracts\NutsAndBolts\ApplicationShell;
 
-abstract class WindowedMVCApplication extends ApplicationKernel
+abstract class WindowedMVCApplication extends TopsideApplicationKernel
 {
     protected array $toolkit_bootstrappers = [
         LoadEventLoopBreaker::class,
@@ -22,6 +20,7 @@ abstract class WindowedMVCApplication extends ApplicationKernel
         ConnectWindowingBridge::class,
         LoadNavigationService::class,
         LoadFonts::class,
+        ConnectPaintingLibraries::class,
     ];
 
     public function bootstrappers(): array
@@ -60,26 +59,6 @@ abstract class WindowedMVCApplication extends ApplicationKernel
             /** @var Navigator $navigator */
             $navigator = $this->app->make(Navigator::class);
             $navigator->go($this->app['config']['ui-toolkits.starting_route'], window: 'main');
-        }
-    }
-
-    /**
-     * Runs once the loop has ended, however it ended: every window is closed, the windowing
-     * library is taken off the loop and taken offline, then the fonts opened at boot are let go.
-     */
-    protected function shutdown(): void
-    {
-        $this->releaseVisualOutputs();
-        Text::close();
-    }
-
-    protected function releaseVisualOutputs(): void
-    {
-        $shell = $this->app->make(ApplicationShell::class);
-
-        if($shell instanceof WindowedShell)
-        {
-            $shell->close();
         }
     }
 }

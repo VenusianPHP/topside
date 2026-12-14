@@ -5,6 +5,7 @@ use Surface\Drawing\ShaderSurface;
 use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\PixelMemory;
 use Surface\Contracts\Drawing\SurfaceHost;
+use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Drawing\NativeHandle;
 use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Drawing\SurfaceBacking;
@@ -30,6 +31,13 @@ function surfaceHost(): SurfaceHost
         {
             return null;
         }
+
+        public function showPixels(DrawingSurface $surface, PixelMemory $pixels, Rect ...$changed): bool
+        {
+            return false;
+        }
+
+        public function logFailure(string $message, array $context = []): void {}
     };
 }
 

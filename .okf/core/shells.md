@@ -5,7 +5,7 @@ description: WindowedShell, ToolkitShell and ActorStageShell — how each picks 
 resource: src/Surface/Core/Shells/
 tags: [core, shells, windowing, toolkits]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T05:00:53Z }
+generated: { by: claude-code/claude-fable-5-2, at: 2026-12-14T19:30:00Z }
 sources:
   - id: windowed
     resource: src/Surface/Core/Shells/WindowedShell.php
@@ -39,14 +39,14 @@ A shell implements Voyager's `ApplicationShell` through `Surface\NutsAndBolts\To
 | Step | Call |
 |---|---|
 | construct | `bringWindowingEngineOnline()`: `bringOnline()` on the bridge, then the `bridgeOnline($bridge)` hook; throws `WindowingException` when it cannot |
-| `open()` | `putBridgeOnEventLoop()` (`WindowingEngine::addToEventLoop()`), then `window('main')` and the `primaryWindowProvisioned($window)` hook |
+| `open()` | `putBridgeOnEventLoop()` (`WindowingEngine::addToEventLoop()`), then `window('main')` and the `primaryWindowProvisioned(NativeWindow $window)` hook; throws `WindowingException` when the bridge makes no window |
 | `close()` | `closeWindows()` on the bridge, the `primaryWindowReleased()` hook, `WindowingEngine::removeFromEventLoop()`, `takeOffline()` |
 
 `close()` throws nothing: it runs as the app ends, and an exception there would hide the one that ended it. A bridge that stays online logs why.[^windowed]
 
 # ToolkitShell
 
-- `bridgeOnline()` refuses a bridge that is not a `ToolkitWindowFactory`.
+- `bridgeOnline()` refuses a bridge that is not a `ToolkitWindowFactory`, and `primaryWindowProvisioned()` a window that is not a `MixedFunctionWindow`.
 - `primaryWindowProvisioned()` opens `main` with `WindowOptions` from `ui-toolkits.window` (title, width and height in points, bordered, resizable; 1024 × 768 when unset), attaches the toolkit mailbox to the event loop, makes the window's `Kit` (which takes `ui-toolkits.menus.default`) and attaches the Kit to the `Navigator`.
 - `primaryWindowReleased()` detaches the mailbox from the loop.[^toolkit]
 
@@ -54,7 +54,22 @@ A shell implements Voyager's `ApplicationShell` through `Surface\NutsAndBolts\To
 
 # ActorStageShell
 
-Only `getEngine()`. Its `primaryWindowProvisioned()` hook is typed `MixedFunctionWindow`, which a stage-only window is not; the staged flavour of the kernel is not written.[^actor]
+The shell of an app whose primary window is a stage: one [drawing surface](/drawing/surface.md) as its whole content. A container singleton registered by `TopsideServiceProvider`.[^actor]
+
+`primaryWindowProvisioned()`, in order:
+
+1. `makeSurface()` makes the surface: a `PixelSurface`. A shell for another kind of surface overrides this one method.
+2. The surface is queued on `main` before the window exists.
+3. `main` is staged. A window that is not `STAGED` afterwards has its surface unqueued and a `WindowingException` thrown.
+4. A close request closes the window and dispatches `WindowClosed` on the app's signals.
+
+| Setting | Read from |
+|---|---|
+| title | `main.title` |
+| width, height (points) | `main.presentation.starting_resolution`; 1024 × 768 when unset |
+| `bordered`, `resizable` | `window-stages.window`; true when unset |
+
+`surface()` answers the hosted surface, null until opened and after `close()`. `primaryWindowReleased()` unqueues it.
 
 [^windowed]: WindowedShell
 [^toolkit]: ToolkitShell
