@@ -1,80 +1,88 @@
 <?php
 
-declare(strict_types=1);
-
-use Surface\Core\Providers\TopsideServiceProvider;
-use Surface\Toolkits\ToolkitSession;
-use Venusian\Topside\Tests\Fakes\FakeDriver;
-use Venusian\Topside\Tests\Fakes\FakeProvider;
 use Voyager\Config\Repository;
+use Voyager\IOPools\EventLoop;
+use Voyager\IOPools\LoopWaiter;
 use Voyager\Core\RenderedInstance;
+use Voyager\IOPools\ResourceRegistry;
+use Surface\Painting\Testing\WatchedScript;
+use Voyager\IOPools\Waiter\StreamSelectWaiterBackend;
+use Voyager\IOPools\PromiseEngines\GuzzlePromiseEngine;
+use Venusian\Topside\Tests\Fixtures\RecordingLog;
+use Venusian\Topside\Tests\Fixtures\Fonts\TestFontFinder;
+use Venusian\Topside\Tests\Fixtures\Fonts\TestFontLoader;
+use Venusian\Topside\Tests\Fixtures\Images\TestImageBridge;
+use Venusian\Topside\Tests\Fixtures\Painting\TestPaintingBridge;
+use Venusian\Topside\Tests\Fixtures\Windowing\TestWindowBridge;
 
-/*
-| Every test gets a fresh framework core with topside registered and the fake toolkit installed
-| and selected. Nothing here touches a native toolkit.
-*/
-pest()->beforeEach(function (): void {
-    FakeDriver::$built = 0;
-    $this->app = topside();
-})->afterEach(function (): void {
-    disconnectAllSessions();
-})->in('Unit');
+pest()
+    ->beforeEach(fn() => before())
+    ->afterEach(fn() => after())
+    ->in('Unit', 'Feature');
 
 /**
- * Sessions outlive their test while anything holds them, and a connected one counts for the
- * one-toolkit-at-a-time rule on macOS: each test ends with none connected.
+ * Each test gets an application of its own, with topside's configuration and a log that keeps what it
+ * is told.
  */
-function disconnectAllSessions(): void
+function before(): void
 {
-    $live = (new ReflectionClass(ToolkitSession::class))->getStaticPropertyValue('live');
-    $connected = [];
-    foreach ($live ?? [] as $session => $_) {
-        $connected[] = $session;
-    }
+    $app = new RenderedInstance(dirname(__DIR__));
+    $app->registerInstance('config', new Repository([
+        'fonts' => require dirname(__DIR__).'/config/fonts.php',
+        'images' => require dirname(__DIR__).'/config/images.php',
+        'painting' => require dirname(__DIR__).'/config/painting.php',
+        'windowing' => require dirname(__DIR__).'/config/windowing.php',
+        'ui-toolkits' => require dirname(__DIR__).'/config/ui-toolkits.php',
+        'main' => ['presentation' => require dirname(__DIR__).'/config/presentation.php'],
+    ]));
+    // A test starts with no menu bar: one that wants a bar sets its own.
+    $app['config']['ui-toolkits.menus.default'] = null;
+    $app->registerInstance('log', new RecordingLog());
 
-    // Not inside that loop: disconnect() takes the session out of the WeakMap, and a WeakMap
-    // that loses an entry while it is walked skips the next one.
-    foreach ($connected as $session) {
-        $session->disconnect();
-    }
+    test()->app = $app;
 }
 
 /**
- * A booted framework core with topside's providers, plus $providers, over $config.
+ * A library is online for the whole process, so the test library is taken offline after every test.
+ */
+function after(): void
+{
+    (new TestWindowBridge(test()->app))->reset();
+    (new TestPaintingBridge(test()->app))->reset();
+    (new TestImageBridge(test()->app))->reset();
+    (new TestFontFinder(test()->app))->reset();
+    (new TestFontLoader(test()->app))->reset();
+}
+
+/**
+ * A loop of its own for a test that waits on frames.
+ */
+function testLoop(): EventLoop
+{
+    $registry = new ResourceRegistry();
+
+    return new EventLoop(
+        $registry,
+        new LoopWaiter($registry, new StreamSelectWaiterBackend(), 5_000_000),
+        new GuzzlePromiseEngine(),
+    );
+}
+
+/**
+ * Runs one routing scenario in a child process, so a hang fails this test and not the suite.
  *
- * @param list<class-string> $providers
+ * @return array<string, mixed>
  */
-function topside(array $config = [], array $providers = [FakeProvider::class], ?string $base_path = null): RenderedInstance
+function routeScenario(string $route, string $scenario): array
 {
-    $app = new RenderedInstance($base_path ?? sys_get_temp_dir());
-    $app->registerInstance('config', new Repository(array_replace_recursive([
-        'app' => ['name' => 'topside-tests'],
-        'main' => ['title' => 'Topside Tests'],
-        'toolkits' => ['default' => 'fake'],
-    ], $config)));
-    $app->register(TopsideServiceProvider::class);
-    foreach ($providers as $provider) {
-        $app->register($provider);
-    }
-    $app->boot();
+    $run = WatchedScript::run(
+        __DIR__.'/Fixtures/Painting/Routing/route-scenario.php',
+        [$route, $scenario],
+        20.0,
+    );
 
-    return $app;
+    expect($run['timed_out'])->toBeFalse("The {$scenario} scenario on the {$route} route hung.")
+        ->and($run['result'])->not->toBeNull("The {$scenario} scenario on the {$route} route reported nothing:\n".$run['output']);
+
+    return $run['result'];
 }
-
-/**
- * Short class names of $mail, in order.
- *
- * @param list<object> $mail
- * @return list<string>
- */
-function mailNames(array $mail): array
-{
-    return array_map(static fn (object $m): string => (new ReflectionClass($m))->getShortName(), $mail);
-}
-
-require_once __DIR__.'/Unit/Graphics/Support/graphics.php';
-require_once __DIR__.'/Unit/Engines/Support/engines.php';
-require_once __DIR__.'/Unit/Typography/Support/typography.php';
-require_once __DIR__.'/Helpers/views.php';
-require_once __DIR__.'/Helpers/sharp.php';
-require_once __DIR__.'/Helpers/menus.php';

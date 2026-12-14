@@ -2,16 +2,66 @@
 
 namespace Surface\Toolkits\UI;
 
-use Surface\Toolkits\UI\Concerns\LinesUpChildren;
-use Surface\Toolkits\UI\Concerns\SharesLengthEvenly;
-use Surface\Contracts\Toolkits\UI\TKColumn as PrimitiveContract;
+use Surface\Contracts\Toolkits\WindowKit;
+use Surface\Contracts\Toolkits\UI\Insets;
+use Surface\Contracts\Toolkits\UI\TKColumn as ColumnContract;
 
-/**
- * Children one under another, in display order. A child reorders itself
- * (TKPrimitive::moveBefore/moveAfter/moveTo), which lands in TKGroup::arrange().
- */
-abstract class TKColumn extends TKGroup implements PrimitiveContract
+abstract class TKColumn extends TKPrimitiveGroup implements ColumnContract
 {
-    use LinesUpChildren;
-    use SharesLengthEvenly;
+    protected int $spacing;
+
+    protected Insets $padding;
+
+    public function __construct(
+        string $name,
+        WindowKit $kit,
+        ?TKPrimitiveGroup $parent = null,
+        int $spacing = 0,
+        Insets|int $padding = 0,
+    ) {
+        $this->spacing = max(0, $spacing);
+        $this->padding = Insets::from($padding);
+
+        parent::__construct($name, $kit, $parent);
+    }
+
+    abstract protected function applySpacing(int $spacing): void;
+
+    abstract protected function applyPadding(Insets $padding): void;
+
+    public function spacing(): int
+    {
+        return $this->spacing;
+    }
+
+    public function setSpacing(int $spacing): static
+    {
+        $this->guardLive();
+        $spacing = max(0, $spacing);
+
+        if ($this->spacing !== $spacing) {
+            $this->spacing = $spacing;
+            $this->quietly(fn () => $this->applySpacing($spacing));
+        }
+
+        return $this;
+    }
+
+    public function padding(): Insets
+    {
+        return $this->padding;
+    }
+
+    public function setPadding(Insets|int $padding): static
+    {
+        $this->guardLive();
+        $insets = Insets::from($padding);
+
+        if ($this->padding != $insets) {
+            $this->padding = $insets;
+            $this->quietly(fn () => $this->applyPadding($insets));
+        }
+
+        return $this;
+    }
 }

@@ -1,0 +1,19 @@
+<?php
+
+namespace {{ namespace }};
+
+use Closure;
+use Surface\Toolkits\Navigation\Visit;
+
+class {{ class }}
+{
+    /**
+     * Handle a visit on its way to the route's controller.
+     *
+     * @param  Closure(Visit): mixed  $next
+     */
+    public function handle(Visit $visit, Closure $next): mixed
+    {
+        return $next($visit);
+    }
+}

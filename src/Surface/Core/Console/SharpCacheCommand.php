@@ -4,7 +4,7 @@ namespace Surface\Core\Console;
 
 use Voyager\Console\Command;
 use Surface\Toolkits\Views\Sharp;
-use Surface\Toolkits\Views\ViewException;
+use Surface\Contracts\Toolkits\Exceptions\ViewException;
 use Symfony\Component\Console\Attribute\AsCommand;
 
 #[AsCommand(name: 'sharp:cache')]

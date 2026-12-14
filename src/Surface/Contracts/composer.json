@@ -1,18 +1,17 @@
 {
     "name": "venusian-surface/contracts",
-    "description": "The Surface contracts: interfaces, values and exceptions shared by Surface components and toolkit adapters.",
+    "description": "The Venusian Topside Contracts Component",
     "keywords": [
         "venusian",
         "surface",
         "topside",
-        "contracts",
-        "interfaces"
+        "bridges"
     ],
     "license": "MIT",
-    "homepage": "https://venusian.projectsaturnstudios.com/ecosystem/venusian/topside/0.11.x/contracts",
+    "homepage": "https://venusian.projectsaturnstudios.com/ecosystem/venusian/topside/0.11.x/bridges",
     "support": {
         "issues": "https://github.com/VenusianPHP/topside/issues",
-        "source": "https://github.com/venusian-surface/contracts"
+        "source": "https://github.com/venusian-surface/bridges"
     },
     "authors": [
         {
@@ -22,8 +21,10 @@
     ],
     "require": {
         "php": "~8.4.27||^8.5.12",
-        "venusian-surface/nuts-and-bolts": "^0.11.0",
         "venusian-voyager/contracts": "^0.11.0"
+    },
+    "conflict": {
+        "venusian/framework": "<0.11.2"
     },
     "minimum-stability": "dev",
     "prefer-stable": true,

@@ -1,7 +1,6 @@
-/tests export-ignore
-/phpunit.xml export-ignore
+* text=auto eol=lf
+
+*.md diff=markdown
+*.php diff=php
+
 /.github export-ignore
-/.okf export-ignore
-/AGENTS.md export-ignore
-/.editorconfig export-ignore
-/.gitignore export-ignore

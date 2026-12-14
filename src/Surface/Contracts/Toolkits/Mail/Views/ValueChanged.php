@@ -3,22 +3,17 @@
 namespace Surface\Contracts\Toolkits\Mail\Views;
 
 use Surface\Contracts\Toolkits\Mail\PrimitiveMail;
-readonly class ValueChanged extends PrimitiveEventOccurred implements PrimitiveMail
+
+final readonly class ValueChanged implements PrimitiveMail
 {
     public function __construct(
-        string $window,
-        string $path,
-        string $uuid,
-        public readonly float $value,
-    ) {
-        parent::__construct($window, $path, $uuid);
-    }
+        public string $window,
+        public string $path,
+        public string $uuid,
+        public float $value,
+    ) {}
 
-    /**
-     * @return string
-     */
-    public function name(): string
-    {
-        return "view.value-changed.{$this->window}.{$this->path}";
-    }
+    public function window(): string { return $this->window; }
+    public function path(): string { return $this->path; }
+    public function uuid(): string { return $this->uuid; }
 }

@@ -2,33 +2,42 @@
 
 namespace Surface\Toolkits\Menus;
 
-use Closure;
+use Surface\Contracts\Toolkits\Menus\MenuNode;
+use Surface\Contracts\Toolkits\Menus\BarNodeKind;
 use Surface\Contracts\Toolkits\Menus\StandardKind;
 
-/**
- * The About item, in the two forms it has. There is no About without choosing one, and none
- * at all unless a menu holds it.
- */
-final class About
+final readonly class About implements MenuNode
 {
-    private function __construct() {}
+    public function __construct(
+        public string $name,
+        public string $version,
+        public string $id = 'standard.about',
+        public ?string $label = null,
+        public bool $enabled = true,
+    ) {}
 
-    /**
-     * The toolkit's own About panel, showing these. Nothing reaches the application.
-     */
-    public static function panel(string $name, ?string $version = null, ?string $copyright = null, ?string $credits = null): StandardItem
+    public static function panel(string $name, string $version, ?string $id = null, ?string $label = null): self
     {
-        return new StandardItem(StandardKind::ABOUT, panel: new AboutPanel($name, $version, $copyright, $credits));
+        return new self($name, $version, $id ?? 'standard.about', $label ?? "About {$name}");
     }
 
-    /**
-     * An About item the application answers: with an id it posts menu.clicked.{path}, with a
-     * callback it runs that. One of the two is required. What opens is the application's own.
-     *
-     * @throws MenuException When it is given neither.
-     */
-    public static function item(?string $id = null, ?Closure $onClick = null): StandardItem
+    public function standardKind(): StandardKind
     {
-        return new StandardItem(StandardKind::ABOUT, $id, onClick: $onClick);
+        return StandardKind::ABOUT;
+    }
+
+    public function kind(): BarNodeKind
+    {
+        return BarNodeKind::STANDARD;
+    }
+
+    public function key(): ?string
+    {
+        return $this->id;
+    }
+
+    public function shownOn(bool $mac): bool
+    {
+        return true;
     }
 }

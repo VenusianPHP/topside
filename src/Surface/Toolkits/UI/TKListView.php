@@ -2,35 +2,66 @@
 
 namespace Surface\Toolkits\UI;
 
+use Surface\Contracts\Toolkits\WindowKit;
 use Surface\Contracts\Toolkits\UI\ListRow;
-use Surface\Contracts\Toolkits\UI\TKListView as PrimitiveContract;
-use Surface\Toolkits\ToolkitException;
+use Surface\Contracts\Toolkits\UI\TKListView as ListViewContract;
+use Surface\Contracts\Toolkits\Mail\Views\ItemActivated;
 
-abstract class TKListView extends TKItemView implements PrimitiveContract
+abstract class TKListView extends TKPrimitive implements ListViewContract
 {
-    protected int $row_height = 64;
+    /** @var list<ListRow> */
+    protected array $rows;
 
-    protected static function itemClass(): string
-    {
-        return ListRow::class;
+    protected ?string $selected = null;
+
+    /**
+     * @param list<ListRow> $rows
+     */
+    public function __construct(
+        string $name,
+        WindowKit $kit,
+        ?TKPrimitiveGroup $parent = null,
+        array $rows = [],
+    ) {
+        $this->rows = array_values($rows);
+
+        parent::__construct($name, $kit, $parent);
     }
 
-    public function rowHeight(): int
-    {
-        return $this->row_height;
-    }
+    /**
+     * @param list<ListRow> $rows
+     */
+    abstract protected function applyRows(array $rows): void;
 
-    public function setRowHeight(int $height): static
+    abstract protected function applySelected(?string $id): void;
+
+    public function rows(): array { return $this->rows; }
+
+    public function setRows(array $rows): static
     {
         $this->guardLive();
-        if ($height < 1) {
-            throw new ToolkitException("Row height must be at least 1, got {$height}.");
-        }
-        $this->row_height = $height;
-        $this->write(fn () => $this->applyRowHeight($height));
+        $this->rows = array_values($rows);
+        $this->quietly(fn () => $this->applyRows($this->rows));
 
         return $this;
     }
 
-    abstract protected function applyRowHeight(int $height): void;
+    public function selected(): ?string { return $this->selected; }
+
+    public function setSelected(?string $id): static
+    {
+        $this->guardLive();
+        if ($this->selected !== $id) {
+            $this->selected = $id;
+            $this->quietly(fn () => $this->applySelected($id));
+        }
+
+        return $this;
+    }
+
+    protected function activated(string $id): void
+    {
+        $this->selected = $id;
+        $this->post(new ItemActivated($this->kit->name(), $this->path(), $this->uuid(), $id));
+    }
 }

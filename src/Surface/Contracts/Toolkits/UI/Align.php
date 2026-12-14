@@ -2,9 +2,6 @@
 
 namespace Surface\Contracts\Toolkits\UI;
 
-/**
- * Where a primitive sits inside a slot larger than it needs.
- */
 enum Align: string
 {
     case START = 'start';

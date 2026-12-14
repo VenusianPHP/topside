@@ -6,41 +6,25 @@ use Surface\Contracts\Toolkits\UI\TKSpinner;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
 
-/**
- * Something is happening. It spins while it is there.
- *
- *     <Spinner :spinning="$loading" />
- */
-class Spinner extends Element
+final class Spinner extends Element
 {
-    final public function __construct(
-        protected readonly bool $spinning = true,
+    public function __construct(
+        private bool $spinning = true,
     ) {}
 
-    public static function make(bool $spinning = true): static
-    {
-        return new static($spinning);
-    }
+    public static function make(bool $spinning = true): self { return new self($spinning); }
 
-    public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive
-    {
-        return $parent->spinner($name, $this->spinning);
-    }
+    public function spinning(bool $spinning = true): self { $this->spinning = $spinning; return $this; }
 
-    public function kind(): string
-    {
-        return 'spinner';
-    }
+    public function kind(): string { return 'spinner'; }
 
-    protected function made(): array
-    {
-        return ['spinning' => $this->spinning];
-    }
+    public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive { return $parent->spinner($name, $this->spinning); }
 
-    protected function setters(): array
+    public function apply(TKPrimitive $primitive, ?Element $before): void
     {
-        return parent::setters() + [
-            'spinning' => fn (TKSpinner $p, bool $v) => $v ? $p->start() : $p->stop(),
-        ];
+        parent::apply($primitive, $before);
+        if ($primitive instanceof TKSpinner && (!$before instanceof self || $before->spinning !== $this->spinning)) {
+            $primitive->setSpinning($this->spinning);
+        }
     }
 }

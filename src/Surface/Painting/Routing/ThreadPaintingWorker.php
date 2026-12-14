@@ -1,0 +1,456 @@
+<?php
+
+namespace Surface\Painting\Routing;
+
+use Throwable;
+use parallel\Channel;
+use parallel\Runtime;
+use RuntimeException;
+use Surface\Drawing\CommandBuffer;
+use Voyager\Contracts\IOPools\Promise;
+use Voyager\Contracts\Core\FrameworkCore;
+use Voyager\IOPools\Resources\WakeSource;
+use Voyager\IOPools\Waiter\Wakes\Readable;
+use Surface\Contracts\Drawing\PixelFormat;
+use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\SurfaceGeometry;
+use Surface\Contracts\Drawing\Commands\Rect;
+use Surface\Contracts\Painting\PaintingRoute;
+use Surface\Contracts\Painting\PaintingFrameResult;
+use Voyager\Contracts\IOPools\Loop as LoopInterface;
+
+/**
+ * Runs a painting library on an ext-parallel thread that paints into memory this process can read
+ * at the same address.
+ *
+ * Messages and replies cross on two buffered channels. A channel has no descriptor to wait on, so
+ * the thread rings a unix socket, the bell, once for each reply it sends, as Voyager's ThreadWorker
+ * does. While a frame is owed, the bell is a loop resource, and each ring takes one reply off the
+ * channel and settles its frame.
+ */
+class ThreadPaintingWorker extends WakeSource implements PaintingWorker
+{
+    private static int $workers = 0;
+
+    private readonly string $resource_name;
+
+    private ?Runtime $runtime = null;
+
+    private ?Channel $inbox = null;
+
+    private ?Channel $outbox = null;
+
+    /** @var resource|null */
+    private $bell = null;
+
+    private int $seq = 0;
+
+    /** how many replies the thread has rung for, and how many have been taken off the channel */
+    private int $rung = 0;
+
+    private int $taken = 0;
+
+    private bool $dead = false;
+
+    private bool $listening = false;
+
+    /** @var array<int, array{0: Promise, 1: string}> the promise and painter name of each frame owed */
+    private array $owed = [];
+
+    /** @var array<int, array<string, mixed>> replies to blocking requests that arrived */
+    private array $answered = [];
+
+    /** @var array<string, ?PixelMemory> */
+    private array $memories = [];
+
+    private CommandBufferPacker $packer;
+
+    /**
+     * @param class-string $bridge_class
+     */
+    public function __construct(
+        private readonly string $bridge_class,
+        private readonly string $autoload_path,
+        private readonly FrameworkCore $app,
+        private readonly LoopInterface $loop,
+    ) {
+        $this->packer = new CommandBufferPacker(true);
+        $this->resource_name = 'painting-thread-worker-'.(++self::$workers);
+    }
+
+    /**
+     * Runs on the thread: rings the bell's socket, builds the painting side, then answers each message
+     * and rings once per reply until it is told to shut down.
+     *
+     * @param array<string, mixed> $config
+     * @param list<array{file: string, face_index: int, variations: array<string, float>}> $fonts
+     */
+    public static function serve(
+        Channel $inbox,
+        Channel $outbox,
+        string $bell_path,
+        string $autoload,
+        string $bridge_class,
+        array $config,
+        array $fonts,
+    ): void {
+        $bell = stream_socket_client('unix://'.$bell_path, $errno, $errstr, 5.0);
+
+        if ($bell === false) {
+            return;
+        }
+
+        $host = null;
+        $boot_error = '';
+
+        try {
+            $host = PaintingWorkerHost::boot($autoload, $bridge_class, $config, $fonts);
+        } catch (Throwable $e) {
+            $boot_error = $e::class.': '.$e->getMessage();
+        }
+
+        while (true) {
+            $message = $inbox->recv();
+            $outbox->send(is_null($host)
+                ? ['ok' => false, 'error' => $boot_error, 'seq' => $message['seq'] ?? 0]
+                : $host->handle($message));
+            @fwrite($bell, '!');
+
+            if (($message['cmd'] ?? '') === 'shutdown') {
+                break;
+            }
+        }
+
+        fclose($bell);
+    }
+
+    public function route(): PaintingRoute
+    {
+        return PaintingRoute::THREAD;
+    }
+
+    public function painterCount(): int
+    {
+        return count($this->memories);
+    }
+
+    public function attach(string $name): void
+    {
+        $this->ensureStarted();
+
+        if (!array_key_exists($name, $this->memories)) {
+            $this->memories[$name] = null;
+            $this->request(['cmd' => 'attach', 'name' => $name]);
+        }
+    }
+
+    public function prepare(
+        string $name,
+        SurfaceGeometry $geometry,
+        PixelFormat $format = PixelFormat::ARGB8888,
+        ?PixelMemory $into = null,
+    ): ?PixelMemory {
+        $this->attach($name);
+
+        $reply = $this->request([
+            'cmd' => 'prepare',
+            'name' => $name,
+            'width' => $geometry->width,
+            'height' => $geometry->height,
+            'scale' => $geometry->scale,
+            'rotation' => $geometry->rotation->name,
+            'format' => $format->name,
+            'into_address' => is_null($into) ? 0 : $into->address,
+            'into_pitch' => is_null($into) ? 0 : $into->pitch,
+        ]);
+
+        if (!($reply['ok'] ?? false)) {
+            $this->memories[$name] = null;
+
+            return null;
+        }
+
+        return $this->memories[$name] = new PixelMemory((int) $reply['address'], (int) $reply['pitch']);
+    }
+
+    public function render(string $name, CommandBuffer $buffer, array $changed = []): Promise
+    {
+        $promise = $this->loop->promise();
+
+        if ($this->dead || is_null($this->runtime)) {
+            $promise->resolve(PaintingFrameResult::failed('worker died'));
+
+            return $promise;
+        }
+
+        try {
+            $payload = $this->packer->pack($buffer);
+        } catch (Throwable $e) {
+            $promise->resolve(PaintingFrameResult::failed($e->getMessage()));
+
+            return $promise;
+        }
+
+        $seq = $this->send([
+            'cmd' => 'render',
+            'name' => $name,
+            'payload' => $payload,
+            'changed' => array_map(fn(Rect $r) => [$r->x, $r->y, $r->width, $r->height], $changed),
+        ]);
+
+        $this->owed[$seq] = [$promise, $name];
+        $this->listen();
+
+        return $promise;
+    }
+
+    public function release(string $name): void
+    {
+        if (!is_null($this->runtime) && !$this->dead) {
+            $this->request(['cmd' => 'release', 'name' => $name]);
+        }
+
+        unset($this->memories[$name]);
+    }
+
+    public function heldObjects(): int
+    {
+        return (int) ($this->request(['cmd' => 'held'])['held'] ?? 0);
+    }
+
+    public function shutdown(): void
+    {
+        foreach (array_keys($this->memories) as $name) {
+            $this->release($name);
+        }
+
+        if (!is_null($this->runtime) && !$this->dead) {
+            $this->request(['cmd' => 'shutdown']);
+        }
+
+        $this->close();
+    }
+
+    public function __destruct()
+    {
+        $this->shutdown();
+    }
+
+    public function wakes(): array
+    {
+        return ($this->dead || is_null($this->bell)) ? [] : [new Readable($this->bell)];
+    }
+
+    public function woke(array $fired): void
+    {
+        if ($this->dead || is_null($this->bell)) {
+            return;
+        }
+
+        $rings = fread($this->bell, 4096);
+        $this->rung += ($rings === false) ? 0 : substr_count($rings, '!');
+
+        // Each ring follows its reply onto the channel, so a reply is waiting for every ring.
+        while ($this->taken < $this->rung) {
+            $this->take();
+        }
+
+        if (feof($this->bell)) {
+            $this->die('closed its bell');
+        }
+    }
+
+    private function ensureStarted(): void
+    {
+        if (!is_null($this->runtime) && !$this->dead) {
+            return;
+        }
+
+        $restart = $this->dead;
+        $this->close();
+        $this->dead = false;
+
+        $bell_path = sys_get_temp_dir().'/painting-bell-'.getmypid().'-'.bin2hex(random_bytes(6)).'.sock';
+        $listener = stream_socket_server('unix://'.$bell_path, $errno, $errstr);
+
+        if ($listener === false) {
+            throw new RuntimeException("The painting thread's bell could not be opened at {$bell_path}: {$errstr}");
+        }
+
+        $this->inbox = new Channel(Channel::Infinite);
+        $this->outbox = new Channel(Channel::Infinite);
+        $this->runtime = new Runtime($this->autoload_path);
+        $this->runtime->run(static function (
+            Channel $inbox,
+            Channel $outbox,
+            string $bell_path,
+            string $autoload,
+            string $bridge_class,
+            array $config,
+            array $fonts,
+        ): void {
+            ThreadPaintingWorker::serve($inbox, $outbox, $bell_path, $autoload, $bridge_class, $config, $fonts);
+        }, [
+            $this->inbox,
+            $this->outbox,
+            $bell_path,
+            $this->autoload_path,
+            $this->bridge_class,
+            $this->app->has('config') ? $this->app['config']->all() : [],
+            PaintingWorkerHost::sendableFonts(),
+        ]);
+
+        $bell = @stream_socket_accept($listener, 10.0);
+        fclose($listener);
+        @unlink($bell_path);
+
+        if ($bell === false) {
+            $this->close();
+
+            throw new RuntimeException('The painting thread did not ring its bell.');
+        }
+
+        stream_set_blocking($bell, false);
+        $this->bell = $bell;
+
+        if ($restart) {
+            foreach (array_keys($this->memories) as $name) {
+                $this->memories[$name] = null;
+                $this->request(['cmd' => 'attach', 'name' => $name]);
+            }
+        }
+    }
+
+    /**
+     * Sends a message and blocks until its reply arrives, settling any frame answered before it.
+     *
+     * @param array<string, mixed> $message
+     * @return array<string, mixed>
+     */
+    private function request(array $message): array
+    {
+        if ($this->dead || is_null($this->runtime)) {
+            return ['ok' => false, 'error' => 'worker died'];
+        }
+
+        $seq = $this->send($message);
+
+        while (!isset($this->answered[$seq])) {
+            $this->take();
+        }
+
+        $reply = $this->answered[$seq];
+        unset($this->answered[$seq]);
+
+        return $reply;
+    }
+
+    /**
+     * @param array<string, mixed> $message
+     */
+    private function send(array $message): int
+    {
+        $seq = ++$this->seq;
+        $message['seq'] = $seq;
+        $this->inbox->send($message);
+
+        return $seq;
+    }
+
+    /**
+     * Takes the next reply off the channel, waiting for it, and hands it to whoever it answers.
+     */
+    private function take(): void
+    {
+        $reply = $this->outbox->recv();
+        $this->taken++;
+        $seq = (int) ($reply['seq'] ?? 0);
+
+        if (!isset($this->owed[$seq])) {
+            $this->answered[$seq] = $reply;
+
+            return;
+        }
+
+        [$promise, $name] = $this->owed[$seq];
+        unset($this->owed[$seq]);
+
+        if (empty($this->owed)) {
+            $this->unlisten();
+        }
+
+        $promise->resolve(new PaintingFrameResult(
+            (bool) ($reply['ok'] ?? false),
+            array_map(fn(array $r) => new Rect($r[0], $r[1], $r[2], $r[3]), $reply['repainted'] ?? []),
+            $this->memories[$name] ?? null,
+            error: $reply['error'] ?? null,
+        ));
+    }
+
+    /**
+     * The thread is gone: every frame it owes fails, and the next prepare() starts a new one.
+     */
+    private function die(string $why): void
+    {
+        if ($this->dead) {
+            return;
+        }
+
+        $this->dead = true;
+
+        if ($this->app->has('log')) {
+            $this->app->make('log')->warning("Painting thread [{$this->resource_name}] died: it {$why}.");
+        }
+
+        [$owed, $this->owed] = [$this->owed, []];
+        $this->unlisten();
+
+        foreach ($owed as [$promise]) {
+            $promise->resolve(PaintingFrameResult::failed('worker died'));
+        }
+    }
+
+    private function listen(): void
+    {
+        if (!$this->listening) {
+            $this->listening = true;
+            $this->loop->resource($this->resource_name, $this);
+        }
+    }
+
+    private function unlisten(): void
+    {
+        if ($this->listening) {
+            $this->listening = false;
+            $this->loop->forget($this->resource_name);
+        }
+    }
+
+    private function close(): void
+    {
+        $this->unlisten();
+
+        if (is_resource($this->bell)) {
+            fclose($this->bell);
+        }
+
+        if (!is_null($this->runtime)) {
+            try {
+                $this->dead ? $this->runtime->kill() : $this->runtime->close();
+            } catch (Throwable) {
+                // the runtime has already ended
+            }
+        }
+
+        $this->inbox?->close();
+        $this->outbox?->close();
+        $this->runtime = null;
+        $this->inbox = null;
+        $this->outbox = null;
+        $this->bell = null;
+        $this->rung = 0;
+        $this->taken = 0;
+        $this->answered = [];
+        $this->packer->reset();
+    }
+}

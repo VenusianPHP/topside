@@ -2,14 +2,19 @@
 
 namespace Surface\Toolkits\Menus;
 
-/**
- * A line between items.
- */
-final readonly class Separator extends Node
+use Surface\Contracts\Toolkits\Menus\MenuNode;
+use Surface\Contracts\Toolkits\Menus\BarNodeKind;
+
+final readonly class Separator implements MenuNode
 {
     public static function make(): self
     {
         return new self();
+    }
+
+    public function kind(): BarNodeKind
+    {
+        return BarNodeKind::SEPARATOR;
     }
 
     public function key(): ?string
@@ -17,8 +22,8 @@ final readonly class Separator extends Node
         return null;
     }
 
-    public function describe(): string
+    public function shownOn(bool $mac): bool
     {
-        return 'separator';
+        return true;
     }
 }

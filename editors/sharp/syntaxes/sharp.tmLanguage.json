@@ -89,13 +89,7 @@
           "include": "#comment"
         },
         {
-          "include": "#literal"
-        },
-        {
           "include": "#echo"
-        },
-        {
-          "include": "#php"
         },
         {
           "include": "#directive"
@@ -112,10 +106,6 @@
       "begin": "\\{\\{--",
       "end": "--\\}\\}",
       "name": "comment.block.sharp"
-    },
-    "literal": {
-      "match": "@\\{\\{|@@",
-      "name": "constant.character.escape.sharp"
     },
     "echo": {
       "patterns": [
@@ -157,52 +147,6 @@
               "include": "source.php"
             }
           ]
-        }
-      ]
-    },
-    "php": {
-      "patterns": [
-        {
-          "match": "(?<![\\w@])(@php)\\b(.*?)(@endphp)\\b",
-          "captures": {
-            "1": {
-              "name": "keyword.control.php.sharp"
-            },
-            "2": {
-              "name": "meta.embedded.line.sharp.php",
-              "patterns": [
-                {
-                  "include": "source.php"
-                }
-              ]
-            },
-            "3": {
-              "name": "keyword.control.php.sharp"
-            }
-          }
-        },
-        {
-          "begin": "(?<![\\w@])(@php)\\b",
-          "while": "^(?!\\s*@endphp\\b)",
-          "beginCaptures": {
-            "1": {
-              "name": "keyword.control.php.sharp"
-            }
-          },
-          "contentName": "meta.embedded.block.sharp.php",
-          "patterns": [
-            {
-              "include": "source.php"
-            }
-          ]
-        },
-        {
-          "match": "(@endphp)\\b",
-          "captures": {
-            "1": {
-              "name": "keyword.control.php.sharp"
-            }
-          }
         }
       ]
     },
@@ -260,7 +204,7 @@
     "tag": {
       "patterns": [
         {
-          "match": "(</)(Column|Row|Flow|Overlay|Spacer|Children|Label|Button|Checkbox|Toggle|Dropdown|Link|TextInput|ComboBox|Datepicker|Separator|ProgressBar|Spinner|Slider|ToggleButton|SegmentedControl|Image|ScrollView|TabView|Tab|SplitView|Grid|TextArea|ListView|CollectionView|Table|Tree|WebView|Video|Canvas|LazyColumn)\\s*(>)",
+          "match": "(</)(Children|Spacer|LazyColumn|Column|Row|Flow|Grid|Fixed|Overlay|ScrollView|SplitView|TabView|Label|Button|Link|TextInput|TextArea|Checkbox|Toggle|ToggleButton|SegmentedControl|Dropdown|ComboBox|Datepicker|Slider|ProgressBar|Spinner|Separator|Image|ListView|CollectionView|Table|Tree|WebView|Video|Canvas)\\s*(>)",
           "name": "meta.tag.sharp",
           "captures": {
             "1": {
@@ -290,7 +234,7 @@
           }
         },
         {
-          "begin": "(<)(Column|Row|Flow|Overlay|Spacer|Children|Label|Button|Checkbox|Toggle|Dropdown|Link|TextInput|ComboBox|Datepicker|Separator|ProgressBar|Spinner|Slider|ToggleButton|SegmentedControl|Image|ScrollView|TabView|Tab|SplitView|Grid|TextArea|ListView|CollectionView|Table|Tree|WebView|Video|LazyColumn)(?![\\w-])",
+          "begin": "(<)(Children|Spacer|LazyColumn|Column|Row|Flow|Grid|Fixed|Overlay|ScrollView|SplitView|TabView|Label|Button|Link|TextInput|TextArea|Checkbox|Toggle|ToggleButton|SegmentedControl|Dropdown|ComboBox|Datepicker|Slider|ProgressBar|Spinner|Separator|Image|ListView|CollectionView|Table|Tree|WebView|Video|Canvas)(?![\\w-])",
           "end": "(/?>)",
           "beginCaptures": {
             "1": {
@@ -342,6 +286,45 @@
           ]
         },
         {
+          "match": "(</)(b|span)\\s*(>)",
+          "name": "meta.tag.inline.sharp",
+          "captures": {
+            "1": {
+              "name": "punctuation.definition.tag.begin.sharp"
+            },
+            "2": {
+              "name": "entity.name.tag.inline.sharp"
+            },
+            "3": {
+              "name": "punctuation.definition.tag.end.sharp"
+            }
+          }
+        },
+        {
+          "comment": "<b> and <span color> hold the bold and coloured runs of a <Label>'s text",
+          "begin": "(<)(b|span)(?![\\w-])",
+          "end": "(>)",
+          "beginCaptures": {
+            "1": {
+              "name": "punctuation.definition.tag.begin.sharp"
+            },
+            "2": {
+              "name": "entity.name.tag.inline.sharp"
+            }
+          },
+          "endCaptures": {
+            "1": {
+              "name": "punctuation.definition.tag.end.sharp"
+            }
+          },
+          "name": "meta.tag.inline.sharp",
+          "patterns": [
+            {
+              "include": "#attributes"
+            }
+          ]
+        },
+        {
           "match": "(</?)([a-z][\\w-]*)",
           "captures": {
             "1": {
@@ -358,26 +341,6 @@
       "patterns": [
         {
           "match": "(@[A-Za-z][\\w-]*)\\s*(=)\\s*(\")\\s*([A-Za-z_]\\w*)\\s*(\")",
-          "captures": {
-            "1": {
-              "name": "entity.other.attribute-name.event.sharp"
-            },
-            "2": {
-              "name": "punctuation.separator.key-value.sharp"
-            },
-            "3": {
-              "name": "punctuation.definition.string.begin.sharp"
-            },
-            "4": {
-              "name": "entity.name.function.handler.sharp"
-            },
-            "5": {
-              "name": "punctuation.definition.string.end.sharp"
-            }
-          }
-        },
-        {
-          "match": "(@[A-Za-z][\\w-]*)\\s*(=)\\s*(')\\s*([A-Za-z_]\\w*)\\s*(')",
           "captures": {
             "1": {
               "name": "entity.other.attribute-name.event.sharp"
@@ -424,57 +387,6 @@
         {
           "begin": "(:[A-Za-z][\\w-]*)\\s*(=)\\s*(\")",
           "end": "(\")",
-          "beginCaptures": {
-            "1": {
-              "name": "entity.other.attribute-name.bound.sharp"
-            },
-            "2": {
-              "name": "punctuation.separator.key-value.sharp"
-            },
-            "3": {
-              "name": "punctuation.definition.string.begin.sharp"
-            }
-          },
-          "endCaptures": {
-            "1": {
-              "name": "punctuation.definition.string.end.sharp"
-            }
-          },
-          "contentName": "meta.embedded.block.sharp.php",
-          "patterns": [
-            {
-              "include": "source.php"
-            }
-          ]
-        },
-        {
-          "match": "(:[A-Za-z][\\w-]*)\\s*(=)\\s*(')([^']*)(')",
-          "captures": {
-            "1": {
-              "name": "entity.other.attribute-name.bound.sharp"
-            },
-            "2": {
-              "name": "punctuation.separator.key-value.sharp"
-            },
-            "3": {
-              "name": "punctuation.definition.string.begin.sharp"
-            },
-            "4": {
-              "name": "meta.embedded.line.sharp.php",
-              "patterns": [
-                {
-                  "include": "source.php"
-                }
-              ]
-            },
-            "5": {
-              "name": "punctuation.definition.string.end.sharp"
-            }
-          }
-        },
-        {
-          "begin": "(:[A-Za-z][\\w-]*)\\s*(=)\\s*(')",
-          "end": "(')",
           "beginCaptures": {
             "1": {
               "name": "entity.other.attribute-name.bound.sharp"
@@ -550,57 +462,6 @@
           ]
         },
         {
-          "match": "(@[A-Za-z][\\w-]*)\\s*(=)\\s*(')([^']*)(')",
-          "captures": {
-            "1": {
-              "name": "entity.other.attribute-name.event.sharp"
-            },
-            "2": {
-              "name": "punctuation.separator.key-value.sharp"
-            },
-            "3": {
-              "name": "punctuation.definition.string.begin.sharp"
-            },
-            "4": {
-              "name": "meta.embedded.line.sharp.php",
-              "patterns": [
-                {
-                  "include": "source.php"
-                }
-              ]
-            },
-            "5": {
-              "name": "punctuation.definition.string.end.sharp"
-            }
-          }
-        },
-        {
-          "begin": "(@[A-Za-z][\\w-]*)\\s*(=)\\s*(')",
-          "end": "(')",
-          "beginCaptures": {
-            "1": {
-              "name": "entity.other.attribute-name.event.sharp"
-            },
-            "2": {
-              "name": "punctuation.separator.key-value.sharp"
-            },
-            "3": {
-              "name": "punctuation.definition.string.begin.sharp"
-            }
-          },
-          "endCaptures": {
-            "1": {
-              "name": "punctuation.definition.string.end.sharp"
-            }
-          },
-          "contentName": "meta.embedded.block.sharp.php",
-          "patterns": [
-            {
-              "include": "source.php"
-            }
-          ]
-        },
-        {
           "begin": "([A-Za-z][\\w-]*)\\s*(=)\\s*(\")",
           "end": "(\")",
           "beginCaptures": {
@@ -630,9 +491,9 @@
           ]
         },
         {
-          "begin": "([A-Za-z][\\w-]*)\\s*(=)\\s*(')",
-          "end": "(')",
-          "beginCaptures": {
+          "comment": "the scanner takes a value in double quotes only",
+          "match": "([:@]?[A-Za-z][\\w-]*)\\s*(=)\\s*('[^']*'?)",
+          "captures": {
             "1": {
               "name": "entity.other.attribute-name.sharp"
             },
@@ -640,23 +501,9 @@
               "name": "punctuation.separator.key-value.sharp"
             },
             "3": {
-              "name": "punctuation.definition.string.begin.sharp"
+              "name": "invalid.illegal.single-quoted-value.sharp"
             }
-          },
-          "endCaptures": {
-            "1": {
-              "name": "punctuation.definition.string.end.sharp"
-            }
-          },
-          "contentName": "string.quoted.single.sharp",
-          "patterns": [
-            {
-              "include": "#echo"
-            },
-            {
-              "include": "#entity"
-            }
-          ]
+          }
         },
         {
           "match": "[A-Za-z][\\w-]*",

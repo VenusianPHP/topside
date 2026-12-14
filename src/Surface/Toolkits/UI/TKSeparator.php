@@ -2,23 +2,22 @@
 
 namespace Surface\Toolkits\UI;
 
-use Surface\Contracts\Toolkits\UI\Placement;
-use Surface\Contracts\Toolkits\ToolkitPoweredWindow;
-use Surface\Contracts\Toolkits\UI\TKSeparator as PrimitiveContract;
+use Surface\Contracts\Toolkits\WindowKit;
+use Surface\Contracts\Toolkits\UI\TKSeparator as SeparatorContract;
 
-/**
- * A line between things: across by default, as between the children of a column.
- */
-abstract class TKSeparator extends TKPrimitive implements PrimitiveContract
+abstract class TKSeparator extends TKPrimitive implements SeparatorContract
 {
+    protected bool $horizontal;
+
     public function __construct(
         string $name,
-        ToolkitPoweredWindow $window,
+        WindowKit $kit,
         ?TKPrimitiveGroup $parent = null,
-        ?Placement $placement = null,
-        private readonly bool $horizontal = true,
+        bool $horizontal = true,
     ) {
-        parent::__construct($name, $window, $parent, $placement);
+        $this->horizontal = $horizontal;
+
+        parent::__construct($name, $kit, $parent);
     }
 
     public function isHorizontal(): bool

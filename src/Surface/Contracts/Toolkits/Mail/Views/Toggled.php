@@ -3,22 +3,17 @@
 namespace Surface\Contracts\Toolkits\Mail\Views;
 
 use Surface\Contracts\Toolkits\Mail\PrimitiveMail;
-readonly class Toggled extends PrimitiveEventOccurred implements PrimitiveMail
+
+final readonly class Toggled implements PrimitiveMail
 {
     public function __construct(
-        string $window,
-        string $path,
-        string $uuid,
-        public readonly bool $on,
-    ) {
-        parent::__construct($window, $path, $uuid);
-    }
+        public string $window,
+        public string $path,
+        public string $uuid,
+        public bool $on,
+    ) {}
 
-    /**
-     * @return string
-     */
-    public function name(): string
-    {
-        return "view.toggled.{$this->window}.{$this->path}";
-    }
+    public function window(): string { return $this->window; }
+    public function path(): string { return $this->path; }
+    public function uuid(): string { return $this->uuid; }
 }

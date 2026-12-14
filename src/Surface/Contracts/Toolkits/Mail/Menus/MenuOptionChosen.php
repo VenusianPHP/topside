@@ -2,21 +2,21 @@
 
 namespace Surface\Contracts\Toolkits\Mail\Menus;
 
-/**
- * The user chose another option of a choice that has an id.
- */
-readonly class MenuOptionChosen extends MenuEventOccurred
+final readonly class MenuOptionChosen implements MenuMail
 {
     public function __construct(
-        ?string $window,
-        string $path,
+        public string $window,
+        public string $id,
         public string $option,
-    ) {
-        parent::__construct($window, $path);
+    ) {}
+
+    public function window(): string
+    {
+        return $this->window;
     }
 
-    public function name(): string
+    public function id(): string
     {
-        return "menu.chosen.{$this->path}";
+        return $this->id;
     }
 }

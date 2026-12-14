@@ -2,37 +2,66 @@
 
 namespace Surface\Toolkits\UI;
 
+use Surface\Contracts\Toolkits\WindowKit;
 use Surface\Contracts\Toolkits\UI\CollectionItem;
-use Surface\Contracts\Toolkits\UI\TKCollectionView as PrimitiveContract;
-use Surface\Toolkits\ToolkitException;
+use Surface\Contracts\Toolkits\UI\TKCollectionView as CollectionViewContract;
+use Surface\Contracts\Toolkits\Mail\Views\ItemActivated;
 
-abstract class TKCollectionView extends TKItemView implements PrimitiveContract
+abstract class TKCollectionView extends TKPrimitive implements CollectionViewContract
 {
-    protected int $cell_width = 200;
+    /** @var list<CollectionItem> */
+    protected array $items;
 
-    protected int $cell_height = 150;
+    protected ?string $selected = null;
 
-    protected static function itemClass(): string
-    {
-        return CollectionItem::class;
+    /**
+     * @param list<CollectionItem> $items
+     */
+    public function __construct(
+        string $name,
+        WindowKit $kit,
+        ?TKPrimitiveGroup $parent = null,
+        array $items = [],
+    ) {
+        $this->items = array_values($items);
+
+        parent::__construct($name, $kit, $parent);
     }
 
-    public function cellSize(): array
-    {
-        return [$this->cell_width, $this->cell_height];
-    }
+    /**
+     * @param list<CollectionItem> $items
+     */
+    abstract protected function applyItems(array $items): void;
 
-    public function setCellSize(int $width, int $height): static
+    abstract protected function applySelected(?string $id): void;
+
+    public function items(): array { return $this->items; }
+
+    public function setItems(array $items): static
     {
         $this->guardLive();
-        if ($width < 1 || $height < 1) {
-            throw new ToolkitException("Cell size must be at least 1x1, got {$width}x{$height}.");
-        }
-        [$this->cell_width, $this->cell_height] = [$width, $height];
-        $this->write(fn () => $this->applyCellSize($width, $height));
+        $this->items = array_values($items);
+        $this->quietly(fn () => $this->applyItems($this->items));
 
         return $this;
     }
 
-    abstract protected function applyCellSize(int $width, int $height): void;
+    public function selected(): ?string { return $this->selected; }
+
+    public function setSelected(?string $id): static
+    {
+        $this->guardLive();
+        if ($this->selected !== $id) {
+            $this->selected = $id;
+            $this->quietly(fn () => $this->applySelected($id));
+        }
+
+        return $this;
+    }
+
+    protected function activated(string $id): void
+    {
+        $this->selected = $id;
+        $this->post(new ItemActivated($this->kit->name(), $this->path(), $this->uuid(), $id));
+    }
 }

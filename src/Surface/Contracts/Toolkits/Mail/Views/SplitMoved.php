@@ -3,28 +3,17 @@
 namespace Surface\Contracts\Toolkits\Mail\Views;
 
 use Surface\Contracts\Toolkits\Mail\PrimitiveMail;
-/**
- * The user dragged a divider of a split view; posted once the drag ends.
- */
-readonly class SplitMoved extends PrimitiveEventOccurred implements PrimitiveMail
-{
-    /**
-     * @param list<float> $positions each divider as a fraction of the split's length
-     */
-    public function __construct(
-        string $window,
-        string $path,
-        string $uuid,
-        public array $positions,
-    ) {
-        parent::__construct($window, $path, $uuid);
-    }
 
-    /**
-     * @return string
-     */
-    public function name(): string
-    {
-        return "view.split-moved.{$this->window}.{$this->path}";
-    }
+final readonly class SplitMoved implements PrimitiveMail
+{
+    public function __construct(
+        public string $window,
+        public string $path,
+        public string $uuid,
+        public float $position,
+    ) {}
+
+    public function window(): string { return $this->window; }
+    public function path(): string { return $this->path; }
+    public function uuid(): string { return $this->uuid; }
 }

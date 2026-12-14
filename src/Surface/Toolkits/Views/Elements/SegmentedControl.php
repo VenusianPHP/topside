@@ -3,75 +3,35 @@
 namespace Surface\Toolkits\Views\Elements;
 
 use Closure;
+use Surface\Contracts\Toolkits\UI\TKSegmentedControl;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
-use Surface\Contracts\Toolkits\UI\TKSegmentedControl;
-use Surface\Contracts\Toolkits\Mail\Views\SelectionChanged;
 
-/**
- * One choice from a few, all of them showing. It is written as a Dropdown is:
- *
- *     <SegmentedControl :options="['Day', 'Week']" :selected="$span" @change="fn ($i) => $this->span = $i" />
- */
-class SegmentedControl extends Element
+final class SegmentedControl extends Element
 {
-    /**
-     * @param list<string> $options
-     */
-    final public function __construct(
-        protected readonly array $options,
-        protected readonly int $selected = 0,
+    /** @param list<string> $segments */
+    public function __construct(
+        private array $segments = [],
+        private int $selected = 0,
     ) {}
 
-    /**
-     * @param list<string> $options
-     * @param int $selected ignored when there are no options
-     */
-    public static function make(array $options, int $selected = 0): static
-    {
-        return new static($options, $selected);
-    }
+    /** @param list<string> $segments */
+    public static function make(array $segments = [], int $selected = 0): self { return new self($segments, $selected); }
 
-    public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive
-    {
-        return $parent->segmentedControl($name, $this->options, $this->selected);
-    }
+    public function selected(int $index): self { $this->selected = $index; return $this; }
 
-    public function kind(): string
-    {
-        return 'segmentedControl';
-    }
+    public function onChange(Closure $handler): self { $this->handlers['change'] = $handler; return $this; }
 
-    /**
-     * Run $handler when the user chooses, with the index, the option and the mail.
-     *
-     * @param Closure(int, string, SelectionChanged): mixed $handler
-     */
-    public function onChange(Closure $handler): static
-    {
-        return $this->on('change', static fn (SelectionChanged $mail) => $handler($mail->index, (string) $mail->option, $mail));
-    }
+    public function kind(): string { return 'segmentedControl'; }
 
-    /**
-     * The options and the selection are one setting, as a Dropdown's are.
-     */
-    protected function made(): array
-    {
-        return ['choice' => [$this->options, $this->selected]];
-    }
+    public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive { return $parent->segmentedControl($name, $this->segments, $this->selected); }
 
-    protected function setters(): array
+    public function apply(TKPrimitive $primitive, ?Element $before): void
     {
-        return parent::setters() + [
-            'choice' => function (TKSegmentedControl $p, array $v): void {
-                [$options, $selected] = $v;
-                if ($p->segments() !== $options) {
-                    $p->setSegments($options);
-                }
-                if ($options !== [] && $p->selected() !== $selected) {
-                    $p->select($selected);
-                }
-            },
-        ];
+        parent::apply($primitive, $before);
+        if ($primitive instanceof TKSegmentedControl) {
+            if (!$before instanceof self || $before->segments !== $this->segments) { $primitive->setSegments($this->segments); }
+            if (!$before instanceof self || $before->selected !== $this->selected) { $primitive->setSelected($this->selected); }
+        }
     }
 }

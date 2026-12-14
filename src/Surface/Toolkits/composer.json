@@ -1,13 +1,11 @@
 {
     "name": "venusian-surface/toolkits",
-    "description": "The Widget UI Toolkit Component",
+    "description": "The Venusian Topside Toolkits Component",
     "keywords": [
         "venusian",
         "surface",
         "topside",
-        "toolkits",
-        "gui",
-        "menus"
+        "toolkits"
     ],
     "license": "MIT",
     "homepage": "https://venusian.projectsaturnstudios.com/ecosystem/venusian/topside/0.11.x/toolkits",
@@ -24,10 +22,8 @@
     "require": {
         "php": "~8.4.27||^8.5.12",
         "venusian-surface/contracts": "^0.11.0",
-        "venusian-surface/engines": "^0.11.0",
-        "venusian-surface/graphics": "^0.11.0",
-        "venusian-surface/nuts-and-bolts": "^0.11.0",
-        "venusian-surface/targets": "^0.11.0",
+        "venusian-surface/windowing": "^0.11.0",
+        "venusian-voyager/config": "^0.11.0",
         "venusian-voyager/contracts": "^0.11.0",
         "venusian-voyager/io-pools": "^0.11.0",
         "venusian-voyager/nuts-and-bolts": "^0.11.0",

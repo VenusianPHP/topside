@@ -2,65 +2,41 @@
 
 namespace Surface\Toolkits\UI;
 
-use Surface\Toolkits\ToolkitException;
-use Surface\Contracts\Toolkits\UI\Placement;
-use Surface\Contracts\Toolkits\ToolkitPoweredWindow;
-use Surface\Contracts\Toolkits\UI\TKProgressBar as PrimitiveContract;
+use Surface\Contracts\Toolkits\WindowKit;
+use Surface\Contracts\Toolkits\UI\TKProgressBar as ProgressBarContract;
 
-/**
- * How far along something is, 0 to 1; null while that is not known.
- */
-abstract class TKProgressBar extends TKPrimitive implements PrimitiveContract
+abstract class TKProgressBar extends TKPrimitive implements ProgressBarContract
 {
-    private ?float $fraction;
+    protected ?float $fraction;
 
-    /**
-     * @throws ToolkitException When the fraction is not 0 to 1.
-     */
     public function __construct(
         string $name,
-        ToolkitPoweredWindow $window,
+        WindowKit $kit,
         ?TKPrimitiveGroup $parent = null,
-        ?Placement $placement = null,
-        ?float $fraction = null,
+        ?float $fraction = 0.0,
     ) {
-        $this->fraction = self::guardFraction($fraction, $name);
+        $this->fraction = is_null($fraction) ? null : max(0.0, min(1.0, $fraction));
 
-        parent::__construct($name, $window, $parent, $placement);
+        parent::__construct($name, $kit, $parent);
     }
+
+    abstract protected function applyFraction(?float $fraction): void;
 
     public function fraction(): ?float
     {
         return $this->fraction;
     }
 
-    /**
-     * @throws ToolkitException When removed, or the fraction is not 0 to 1.
-     */
     public function setFraction(?float $fraction): static
     {
         $this->guardLive();
+        $clamped = is_null($fraction) ? null : max(0.0, min(1.0, $fraction));
 
-        $this->fraction = self::guardFraction($fraction, $this->path());
-        $this->applyFraction($this->fraction);
+        if ($this->fraction !== $clamped) {
+            $this->fraction = $clamped;
+            $this->quietly(fn () => $this->applyFraction($clamped));
+        }
 
         return $this;
     }
-
-    /**
-     * @throws ToolkitException When not 0 to 1 (NAN is not).
-     */
-    private static function guardFraction(?float $fraction, string $where): ?float
-    {
-        if (! is_null($fraction) && ! ($fraction >= 0.0 && $fraction <= 1.0)) {
-            throw new ToolkitException("Progress is 0 to 1, or null when not known, got {$fraction} for '{$where}'.");
-        }
-
-        return $fraction;
-    }
-
-    /**
-     * @param float|null $fraction null: show that it is not known
-     */
-    abstract protected function applyFraction(?float $fraction): void;
 }

@@ -4,18 +4,6 @@ namespace Surface\Contracts\Toolkits\UI;
 
 use InvalidArgumentException;
 
-/**
- * Space on each side, in points: a container's padding, a primitive's margin.
- *
- * Written as CSS writes it: one value is every side; two are top and bottom, then left and
- * right; three are top, left and right, then bottom; four go round from the top: top, right,
- * bottom, left.
- *
- *     Insets::of(16)            // 16 all round
- *     Insets::of('40 16')       // 40 top and bottom, 16 left and right
- *     Insets::of('40 16 8')     // 40 top, 16 left and right, 8 bottom
- *     Insets::of('40 16 8 0')   // top, right, bottom, left
- */
 final readonly class Insets
 {
     public function __construct(
@@ -23,85 +11,63 @@ final readonly class Insets
         public int $right = 0,
         public int $bottom = 0,
         public int $left = 0,
-    ) {
-        if ($top < 0 || $right < 0 || $bottom < 0 || $left < 0) {
-            throw new InvalidArgumentException("Insets are 0 or more on each side, got {$top} {$right} {$bottom} {$left}.");
-        }
+    ) {}
+
+    public static function all(int $value): self
+    {
+        return new self($value, $value, $value, $value);
+    }
+
+    public static function symmetric(int $vertical = 0, int $horizontal = 0): self
+    {
+        return new self($vertical, $horizontal, $vertical, $horizontal);
+    }
+
+    public static function from(self|int $value): self
+    {
+        return is_int($value) ? self::all($value) : $value;
     }
 
     /**
-     * @param int|string|list<int>|Insets $value one to four values, as CSS takes them
-     * @throws InvalidArgumentException For anything else, or a negative value.
+     * @param self|string|array<int, int|float|string>|int $value
      */
-    public static function of(int|string|array|Insets $value): self
+    public static function parse(self|string|array|int $value): self
     {
         if ($value instanceof self) {
             return $value;
         }
 
         if (is_int($value)) {
-            return new self($value, $value, $value, $value);
+            return self::all($value);
         }
 
-        if (is_string($value)) {
-            $words = preg_split('/\s+/', trim($value), flags: PREG_SPLIT_NO_EMPTY);
-            foreach ($words as $word) {
-                if (! preg_match('/^-?\d+$/D', $word)) {
-                    throw new InvalidArgumentException("'{$value}' is not one to four whole numbers, like '16' or '40 16'.");
-                }
+        $parts = is_array($value)
+            ? array_values($value)
+            : (preg_split('/\s+/', trim($value), -1, PREG_SPLIT_NO_EMPTY) ?: []);
+
+        $nums = [];
+        foreach ($parts as $part) {
+            if (!is_numeric($part)) {
+                throw new InvalidArgumentException("Invalid insets value [{$part}].");
             }
-            $value = array_map(intval(...), $words);
+            $nums[] = (int) $part;
         }
 
-        $sides = array_values($value);
-        foreach ($sides as $side) {
-            if (! is_int($side)) {
-                throw new InvalidArgumentException('Insets are whole numbers.');
-            }
-        }
-
-        return match (count($sides)) {
-            1 => new self($sides[0], $sides[0], $sides[0], $sides[0]),
-            2 => new self($sides[0], $sides[1], $sides[0], $sides[1]),
-            3 => new self($sides[0], $sides[1], $sides[2], $sides[1]),
-            4 => new self(...$sides),
-            default => throw new InvalidArgumentException('Insets take one to four values, got '.count($sides).'.'),
+        return match (count($nums)) {
+            1 => new self($nums[0], $nums[0], $nums[0], $nums[0]),
+            2 => new self($nums[0], $nums[1], $nums[0], $nums[1]),
+            3 => new self($nums[0], $nums[1], $nums[2], $nums[1]),
+            4 => new self($nums[0], $nums[1], $nums[2], $nums[3]),
+            default => throw new InvalidArgumentException('Insets expects 1 to 4 numbers.'),
         };
     }
 
-    public static function none(): self
+    public function equals(?self $other): bool
     {
-        return new self();
-    }
-
-    public function isZero(): bool
-    {
-        return $this->top === 0 && $this->right === 0 && $this->bottom === 0 && $this->left === 0;
-    }
-
-    /**
-     * The same on every side: a toolkit that takes one value can take this one.
-     */
-    public function isUniform(): bool
-    {
-        return $this->top === $this->right && $this->right === $this->bottom && $this->bottom === $this->left;
-    }
-
-    public function equals(self $other): bool
-    {
-        return $this == $other;
-    }
-
-    /**
-     * In CSS order, the shortest way: '16', '40 16', '40 16 8' or '40 16 8 0'.
-     */
-    public function __toString(): string
-    {
-        return match (true) {
-            $this->isUniform() => (string) $this->top,
-            $this->left === $this->right && $this->top === $this->bottom => "{$this->top} {$this->right}",
-            $this->left === $this->right => "{$this->top} {$this->right} {$this->bottom}",
-            default => "{$this->top} {$this->right} {$this->bottom} {$this->left}",
-        };
+        return !is_null($other)
+            && $this->top === $other->top
+            && $this->right === $other->right
+            && $this->bottom === $other->bottom
+            && $this->left === $other->left;
     }
 }

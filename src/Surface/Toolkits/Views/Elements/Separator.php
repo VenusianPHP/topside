@@ -5,38 +5,26 @@ namespace Surface\Toolkits\Views\Elements;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
 
-/**
- * A line between things: across, or down when vertical.
- *
- *     <Separator />
- *     <Separator vertical />
- */
-class Separator extends Element
+final class Separator extends Element
 {
-    final public function __construct(
-        protected readonly bool $vertical = false,
+    public function __construct(
+        private readonly bool $horizontal = true,
     ) {}
 
-    /**
-     * @param bool $vertical a line down, as between the children of a row
-     */
-    public static function make(bool $vertical = false): static
+    public static function make(bool $horizontal = true): self
     {
-        return new static($vertical);
+        return new self($horizontal);
+    }
+
+    public function kind(): string { return 'separator'; }
+
+    public function sameShape(Element $other): bool
+    {
+        return $other instanceof self && $other->horizontal === $this->horizontal;
     }
 
     public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive
     {
-        return $parent->separator($name, ! $this->vertical);
-    }
-
-    public function kind(): string
-    {
-        return 'separator';
-    }
-
-    protected function shape(): array
-    {
-        return ['vertical' => $this->vertical];
+        return $parent->separator($name, $this->horizontal);
     }
 }

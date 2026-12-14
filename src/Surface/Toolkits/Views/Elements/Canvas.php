@@ -2,90 +2,39 @@
 
 namespace Surface\Toolkits\Views\Elements;
 
-use Surface\Graphics\DrawList;
-use Surface\Contracts\Toolkits\UI\TKCanvas;
+use Closure;
+use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
 
 /**
- * A canvas: a rectangle that shows a draw list. The canvas draws the list itself, when it is first shown and whenever
- * its size or scale changes; a view that changes the list between renders is drawn again once per render, and a list
- * that did not change is not drawn again.
- *
- *     <Canvas :shows="$sky" engine="a-name" fill />
- *
- * A canvas given no list is an empty view.
+ * A canvas hosting one drawing surface. A view keeps the surface and hands the same one on every
+ * render; handing another builds a new canvas, since a canvas takes its surface when it is built.
  */
-class Canvas extends Element
+final class Canvas extends Element
 {
-    private ?DrawList $list = null;
+    public function __construct(
+        private ?DrawingSurface $surface = null,
+    ) {}
 
-    /** What the list's revision was when this element was made: the list may change before the next render compares them. */
-    private int $revision = 0;
-
-    final public function __construct() {}
-
-    public static function make(?DrawList $shows = null): static
-    {
-        $canvas = new static();
-        $canvas->list = $shows;
-        $canvas->revision = $shows?->revision() ?? 0;
-
-        return $canvas;
-    }
-
-    public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive
-    {
-        return $parent->canvas($name);
-    }
-
-    public function kind(): string
-    {
-        return 'canvas';
-    }
+    public static function make(?DrawingSurface $surface = null): self { return new self($surface); }
 
     /**
-     * The engine that draws the list; null is the engine the application is configured with.
+     * @param Closure(int, int, float): void $handler called with the surface's width and height in pixels and its pixels per point
      */
-    public function engine(?string $engine): static
-    {
-        return $this->set('engine', $engine);
-    }
+    public function onAttached(Closure $handler): self { $this->handlers['attached'] = $handler; return $this; }
 
     /**
-     * The list is kept apart from the properties, which are compared by their contents: two lists of one shape are still
-     * two lists. What is compared is which list it is, and how many times it changed.
-     *
-     * @return array<string, mixed>
+     * @param Closure(int, int, float): void $handler called with the surface's width and height in pixels and its pixels per point
      */
-    protected function made(): array
-    {
-        return ['picture' => [is_null($this->list) ? 0 : spl_object_id($this->list), $this->revision]];
-    }
+    public function onResized(Closure $handler): self { $this->handlers['resized'] = $handler; return $this; }
 
-    /**
-     * A canvas just built shows nothing, so the first render shows the list.
-     */
-    protected function initial(string $prop): mixed
-    {
-        return $prop === 'picture' ? [0, 0] : parent::initial($prop);
-    }
+    public function kind(): string { return 'canvas'; }
 
-    protected function valueOf(string $prop): mixed
-    {
-        return $prop === 'picture' ? $this->made()['picture'] : parent::valueOf($prop);
-    }
+    public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive { return $parent->canvas($name, $this->surface); }
 
-    protected function setters(): array
+    public function sameShape(Element $other): bool
     {
-        return parent::setters() + [
-            'engine' => static fn (TKCanvas $p, ?string $engine) => $p->setEngine($engine),
-            'picture' => fn (TKCanvas $p) => ! is_null($this->list) && $p->shown() === $this->list ? $p->redraw() : $p->setShown($this->list),
-        ];
-    }
-
-    protected function defaults(): array
-    {
-        return parent::defaults() + ['engine' => null];
+        return $other instanceof self && $other->surface === $this->surface;
     }
 }

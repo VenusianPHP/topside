@@ -2,28 +2,18 @@
 
 namespace Surface\Contracts\Toolkits\Mail\Views;
 
-/**
- * A web view could not show a page, or has no web engine to show one with (its supported()
- * is false).
- */
-readonly class WebViewFailed extends PrimitiveEventOccurred
-{
-    /**
-     * @param string|null $url the page it was asked for, when known
-     * @param string|null $reason the engine's own words, when it gives any
-     */
-    public function __construct(
-        string $window,
-        string $path,
-        string $uuid,
-        public ?string $url = null,
-        public ?string $reason = null,
-    ) {
-        parent::__construct($window, $path, $uuid);
-    }
+use Surface\Contracts\Toolkits\Mail\PrimitiveMail;
 
-    public function name(): string
-    {
-        return "view.web.failed.{$this->window}.{$this->path}";
-    }
+final readonly class WebViewFailed implements PrimitiveMail
+{
+    public function __construct(
+        public string $window,
+        public string $path,
+        public string $uuid,
+        public string $error,
+    ) {}
+
+    public function window(): string { return $this->window; }
+    public function path(): string { return $this->path; }
+    public function uuid(): string { return $this->uuid; }
 }

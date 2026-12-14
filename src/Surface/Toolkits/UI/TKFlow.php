@@ -2,15 +2,37 @@
 
 namespace Surface\Toolkits\UI;
 
-use Surface\Toolkits\UI\Concerns\LinesUpChildren;
-use Surface\Contracts\Toolkits\UI\TKFlow as PrimitiveContract;
+use Surface\Contracts\Toolkits\WindowKit;
+use Surface\Contracts\Toolkits\UI\TKFlow as FlowContract;
 
-/**
- * Children side by side, wrapping onto the next line where the width runs out. A child
- * reorders itself (TKPrimitive::moveBefore/moveAfter/moveTo), which lands in TKGroup::arrange().
- * Each toolkit wraps with its own flow layout, or places the children itself where it has none.
- */
-abstract class TKFlow extends TKGroup implements PrimitiveContract
+abstract class TKFlow extends TKPrimitiveGroup implements FlowContract
 {
-    use LinesUpChildren;
+    protected int $spacing;
+
+    public function __construct(
+        string $name,
+        WindowKit $kit,
+        ?TKPrimitiveGroup $parent = null,
+        int $spacing = 0,
+    ) {
+        $this->spacing = max(0, $spacing);
+
+        parent::__construct($name, $kit, $parent);
+    }
+
+    abstract protected function applySpacing(int $spacing): void;
+
+    public function spacing(): int { return $this->spacing; }
+
+    public function setSpacing(int $spacing): static
+    {
+        $this->guardLive();
+        $spacing = max(0, $spacing);
+        if ($this->spacing !== $spacing) {
+            $this->spacing = $spacing;
+            $this->quietly(fn () => $this->applySpacing($spacing));
+        }
+
+        return $this;
+    }
 }

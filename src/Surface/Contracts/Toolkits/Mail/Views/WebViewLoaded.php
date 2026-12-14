@@ -2,25 +2,18 @@
 
 namespace Surface\Contracts\Toolkits\Mail\Views;
 
-/**
- * A web view finished loading a page: the page and what it refers to.
- */
-readonly class WebViewLoaded extends PrimitiveEventOccurred
-{
-    /**
-     * @param string|null $url the page shown, as the engine reports it
-     */
-    public function __construct(
-        string $window,
-        string $path,
-        string $uuid,
-        public ?string $url = null,
-    ) {
-        parent::__construct($window, $path, $uuid);
-    }
+use Surface\Contracts\Toolkits\Mail\PrimitiveMail;
 
-    public function name(): string
-    {
-        return "view.web.loaded.{$this->window}.{$this->path}";
-    }
+final readonly class WebViewLoaded implements PrimitiveMail
+{
+    public function __construct(
+        public string $window,
+        public string $path,
+        public string $uuid,
+        public string $url,
+    ) {}
+
+    public function window(): string { return $this->window; }
+    public function path(): string { return $this->path; }
+    public function uuid(): string { return $this->uuid; }
 }

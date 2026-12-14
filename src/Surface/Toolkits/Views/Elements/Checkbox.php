@@ -6,70 +6,51 @@ use Closure;
 use Surface\Contracts\Toolkits\UI\TKCheckbox;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
-use Surface\Contracts\Toolkits\Mail\Views\Toggled;
 
-/**
- * A labelled check box. Give it the state it shows, and a handler that keeps that state:
- *
- *     Checkbox::make('Remember me', checked: $this->remember)
- *         ->onToggle(fn (bool $on) => $this->remember = $on)
- */
-class Checkbox extends Element
+final class Checkbox extends Element
 {
-    final public function __construct(
-        protected readonly string $label,
-        protected readonly bool $checked = false,
+    public function __construct(
+        private string $label = '',
+        private bool $checked = false,
     ) {}
 
-    public static function make(string $label, bool $checked = false): static
+    public static function make(string $label = '', bool $checked = false): self
     {
-        return new static($label, $checked);
+        return new self($label, $checked);
     }
+
+    public function checked(bool $checked = true): self
+    {
+        $this->checked = $checked;
+
+        return $this;
+    }
+
+    public function onChange(Closure $handler): self
+    {
+        $this->handlers['change'] = $handler;
+
+        return $this;
+    }
+
+    public function kind(): string { return 'checkbox'; }
 
     public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive
     {
         return $parent->checkbox($name, $this->label, $this->checked);
     }
 
-    public function kind(): string
+    public function apply(TKPrimitive $primitive, ?Element $before): void
     {
-        return 'checkbox';
-    }
+        parent::apply($primitive, $before);
 
-    /**
-     * Run $handler when the user toggles it, with the new state and the Toggled mail.
-     *
-     * @param Closure(bool, Toggled): mixed $handler
-     */
-    public function onToggle(Closure $handler): static
-    {
-        return $this->on('toggle', static fn (Toggled $mail) => $handler($mail->on, $mail));
-    }
-
-    protected function tracked(): array
-    {
-        return ['label', 'checked'];
-    }
-
-    protected function setters(): array
-    {
-        return parent::setters() + [
-            'label' => fn (TKCheckbox $p, string $v) => $p->setLabel($v),
-            'checked' => fn (TKCheckbox $p, bool $v) => $p->setChecked($v),
-        ];
-    }
-
-    protected function valueOf(string $prop): mixed
-    {
-        return match ($prop) {
-            'label' => $this->label,
-            'checked' => $this->checked,
-            default => parent::valueOf($prop),
-        };
-    }
-
-    protected function initial(string $prop): mixed
-    {
-        return in_array($prop, ['label', 'checked'], true) ? $this->valueOf($prop) : parent::initial($prop);
+        if ($primitive instanceof TKCheckbox) {
+            if (!$before instanceof self || $before->label !== $this->label) {
+                $primitive->setLabel($this->label);
+            }
+            if (!$before instanceof self || $before->checked !== $this->checked) {
+                $primitive->setChecked($this->checked);
+            }
+        }
     }
 }

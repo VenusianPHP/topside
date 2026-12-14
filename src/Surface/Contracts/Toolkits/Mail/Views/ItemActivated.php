@@ -3,26 +3,17 @@
 namespace Surface\Contracts\Toolkits\Mail\Views;
 
 use Surface\Contracts\Toolkits\Mail\PrimitiveMail;
-/**
- * The user activated an enabled item of an item view: a click on a collection cell; a double
- * click, Enter or Return on a list row.
- */
-readonly class ItemActivated extends PrimitiveEventOccurred implements PrimitiveMail
+
+final readonly class ItemActivated implements PrimitiveMail
 {
     public function __construct(
-        string $window,
-        string $path,
-        string $uuid,
-        public int $index,
-    ) {
-        parent::__construct($window, $path, $uuid);
-    }
+        public string $window,
+        public string $path,
+        public string $uuid,
+        public string $id,
+    ) {}
 
-    /**
-     * @return string
-     */
-    public function name(): string
-    {
-        return "view.item-activated.{$this->window}.{$this->path}";
-    }
+    public function window(): string { return $this->window; }
+    public function path(): string { return $this->path; }
+    public function uuid(): string { return $this->uuid; }
 }

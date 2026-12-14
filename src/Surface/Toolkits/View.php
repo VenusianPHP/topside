@@ -2,38 +2,46 @@
 
 namespace Surface\Toolkits;
 
-use ReflectionException;
-use Surface\Toolkits\Views\Sharp;
-use Surface\Toolkits\Views\ViewException;
-use Surface\Toolkits\Views\Elements\ComponentElement;
-use Surface\Toolkits\Managers\PresentationTreeManager;
+use Voyager\Contracts\Core\FrameworkCore;
+use Surface\Toolkits\Views\Component;
+use Surface\Toolkits\Views\MountedView;
+use Surface\Toolkits\Navigation\Navigator;
+use Surface\Contracts\Toolkits\Exceptions\ViewException;
 
+/**
+ * Puts a view on screen from a controller or a middleware: View::render('settings.index', [...]).
+ *
+ * With no window named, the view goes to the window whose route is opening, so a controller renders
+ * into the window that was navigated; outside a route's opening it goes to the primary window.
+ */
 class View
 {
+    private static ?FrameworkCore $app = null;
+
     /**
-     * Put a view on screen in place of the one there.
-     *
-     * @param string $view a Component class, or a sharp template's name: 'demo.index' is resources/demo/index.sharp.php
-     * @param array<string, mixed> $props set on the view's public properties before it renders
-     * @throws ViewException When $view names no view, or a prop it does not have.
-     * @throws ReflectionException
+     * Gives the application whose Navigator every call here reaches.
      */
-    public static function render(string $view, array $props = []): void
+    public static function serve(FrameworkCore $app): void
     {
-        app(PresentationTreeManager::class)->render($view, $props);
+        self::$app = $app;
     }
 
     /**
-     * A sharp template as an element, for a composed view to use:
+     * Mounts a Component (class-string, instance, or Sharp view name) into a window's root content slot.
      *
-     *     View::component('components.badge', text: 'New')
-     *
-     * @param string $template its name, as render() takes it
-     * @throws ViewException When there is no such template, or it does not compile.
-     * @throws ReflectionException
+     * @param array<string, mixed> $props
      */
-    public static function component(string $template, mixed ...$props): ComponentElement
+    public static function render(string|Component $view, array $props = [], ?string $window = null): MountedView
     {
-        return new ComponentElement(app(Sharp::class)->view($template), $props);
+        return self::navigator()->render($view, $props, $window);
+    }
+
+    protected static function navigator(): Navigator
+    {
+        if (is_null(self::$app)) {
+            throw new ViewException('No application serves views: the toolkits provider has not registered.');
+        }
+
+        return self::$app->make(Navigator::class);
     }
 }

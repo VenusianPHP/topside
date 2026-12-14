@@ -1,12 +1,11 @@
 {
     "name": "venusian-surface/images",
-    "description": "The Topside Images Component: image files and pixels in memory as images every engine draws.",
+    "description": "The Venusian Topside Images Component",
     "keywords": [
         "venusian",
         "surface",
         "topside",
-        "images",
-        "pixels"
+        "images"
     ],
     "license": "MIT",
     "homepage": "https://venusian.projectsaturnstudios.com/ecosystem/venusian/topside/0.11.x/images",
@@ -23,8 +22,8 @@
     "require": {
         "php": "~8.4.27||^8.5.12",
         "venusian-surface/contracts": "^0.11.0",
-        "venusian-surface/engines": "^0.11.0",
-        "venusian-surface/nuts-and-bolts": "^0.11.0",
+        "venusian-surface/drawing": "^0.11.0",
+        "venusian-surface/painting": "^0.11.0",
         "venusian-voyager/contracts": "^0.11.0",
         "venusian-voyager/nuts-and-bolts": "^0.11.0"
     },

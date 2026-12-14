@@ -2,173 +2,231 @@
 
 namespace Surface\Toolkits\UI;
 
-use Surface\Engines\PixelMemory;
-use Surface\Targets\ShowsDrawList;
+use Closure;
+use Surface\Contracts\Toolkits\WindowKit;
+use Surface\Contracts\Drawing\DrawingSurface;
+use Surface\Contracts\Drawing\SurfaceBacking;
+use Surface\Contracts\Drawing\SurfaceGeometry;
+use Surface\Toolkits\ToolkitLibraryConnectionBridge;
 use Surface\Contracts\Toolkits\Mail\Views\CanvasResized;
-use Surface\Engines\FrameResponse;
-use Surface\NutsAndBolts\FormatSpec;
-use Surface\Engines\OffscreenSurface;
-use Surface\Contracts\Engines\DrawingSurface;
-use Surface\Contracts\Toolkits\CanvasException;
-use Surface\Contracts\Gpu\Texture;
-use Surface\Contracts\Gpu\SwapTarget;
-use Surface\Toolkits\ToolkitException;
-use Surface\Contracts\Toolkits\UI\TKCanvas as PrimitiveContract;
+use Surface\Contracts\Toolkits\Mail\Views\CanvasAttached;
+use Surface\Contracts\Toolkits\UI\TKCanvas as CanvasContract;
+use Surface\Contracts\Drawing\StateMachines\AttachmentStatus;
 
 /**
- * A rectangle the application draws itself. It is a target that lends nothing: surface() hands an engine the canvas's
- * size in pixels, its scale and the one format the toolkit shows, and the engine draws into a frame of its own.
- * present() shows that frame's memory. Nothing here reads a pixel.
- *
- * Given a draw list to show, it draws it itself through a presenter over itself: when it is shown the list, when told to
- * redraw, and when its size in pixels or its scale changes. It hears its native's resizes for that whenever it has a
- * list, whether or not the application watches; ViewResized and CanvasResized are still posted only while it does.
- * Removing the canvas releases the presenter.
- *
- * The toolkit's side is four hooks: its pixel size, its scale, the format it shows, and showing a memory. The first
- * three are asked each time, so a resize or a change of screen is seen at once.
+ * A widget that hosts a drawing surface. This class keeps the books, as Surface\Windowing\Window does
+ * for a stage: the surface claimed when the canvas is built, attached once the widget is in a window,
+ * kept in line with the widget every turn, and let go when the canvas is removed. A toolkit's canvas
+ * makes the widget to suit the surface, and answers unsuited(), realized(), measure() and back() from
+ * its library.
  */
-abstract class TKCanvas extends TKPrimitive implements PrimitiveContract
+abstract class TKCanvas extends TKPrimitive implements CanvasContract
 {
-    use ShowsDrawList;
+    /**
+     * The surface this canvas hosts. While the widget is being made it is the surface asked for, which
+     * the canvas has not claimed yet.
+     */
+    protected ?DrawingSurface $surface = null;
 
-    /** The memory the toolkit was last handed, kept so it stays alive while the toolkit shows it. */
-    private ?PixelMemory $shown = null;
+    /**
+     * Whether the library, asked once the widget was in a window, had nothing to back the surface with.
+     * The surface then stays claimed and detached, and the library is not asked again.
+     */
+    private bool $unbacked = false;
 
-    /** @var array{int, int, float}|null the pixel width, pixel height and scale the last CanvasResized carried, while watching */
-    private ?array $posted_pixels = null;
+    private ?Closure $settleHook = null;
 
-    /** Whether the native is heard for the list's sake: the canvas shows one. */
-    private bool $following = false;
+    public function __construct(
+        string $name,
+        WindowKit $kit,
+        ?TKPrimitiveGroup $parent = null,
+        ?DrawingSurface $surface = null,
+    ) {
+        $this->surface = $surface;
 
-    public function surface(): DrawingSurface
-    {
-        [$width, $height] = $this->readPixelSize();
+        parent::__construct($name, $kit, $parent);
 
-        return new OffscreenSurface($width, $height, $this->readScale(), [$this->readFormat()]);
+        $this->surface = null;
+
+        if ($surface) {
+            $this->take($surface);
+        }
     }
 
-    public function watchSize(bool $on = true): static
+    /**
+     * Why this toolkit cannot make a canvas to suit the surface, or null when it can.
+     */
+    abstract protected function unsuited(DrawingSurface $surface): ?string;
+
+    /**
+     * Whether the widget is in a window, so that it can be measured and its surface backed.
+     */
+    abstract protected function realized(): bool;
+
+    /**
+     * The widget's size in pixels and its pixels per point, read from the library.
+     */
+    abstract protected function measure(): SurfaceGeometry;
+
+    /**
+     * What the library gives the surface to draw through: a native handle, pixel memory, both or
+     * neither. Called only once the widget is realized.
+     *
+     * @return SurfaceBacking|null null when the library cannot give the surface what it asks for
+     */
+    abstract protected function back(DrawingSurface $surface): ?SurfaceBacking;
+
+    /**
+     * A canvas takes its surface when it is built, so any other surface is refused.
+     */
+    public function queueSurface(DrawingSurface $surface): static
     {
-        $changes = $on !== $this->isWatchingSize();
-        parent::watchSize($on);
-        if ($changes) {
-            $this->posted_pixels = null;
-        }
-        if ($changes && ! $on && $this->following) {
-            // The application stopped watching; the list still needs the native's resizes.
-            $this->applyWatchSize(true);
+        if ($surface !== $this->surface) {
+            $this->logFailure("Canvas [{$this->path()}] did not queue a surface: a canvas takes its surface when it is built.");
         }
 
         return $this;
     }
 
     /**
-     * The canvas and what it shows go: the presenter lets go of its frame.
+     * A canvas holds its surface until it is removed, so this is refused while it has one.
+     */
+    public function unqueueSurface(): static
+    {
+        if ($this->surface) {
+            $this->logFailure("Canvas [{$this->path()}] did not unqueue its surface: it holds it until it is removed.");
+        }
+
+        return $this;
+    }
+
+    public function drawingSurface(): ?DrawingSurface
+    {
+        return $this->surface;
+    }
+
+    public function drawable(): bool
+    {
+        return !$this->isRemoved() && ($this->surface?->drawable() ?? false);
+    }
+
+    public function refresh(): void
+    {
+        $surface = $this->surface;
+
+        if ($this->isRemoved() || is_null($surface) || $this->unbacked || !$this->realized()) {
+            return;
+        }
+
+        if ($surface->status() == AttachmentStatus::DETACHED) {
+            $this->attach($surface);
+
+            return;
+        }
+
+        $geometry = $this->measure();
+
+        if ($geometry != $surface->geometry()) {
+            $backing = $this->back($surface);
+
+            if (is_null($backing)) {
+                $this->logFailure("Canvas [{$this->path()}] lost its surface's backing on a resize: the surface keeps its geometry and has nothing to draw through.");
+            }
+
+            $surface->reshape($this, $geometry, $backing ?? new SurfaceBacking());
+
+            $this->kit->postLatest($this->uuid(), new CanvasResized(
+                $this->kit->name(), $this->path(), $this->uuid(), $geometry->width, $geometry->height, $geometry->scale,
+            ));
+        }
+    }
+
+    /**
+     * Lets the surface go before the widget is destroyed, so whoever draws never holds an attached
+     * surface whose handle is gone, and the next canvas can claim it.
      */
     public function remove(): void
     {
-        parent::remove();
-
-        $this->releasePresenter();
-    }
-
-    /**
-     * Shows the frame of $response. A frame that gives a SwapTarget is presented on it from its Texture, on the card: no
-     * memory is asked for, and a place with no image to give shows nothing of that frame. Any other frame is shown from
-     * its memory: the rects of $response->changed. The memory kept is the response's frame's, which need not be the
-     * frame that was asked for. A response with no rects changed and the very memory the canvas already shows asks
-     * nothing of the toolkit.
-     *
-     * @throws CanvasException When the frame is not in the format the toolkit shows, or not the canvas's pixel size now.
-     * @throws ToolkitException When the toolkit cannot take the memory as it lies.
-     */
-    public function present(FrameResponse $response): void
-    {
         $this->guardLive();
+        $this->letGo();
 
-        if (in_array(SwapTarget::class, $response->frame->gives(), true)) {
-            $response->frame->give(SwapTarget::class)->present($response->frame->give(Texture::class));
-
-            return;
-        }
-
-        $memory = $response->frame->give(PixelMemory::class);
-        $format = $this->readFormat();
-        if (! $memory->format->equals($format)) {
-            throw CanvasException::formatDiffers($format, $memory->format);
-        }
-
-        [$width, $height] = $this->readPixelSize();
-        if ($memory->width !== $width || $memory->height !== $height) {
-            throw CanvasException::sizeDiffers($width, $height, $memory);
-        }
-
-        if ($response->changed === [] && $memory === $this->shown) {
-            return;
-        }
-
-        $this->applyMemory($memory, $response->changed);
-        // Kept once the toolkit took it, and until the next one is.
-        $this->shown = $memory;
+        parent::remove();
     }
 
     /**
-     * The native may have changed size or scale: ViewResized as for any view, which says its size in the toolkit's units
-     * changed, then CanvasResized when the pixel size or the scale differs from the last one posted. Under the same rules:
-     * while watching, not removed, and never with a 0 side. The toolkit calls this for a change of scale as for a change
-     * of size.
+     * The surface the widget is to be made for: the one asked for when the toolkit can suit it, the one
+     * held afterwards, and null for a canvas with nothing to host.
      */
-    protected function sizeChanged(): void
+    protected function hosted(): ?DrawingSurface
     {
-        if (! $this->isRemoved()) {
-            $this->redrawIfResized();
-        }
-
-        parent::sizeChanged();
-
-        if (! $this->isWatchingSize() || $this->isRemoved()) {
-            return;
-        }
-
-        [$width, $height] = $this->readPixelSize();
-        $pixels = [$width, $height, $this->readScale()];
-        if ($pixels === $this->posted_pixels || in_array(0, [$width, $height], true)) {
-            return;
-        }
-
-        $this->posted_pixels = $pixels;
-        $this->window()->postLatest('canvas.resized.'.$this->uuid(), new CanvasResized($this->window()->name(), $this->path(), $this->uuid(), $width, $height, $pixels[2]));
+        return ($this->surface && is_null($this->unsuited($this->surface))) ? $this->surface : null;
     }
-
-    /** Hears the native's resizes for the list's sake while it shows one, and lets go of them when it no longer does and nobody watches. */
-    protected function listShown(bool $on): void
-    {
-        if ($on === $this->following) {
-            return;
-        }
-
-        $this->following = $on;
-        if (! $this->isWatchingSize()) {
-            $this->applyWatchSize($on);
-        }
-    }
-
-    /** @return array{int, int} width, height in pixels */
-    abstract protected function readPixelSize(): array;
-
-    /** How many pixels one of the toolkit's units covers. */
-    abstract protected function readScale(): float;
-
-    /** The one format the toolkit shows. */
-    abstract protected function readFormat(): FormatSpec;
 
     /**
-     * Shows $memory. The memory stays alive until the next call, and the toolkit may read it until then.
-     *
-     * @param list<array{int, int, int, int}> $rects x, y, width, height in pixels: what changed in it
-     *
-     * @throws ToolkitException When the toolkit cannot take the memory as it lies.
+     * Claims the surface asked for. A refusal is logged and leaves the canvas with nothing to host.
      */
-    abstract protected function applyMemory(PixelMemory $memory, array $rects): void;
+    private function take(DrawingSurface $surface): void
+    {
+        $refusal = $this->unsuited($surface);
+
+        if (is_null($refusal) && !$surface->claim($this)) {
+            $refusal = 'another host has it';
+        }
+
+        if ($refusal) {
+            $this->logFailure("Canvas [{$this->path()}] did not take its surface: {$refusal}.", ['surface' => $surface::class]);
+
+            return;
+        }
+
+        $this->surface = $surface;
+        $this->settleHook = fn () => $this->refresh();
+        $this->kit->onSettle($this->settleHook);
+    }
+
+    private function attach(DrawingSurface $surface): void
+    {
+        $backing = $this->back($surface);
+
+        if (is_null($backing)) {
+            $this->unbacked = true;
+            $this->logFailure("Canvas [{$this->path()}] did not attach its surface: its library cannot give the surface what it asks for.", ['surface' => $surface::class]);
+
+            return;
+        }
+
+        $geometry = $this->measure();
+
+        if ($surface->attach($this, $geometry, $backing)) {
+            $this->post(new CanvasAttached(
+                $this->kit->name(), $this->path(), $this->uuid(), $geometry->width, $geometry->height, $geometry->scale,
+            ));
+        }
+    }
+
+    private function letGo(): void
+    {
+        if ($this->settleHook) {
+            $this->kit->forgetSettle($this->settleHook);
+            $this->settleHook = null;
+        }
+
+        if ($this->surface) {
+            $this->surface->detach($this);
+            $this->surface->release($this);
+            $this->surface = null;
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $context
+     */
+    private function logFailure(string $message, array $context = []): void
+    {
+        $bridge = $this->kit->bridge();
+
+        if ($bridge instanceof ToolkitLibraryConnectionBridge) {
+            $bridge->logFailure($message, $context);
+        }
+    }
 }

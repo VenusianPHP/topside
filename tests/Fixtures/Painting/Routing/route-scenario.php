@@ -1,0 +1,180 @@
+<?php
+
+declare(strict_types=1);
+
+/*
+ * One routing scenario, run as a child process by the route tests: route-scenario.php <route> <scenario>.
+ * It reports with WatchedScript::report().
+ */
+
+use Voyager\Config\Repository;
+use Voyager\IOPools\EventLoop;
+use Voyager\IOPools\LoopWaiter;
+use Voyager\Core\RenderedInstance;
+use Voyager\IOPools\ResourceRegistry;
+use Surface\Drawing\PathBuilder;
+use Surface\Drawing\CommandBuffer;
+use Surface\Painting\Testing\SceneImages;
+use Surface\Painting\Testing\WatchedScript;
+use Surface\Painting\Testing\PaintingScenes;
+use Surface\Painting\Routing\PaintingRouter;
+use Surface\Painting\Routing\ProcessPaintingWorker;
+use Surface\Contracts\Drawing\SurfaceGeometry;
+use Surface\Contracts\Painting\PaintingRoute;
+use Surface\Contracts\Painting\PaintingFrameResult;
+use Voyager\IOPools\Waiter\StreamSelectWaiterBackend;
+use Voyager\IOPools\PromiseEngines\GuzzlePromiseEngine;
+use Venusian\Topside\Tests\Fixtures\RecordingLog;
+use Venusian\Topside\Tests\Fixtures\Painting\RoutingProbeBridge;
+
+$autoload = dirname(__DIR__, 4).'/vendor/autoload.php';
+require $autoload;
+
+[, $route_name, $scenario] = $argv;
+$route = PaintingRoute::from($route_name);
+
+$app = new RenderedInstance(dirname(__DIR__, 4));
+$app->registerInstance('config', new Repository([
+    'painting' => ['libraries' => []],
+    'io-pools' => ['pool_workers' => ['threads' => ['max_workers' => 1], 'process' => ['max_workers' => 1]]],
+]));
+$log = new RecordingLog();
+$app->registerInstance('log', $log);
+
+$registry = new ResourceRegistry();
+$loop = new EventLoop($registry, new LoopWaiter($registry, new StreamSelectWaiterBackend(), 5_000_000), new GuzzlePromiseEngine());
+$router = new PaintingRouter($app, $loop, $autoload);
+$bridge = new RoutingProbeBridge($app);
+
+$frame = function (int $color = 0xFF336699): CommandBuffer {
+    $buffer = new CommandBuffer();
+    $buffer->fillRect(4.0, 4.0, 24.0, 24.0, $color);
+    $buffer->fill((new PathBuilder())->rect(8.0, 8.0, 8.0, 8.0)->path(), 0xFF00FF00);
+    $buffer->finish();
+
+    return $buffer;
+};
+
+$summary = fn(PaintingFrameResult $r): array => ['ok' => $r->ok, 'dropped' => $r->dropped, 'error' => $r->error];
+
+$result = match ($scenario) {
+    'scenes' => (function () use ($router, $bridge, $loop, $route): array {
+        $scenes = PaintingScenes::all(SceneImages::build(
+            fn(int $bytes) => posi_mem_alloc($bytes),
+            fn(int $address, string $bytes) => posi_mem_write($address, $bytes),
+        ));
+
+        $painter = $router->painter('scenes', $bridge, $route);
+        $failed = [];
+
+        foreach ($scenes as $scene) {
+            if (!$painter->prepare(new SurfaceGeometry($scene->width, $scene->height))) {
+                $failed[] = $scene->name.': prepare';
+                continue;
+            }
+
+            $answer = $loop->await($painter->submit($scene->buffer));
+
+            if (!is_null($scene->second_buffer) && $answer->ok) {
+                $answer = $loop->await($painter->submit($scene->second_buffer, ...$scene->changed));
+            }
+
+            if (!$answer->ok) {
+                $failed[] = $scene->name.': '.$answer->error;
+            }
+        }
+
+        return ['scenes' => count($scenes), 'failed' => $failed];
+    })(),
+
+    'timing' => (function () use ($router, $bridge, $loop, $route, $frame, $summary): array {
+        $painter = $router->painter('slow', $bridge, $route);
+        $painter->prepare(new SurfaceGeometry(32, 32));
+
+        $start = hrtime(true);
+        $promise = $painter->submit($frame());
+        $handed_over = (hrtime(true) - $start) / 1e6;
+        $answer = $loop->await($promise);
+        $finished = (hrtime(true) - $start) / 1e6;
+
+        return ['handed_over_ms' => $handed_over, 'finished_ms' => $finished, 'answer' => $summary($answer)];
+    })(),
+
+    'drops' => (function () use ($router, $bridge, $loop, $route, $frame, $summary): array {
+        $painter = $router->painter('slow', $bridge, $route);
+        $painter->prepare(new SurfaceGeometry(32, 32));
+
+        $promises = [$painter->submit($frame(0xFF000001)), $painter->submit($frame(0xFF000002)), $painter->submit($frame(0xFF000003))];
+        $waiting = $painter->hasPendingFrame();
+
+        return [
+            'waiting_after_three' => $waiting,
+            'answers' => array_map(fn($p) => $summary($loop->await($p)), $promises),
+            'in_flight_after' => $painter->inFlight(),
+        ];
+    })(),
+
+    'memory' => (function () use ($router, $bridge, $loop, $route, $frame): array {
+        $painter = $router->painter('plain', $bridge, $route);
+        $painter->prepare(new SurfaceGeometry(32, 32));
+        $failed = 0;
+
+        for ($i = 0; $i < 2000; $i++) {
+            if (!$loop->await($painter->submit($frame(0xFF000000 | $i)))->ok) {
+                $failed++;
+            }
+        }
+
+        return ['failed' => $failed, 'held' => $painter->worker()->heldObjects()];
+    })(),
+
+    'throws' => (function () use ($router, $bridge, $loop, $route, $frame, $summary): array {
+        $throws = $router->painter('throws', $bridge, $route);
+        $throws->prepare(new SurfaceGeometry(32, 32));
+        $thrown = $loop->await($throws->submit($frame()));
+
+        $plain = $router->painter('plain', $bridge, $route);
+        $plain->prepare(new SurfaceGeometry(32, 32));
+        $after = $loop->await($plain->submit($frame()));
+
+        return ['thrown' => $summary($thrown), 'after' => $summary($after), 'same_worker' => $throws->worker() === $plain->worker()];
+    })(),
+
+    'warns' => (function () use ($router, $bridge, $loop, $route, $frame, $summary): array {
+        $painter = $router->painter('warns', $bridge, $route);
+        $painter->prepare(new SurfaceGeometry(32, 32));
+        $first = $loop->await($painter->submit($frame()));
+        $second = $loop->await($painter->submit($frame()));
+
+        return ['first' => $summary($first), 'second' => $summary($second)];
+    })(),
+
+    'killed' => (function () use ($router, $bridge, $loop, $route, $frame, $summary, $log): array {
+        $painter = $router->painter('plain', $bridge, $route);
+        $prepared = $painter->prepare(new SurfaceGeometry(32, 32));
+        $before = $loop->await($painter->submit($frame()));
+
+        /** @var ProcessPaintingWorker $worker */
+        $worker = $painter->worker();
+        $old_pid = $worker->pid();
+        posix_kill($old_pid, SIGKILL);
+        usleep(100_000);
+
+        $killed = $loop->await($painter->submit($frame()));
+        $prepared_again = $painter->prepare(new SurfaceGeometry(32, 32));
+        $after = $loop->await($painter->submit($frame()));
+
+        return [
+            'prepared' => $prepared,
+            'before' => $summary($before),
+            'killed' => $summary($killed),
+            'prepared_again' => $prepared_again,
+            'new_process' => $worker->pid() !== $old_pid,
+            'after' => $summary($after),
+            'logged' => $log->logged('died'),
+        ];
+    })(),
+};
+
+$router->shutdown();
+WatchedScript::report($result);

@@ -1,0 +1,124 @@
+<?php
+
+namespace Surface\Painting\Routing;
+
+use Throwable;
+use Surface\Drawing\CommandBuffer;
+use Voyager\Contracts\IOPools\Promise;
+use Surface\Contracts\Drawing\PixelFormat;
+use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\SurfaceGeometry;
+use Surface\Contracts\Drawing\Commands\Rect;
+use Surface\Contracts\Painting\PaintsMemory;
+use Surface\Contracts\Painting\PaintingRoute;
+use Surface\Contracts\Painting\PaintingBridge;
+use Surface\Contracts\Painting\PaintingFrameResult;
+use Voyager\Contracts\IOPools\Loop as LoopInterface;
+
+/**
+ * Runs the bridge and its painters in the calling process. A frame is painted on the spot and its
+ * promise is already settled, so a caller is written once for every route.
+ */
+class InlinePaintingWorker implements PaintingWorker
+{
+    /** @var array<string, true> */
+    private array $attached = [];
+
+    private bool $brought_online = false;
+
+    public function __construct(
+        private readonly PaintingBridge $bridge,
+        private readonly LoopInterface $loop,
+    ) {}
+
+    public function route(): PaintingRoute
+    {
+        return PaintingRoute::INLINE;
+    }
+
+    public function painterCount(): int
+    {
+        return count($this->attached);
+    }
+
+    public function attach(string $name): void
+    {
+        if (empty($this->attached) && !$this->bridge->online()) {
+            $this->brought_online = $this->bridge->bringOnline();
+        }
+
+        $this->attached[$name] = true;
+    }
+
+    public function prepare(
+        string $name,
+        SurfaceGeometry $geometry,
+        PixelFormat $format = PixelFormat::ARGB8888,
+        ?PixelMemory $into = null,
+    ): ?PixelMemory {
+        $this->attach($name);
+        $painter = $this->bridge->painter($name);
+
+        if (is_null($painter) || !$painter->prepare($geometry, $format, $into)) {
+            return null;
+        }
+
+        return $painter instanceof PaintsMemory ? $painter->memory() : null;
+    }
+
+    public function render(string $name, CommandBuffer $buffer, array $changed = []): Promise
+    {
+        $promise = $this->loop->promise();
+        $promise->resolve($this->paint($name, $buffer, $changed));
+
+        return $promise;
+    }
+
+    public function release(string $name): void
+    {
+        $painter = $this->bridge->painter($name);
+        $painter?->release();
+
+        unset($this->attached[$name]);
+
+        if (empty($this->attached) && $this->brought_online) {
+            $this->bridge->takeOffline();
+            $this->brought_online = false;
+        }
+    }
+
+    public function heldObjects(): int
+    {
+        return 0;
+    }
+
+    public function shutdown(): void
+    {
+        foreach (array_keys($this->attached) as $name) {
+            $this->release($name);
+        }
+    }
+
+    /**
+     * @param list<Rect> $changed
+     */
+    private function paint(string $name, CommandBuffer $buffer, array $changed): PaintingFrameResult
+    {
+        $painter = $this->bridge->painter($name);
+
+        if (is_null($painter)) {
+            return PaintingFrameResult::failed("There is no painter [{$name}].");
+        }
+
+        try {
+            $ok = $painter->render($buffer, ...$changed);
+        } catch (Throwable $e) {
+            return PaintingFrameResult::failed($e::class.': '.$e->getMessage());
+        }
+
+        $repainted = $painter instanceof PaintsMemory ? $painter->repainted() : [];
+        $memory = $painter instanceof PaintsMemory ? $painter->memory() : null;
+
+        return new PaintingFrameResult($ok, $repainted, $memory, error: $ok ? null : "Painter [{$name}] did not paint the frame.");
+    }
+}

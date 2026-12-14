@@ -2,13 +2,9 @@
 
 namespace Surface\Contracts\Toolkits\Mail\Windows;
 
-readonly class WindowFocused extends WindowEventOccurred implements WindowMail
+final readonly class WindowFocused
 {
-    /**
-     * @return string
-     */
-    public function name(): string
-    {
-        return "window.focused.{$this->window}";
-    }
+    public function __construct(
+        public string $window,
+    ) {}
 }

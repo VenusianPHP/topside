@@ -2,10 +2,6 @@
 
 namespace Surface\Contracts\Toolkits\Menus;
 
-/**
- * The items a platform knows by itself: where it has a usual label and shortcut for them, and
- * for most of them does the work.
- */
 enum StandardKind: string
 {
     case ABOUT = 'about';
@@ -17,6 +13,7 @@ enum StandardKind: string
     case SHOW_ALL = 'show-all';
 
     case MINIMIZE = 'minimize';
+    case ZOOM = 'zoom';
     case CLOSE_WINDOW = 'close-window';
     case FULLSCREEN = 'fullscreen';
 
@@ -28,36 +25,51 @@ enum StandardKind: string
     case PASTE_AND_MATCH_STYLE = 'paste-and-match-style';
     case SELECT_ALL = 'select-all';
 
-    /**
-     * Acts on the focused text widget, inside the toolkit; posts nothing.
-     */
-    public function isEdit(): bool
-    {
-        return in_array($this, [self::UNDO, self::REDO, self::CUT, self::COPY, self::PASTE, self::PASTE_AND_MATCH_STYLE, self::SELECT_ALL], true);
-    }
-
-    /**
-     * Acts on the focused window, inside the toolkit.
-     */
-    public function isWindow(): bool
-    {
-        return in_array($this, [self::MINIMIZE, self::CLOSE_WINDOW, self::FULLSCREEN], true);
-    }
-
-    /**
-     * Only macOS has it; left out of the bar everywhere else.
-     */
     public function isMacOnly(): bool
     {
-        return in_array($this, [self::HIDE, self::HIDE_OTHERS, self::SHOW_ALL], true);
+        return in_array($this, [
+            self::HIDE,
+            self::HIDE_OTHERS,
+            self::SHOW_ALL,
+            self::ZOOM,
+            self::PASTE_AND_MATCH_STYLE,
+        ], true);
     }
 
     /**
-     * The toolkit does the work with nothing from the application: every kind but About,
-     * Preferences and Quit.
+     * The shortcut an item of this kind has unless it is given another, as a Shortcut spec; null for none.
+     *
+     * Only Quit has one. An item here posts mail when chosen and does nothing natively, so a default
+     * on Cut, Copy or Paste would take those keys away from the text fields that already answer them.
      */
-    public function isNative(): bool
+    public function defaultShortcut(): ?string
     {
-        return $this->isEdit() || $this->isWindow() || $this->isMacOnly();
+        return match ($this) {
+            self::QUIT => 'Primary+Q',
+            default => null,
+        };
+    }
+
+    public function defaultLabel(): string
+    {
+        return match ($this) {
+            self::ABOUT => 'About',
+            self::PREFERENCES => 'Settings',
+            self::QUIT => 'Quit',
+            self::HIDE => 'Hide',
+            self::HIDE_OTHERS => 'Hide Others',
+            self::SHOW_ALL => 'Show All',
+            self::MINIMIZE => 'Minimize',
+            self::ZOOM => 'Zoom',
+            self::CLOSE_WINDOW => 'Close Window',
+            self::FULLSCREEN => 'Toggle Full Screen',
+            self::UNDO => 'Undo',
+            self::REDO => 'Redo',
+            self::CUT => 'Cut',
+            self::COPY => 'Copy',
+            self::PASTE => 'Paste',
+            self::PASTE_AND_MATCH_STYLE => 'Paste and Match Style',
+            self::SELECT_ALL => 'Select All',
+        };
     }
 }

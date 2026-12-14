@@ -77,12 +77,12 @@
   ],
   "folding": {
     "markers": {
-      "start": "^\\s*@(script|template|if|foreach|php)\\b",
-      "end": "^\\s*@end(script|template|if|foreach|php)\\b"
+      "start": "^\\s*@(script|template|if|foreach)\\b",
+      "end": "^\\s*@end(script|template|if|foreach)\\b"
     }
   },
   "indentationRules": {
-    "increaseIndentPattern": "^\\s*(<[A-Z][A-Za-z0-9]*(?:[^/>]|/(?!>))*>\\s*$|<[A-Z][A-Za-z0-9]*[^>]*$|@(script|template|if|elseif|else|foreach|php)\\b|.*[\\{\\[\\(]\\s*$)",
-    "decreaseIndentPattern": "^\\s*(</|/>|@(endscript|endtemplate|elseif|else|endif|endforeach|endphp)\\b|[\\}\\]\\)])"
+    "increaseIndentPattern": "^\\s*(<[A-Z][A-Za-z0-9]*(?:[^/>]|/(?!>))*>\\s*$|<[A-Z][A-Za-z0-9]*[^>]*$|@(script|template|if|elseif|else|foreach)\\b|.*[\\{\\[\\(]\\s*$)",
+    "decreaseIndentPattern": "^\\s*(</|/>|@(endscript|endtemplate|elseif|else|endif|endforeach)\\b|[\\}\\]\\)])"
   }
 }

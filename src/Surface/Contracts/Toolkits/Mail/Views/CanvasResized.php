@@ -5,27 +5,27 @@ namespace Surface\Contracts\Toolkits\Mail\Views;
 use Surface\Contracts\Toolkits\Mail\PrimitiveMail;
 
 /**
- * A canvas's pixels changed: its size in pixels or its scale. ViewResized says its size in the toolkit's units changed;
- * a canvas that moves to a screen of another density keeps its size in units and gets only this.
+ * An attached canvas changed size or scale, and its surface was reshaped to match.
  */
-readonly class CanvasResized extends PrimitiveEventOccurred implements PrimitiveMail
+final readonly class CanvasResized implements PrimitiveMail
 {
-    public function __construct(
-        string $window,
-        string $path,
-        string $uuid,
-        public readonly int $width,
-        public readonly int $height,
-        public readonly float $scale,
-    ) {
-        parent::__construct($window, $path, $uuid);
-    }
-
     /**
-     * @return string
+     * @param int $width in pixels
+     * @param int $height in pixels
+     * @param float $scale pixels per point
      */
-    public function name(): string
-    {
-        return "canvas.resized.{$this->window}.{$this->path}";
-    }
+    public function __construct(
+        public string $window,
+        public string $path,
+        public string $uuid,
+        public int $width,
+        public int $height,
+        public float $scale,
+    ) {}
+
+    public function window(): string { return $this->window; }
+
+    public function path(): string { return $this->path; }
+
+    public function uuid(): string { return $this->uuid; }
 }

@@ -8,17 +8,16 @@ use InvalidArgumentException;
 use Surface\Toolkits\Menus\MenuBar;
 
 /**
- * A route the navigator opens. middleware() is a method of a route and, called statically, of
- * a group of routes (as a model's query methods are, on the model and on its class).
+ * A route that Navigator opens.
  *
- * @method static ToolkitPageRouteGroup middleware(string|Closure|array ...$middleware) Routes declared behind $middleware: call group() on the answer.
+ * @method static ToolkitPageRouteGroup middleware(string|Closure|array ...$middleware)
  */
 class ToolkitPageRoute
 {
     /** @var array<string, static> */
     protected static array $routes = [];
 
-    /** @var list<list<string|Closure>> the middleware of each group being declared, outermost first */
+    /** @var list<list<string|Closure>> */
     protected static array $groups = [];
 
     protected string|MenuBar|Closure|null $menu = null;
@@ -33,14 +32,20 @@ class ToolkitPageRoute
         protected readonly array $action,
     ) {}
 
+    /**
+     * @param array{0: class-string, 1: string} $action
+     */
     public static function get(string $name, array $action): static
     {
         $route = static::$routes[$name] = new static($action);
-        $route->middleware = array_merge(...static::$groups);
+        $route->middleware = static::$groups === [] ? [] : array_merge(...static::$groups);
 
         return $route;
     }
 
+    /**
+     * @return array{0: class-string, 1: string}
+     */
     public static function find(string $name): array
     {
         return static::named($name)->action;
@@ -51,10 +56,13 @@ class ToolkitPageRoute
         return static::$routes[$name] ?? throw new InvalidArgumentException("No route named [{$name}].");
     }
 
+    public static function clear(): void
+    {
+        static::$routes = [];
+        static::$groups = [];
+    }
+
     /**
-     * The window's bar while this route is open. A profile's name or a bar replaces the one
-     * it was given; a closure is given it and returns the one to show.
-     *
      * @param string|MenuBar|Closure(MenuBar): MenuBar $menu
      */
     public function menu(string|MenuBar|Closure $menu): static
@@ -70,9 +78,6 @@ class ToolkitPageRoute
     }
 
     /**
-     * The middleware the navigator runs round this route's controller, in order: its groups'
-     * first, outermost first, then its own.
-     *
      * @return list<string|Closure>
      */
     public function middlewareGiven(): array
@@ -80,10 +85,6 @@ class ToolkitPageRoute
         return $this->middleware;
     }
 
-    /**
-     * $route->middleware(...) adds to the route's own middleware; Route::middleware(...)
-     * starts a group.
-     */
     public function __call(string $method, array $arguments): static
     {
         if ($method !== 'middleware') {
@@ -101,14 +102,11 @@ class ToolkitPageRoute
             throw new BadMethodCallException(sprintf('Call to undefined method %s::%s()', static::class, $method));
         }
 
-        return new ToolkitPageRouteGroup()->middleware(...$arguments);
+        return (new ToolkitPageRouteGroup())->middleware(...$arguments);
     }
 
     /**
-     * Run $routes with $middleware given to every route it declares.
-     *
-     * @internal ToolkitPageRouteGroup::group()
-     *
+     * @internal
      * @param list<string|Closure> $middleware
      */
     public static function grouped(array $middleware, Closure $routes): void
@@ -122,10 +120,7 @@ class ToolkitPageRoute
     }
 
     /**
-     * Middleware given one by one, in lists, or both, as one list.
-     *
      * @internal
-     *
      * @param array<string|Closure|list<string|Closure>> $given
      * @return list<string|Closure>
      */

@@ -2,53 +2,35 @@
 
 namespace Surface\Toolkits\Views\Elements;
 
-use Surface\Contracts\Toolkits\UI\TKPrimitive;
+use Closure;
 use Surface\Contracts\Toolkits\UI\CollectionItem;
 use Surface\Contracts\Toolkits\UI\TKCollectionView;
+use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
 
-/**
- * Pictures in as many columns as fit. An item is a caption, or an array: caption, and any
- * of image, action (a button's image), icons.
- *
- *     <CollectionView :items="$photos" cellSize="160 120" />
- */
-class CollectionView extends Items
+final class CollectionView extends Element
 {
-    public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive
-    {
-        return $parent->collectionView($name, $this->items);
-    }
+    /** @param list<CollectionItem> $items */
+    public function __construct(
+        private array $items = [],
+        private ?string $selected = null,
+    ) {}
 
-    public function kind(): string
-    {
-        return 'collectionView';
-    }
+    /** @param list<CollectionItem> $items */
+    public static function make(array $items = [], ?string $selected = null): self { return new self($items, $selected); }
 
-    public function cellSize(int $width, int $height): static
-    {
-        return $this->set('cellSize', [$width, $height]);
-    }
+    public function onActivate(Closure $handler): self { $this->handlers['activate'] = $handler; return $this; }
 
-    protected function item(mixed $item): object
-    {
-        $cell = $this->fields($item, 'caption', ['image', 'action', 'icons']);
+    public function kind(): string { return 'collectionView'; }
 
-        return new CollectionItem(
-            image: Image::path($cell['image'] ?? null),
-            caption: (string) $cell['caption'],
-            action: Image::path($cell['action'] ?? null),
-            icons: array_map(Image::path(...), array_values($cell['icons'] ?? [])),
-        );
-    }
+    public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive { return $parent->collectionView($name, $this->items); }
 
-    protected function defaults(): array
+    public function apply(TKPrimitive $primitive, ?Element $before): void
     {
-        return parent::defaults() + ['cellSize' => [200, 150]];
-    }
-
-    protected function setters(): array
-    {
-        return parent::setters() + ['cellSize' => fn (TKCollectionView $p, array $v) => $p->setCellSize(...$v)];
+        parent::apply($primitive, $before);
+        if ($primitive instanceof TKCollectionView) {
+            if (!$before instanceof self || $before->items != $this->items) { $primitive->setItems($this->items); }
+            if (!$before instanceof self || $before->selected !== $this->selected) { $primitive->setSelected($this->selected); }
+        }
     }
 }

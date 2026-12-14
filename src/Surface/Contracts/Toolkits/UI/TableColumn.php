@@ -2,13 +2,11 @@
 
 namespace Surface\Contracts\Toolkits\UI;
 
-/**
- * One table column: rows are keyed by $id, the header shows $label.
- */
-readonly class TableColumn
+final readonly class TableColumn
 {
     public function __construct(
         public string $id,
-        public string $label,
+        public string $title,
+        public ?int $width = null,
     ) {}
 }

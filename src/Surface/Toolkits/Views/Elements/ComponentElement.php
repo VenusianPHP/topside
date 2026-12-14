@@ -3,53 +3,32 @@
 namespace Surface\Toolkits\Views\Elements;
 
 use Surface\Toolkits\Views\Component;
-use Surface\Toolkits\Views\ViewException;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
+use Surface\Contracts\Toolkits\Exceptions\ViewException;
 
-/**
- * A component used inside another view: what Card::make(title: 'Hi') returns. It is not a
- * primitive of its own: the Mounter builds the component once, keeps it while it stays on
- * screen, and mounts what its render() describes in this element's place.
- *
- *  - The named arguments of make() are set on the component's public properties on every
- *    render of the view that uses it, so what a parent passes is the parent's to change.
- *    Everything else on the component is its own state and lasts as long as it is shown.
- *  - What ->with() is given goes where the component's render() puts Children::slot().
- *  - Settings made here (fill(), align(), hidden(), ...) are laid over its root element.
- */
 final class ComponentElement extends Element
 {
-    /** @var list<Element|null> */
-    private array $slot = [];
-
     /**
      * @param class-string<Component> $class
-     * @param array<string, mixed> $assign
+     * @param array<string, mixed> $props
      */
     public function __construct(
         public readonly string $class,
-        private readonly array $assign = [],
+        private readonly array $props = [],
     ) {}
 
-    /**
-     * What goes into the component's Children::slot(), in order.
-     */
-    public function with(Element|null|false ...$children): static
+    public function kind(): string
     {
-        foreach ($children as $child) {
-            $this->slot[] = $child instanceof Element ? $child : null;
-        }
-
-        return $this;
+        return 'component';
     }
 
     /**
-     * @return array<string, mixed> the props, by property name
+     * @return array<string, mixed>
      */
     public function assigned(): array
     {
-        return $this->assign;
+        return $this->props;
     }
 
     /**
@@ -57,38 +36,16 @@ final class ComponentElement extends Element
      */
     public function slot(): array
     {
-        return $this->slot;
+        return $this->children;
     }
 
-    /**
-     * A Children::slot() written in this element's content belongs to the component whose
-     * render() wrote it, so it is filled here too.
-     */
-    public function fillSlot(array $slot): void
+    public function sameShape(Element $other): bool
     {
-        $this->slot = self::splice($this->slot, $slot);
+        return $other instanceof self && $other->class === $this->class;
     }
 
-    /**
-     * Never built as a primitive: the Mounter builds the component's root instead.
-     *
-     * @throws ViewException Always.
-     */
     public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive
     {
-        throw new ViewException("{$this->class} is a component: the Mounter mounts what its render() describes.");
-    }
-
-    /**
-     * The class's short name, lowercase first: Card gives card1, card2, ...
-     */
-    public function kind(): string
-    {
-        return lcfirst(substr(strrchr('\\'.$this->class, '\\'), 1));
-    }
-
-    protected function shape(): array
-    {
-        return ['class' => $this->class];
+        throw new ViewException("ComponentElement [{$this->class}] is expanded by Mounter before building.");
     }
 }

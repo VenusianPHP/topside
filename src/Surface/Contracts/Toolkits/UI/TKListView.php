@@ -2,20 +2,19 @@
 
 namespace Surface\Contracts\Toolkits\UI;
 
-use Surface\Contracts\Toolkits\UI\TKItemView;
-use RuntimeException;
-
-/**
- * Items in one column of equal-height rows. Items are ListRow. A double click, Enter or Return
- * activates a row.
- */
-interface TKListView extends TKItemView
+interface TKListView extends TKPrimitive
 {
-    public function rowHeight(): int;
+    /**
+     * @return list<ListRow>
+     */
+    public function rows(): array;
 
     /**
-     * @return $this
-     * @throws RuntimeException When the height is < 1.
+     * @param list<ListRow> $rows
      */
-    public function setRowHeight(int $height): static;
+    public function setRows(array $rows): static;
+
+    public function selected(): ?string;
+
+    public function setSelected(?string $id): static;
 }

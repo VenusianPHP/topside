@@ -2,10 +2,6 @@
 
 namespace Surface\Contracts\Toolkits\Menus;
 
-/**
- * The keys a menu shortcut can carry on every toolkit. The value is how the key is written
- * in Shortcut::of(): 'S', ',', 'F5', 'PageUp'.
- */
 enum ShortcutKey: string
 {
     case A = 'A'; case B = 'B'; case C = 'C'; case D = 'D'; case E = 'E'; case F = 'F'; case G = 'G';
@@ -28,14 +24,11 @@ enum ShortcutKey: string
     case SPACE = 'Space'; case ENTER = 'Enter'; case TAB = 'Tab'; case ESCAPE = 'Escape';
     case BACKSPACE = 'Backspace'; case DELETE = 'Delete';
 
-    /**
-     * The key written as $name, in any case: 's', 'S', 'pageup', 'F5'. Null when no key is.
-     */
     public static function named(string $name): ?self
     {
         static $byName = null;
         $byName ??= array_column(
-            array_map(static fn (self $key): array => [strtolower($key->value), $key], self::cases()),
+            array_map(static fn(self $key): array => [strtolower($key->value), $key], self::cases()),
             1,
             0,
         );
@@ -43,18 +36,11 @@ enum ShortcutKey: string
         return $byName[strtolower($name)] ?? null;
     }
 
-    /**
-     * F1 to F12.
-     */
     public function isFunctionKey(): bool
     {
         return preg_match('/^F\d+$/', $this->value) === 1;
     }
 
-    /**
-     * Whether a shortcut may be this key with no Primary, Ctrl or Alt: it types nothing, and
-     * belongs neither to focus nor to dialogs.
-     */
     public function standsAlone(): bool
     {
         return $this->isFunctionKey() || in_array($this, [

@@ -2,13 +2,17 @@
 
 namespace Surface\Contracts\Toolkits\Mail\Views;
 
-/**
- * A video view's player started playing, whoever asked it to.
- */
-readonly class VideoPlaying extends PrimitiveEventOccurred
+use Surface\Contracts\Toolkits\Mail\PrimitiveMail;
+
+final readonly class VideoPlaying implements PrimitiveMail
 {
-    public function name(): string
-    {
-        return "view.video.playing.{$this->window}.{$this->path}";
-    }
+    public function __construct(
+        public string $window,
+        public string $path,
+        public string $uuid,
+    ) {}
+
+    public function window(): string { return $this->window; }
+    public function path(): string { return $this->path; }
+    public function uuid(): string { return $this->uuid; }
 }

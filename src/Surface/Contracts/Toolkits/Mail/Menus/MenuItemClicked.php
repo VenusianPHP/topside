@@ -2,13 +2,20 @@
 
 namespace Surface\Contracts\Toolkits\Mail\Menus;
 
-/**
- * An item with an id was chosen.
- */
-readonly class MenuItemClicked extends MenuEventOccurred
+final readonly class MenuItemClicked implements MenuMail
 {
-    public function name(): string
+    public function __construct(
+        public string $window,
+        public string $id,
+    ) {}
+
+    public function window(): string
     {
-        return "menu.clicked.{$this->path}";
+        return $this->window;
+    }
+
+    public function id(): string
+    {
+        return $this->id;
     }
 }

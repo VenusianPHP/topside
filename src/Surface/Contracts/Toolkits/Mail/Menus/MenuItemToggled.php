@@ -2,21 +2,21 @@
 
 namespace Surface\Contracts\Toolkits\Mail\Menus;
 
-/**
- * The user flipped a toggle that has an id.
- */
-readonly class MenuItemToggled extends MenuEventOccurred
+final readonly class MenuItemToggled implements MenuMail
 {
     public function __construct(
-        ?string $window,
-        string $path,
-        public bool $on,
-    ) {
-        parent::__construct($window, $path);
+        public string $window,
+        public string $id,
+        public bool $checked,
+    ) {}
+
+    public function window(): string
+    {
+        return $this->window;
     }
 
-    public function name(): string
+    public function id(): string
     {
-        return "menu.toggled.{$this->path}";
+        return $this->id;
     }
 }

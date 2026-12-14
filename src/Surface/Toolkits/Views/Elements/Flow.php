@@ -2,65 +2,29 @@
 
 namespace Surface\Toolkits\Views\Elements;
 
-use Surface\Contracts\Toolkits\UI\Insets;
-use Surface\Toolkits\Views\ViewException;
 use Surface\Contracts\Toolkits\UI\TKFlow;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
 
-/**
- * Children side by side, each at its own size, wrapping onto the next line where the width
- * runs out.
- *
- *     <Flow spacing="8">
- *         @foreach ($tags as $tag)
- *             <Button :key="$tag" @click="search($tag)">{{ $tag }}</Button>
- *         @endforeach
- *     </Flow>
- */
-class Flow extends Container
+final class Flow extends Element
 {
-    protected readonly Insets $padding;
+    public function __construct(
+        private int $spacing = 0,
+    ) {}
 
-    /**
-     * @throws ViewException When the padding has a negative side or cannot be read.
-     */
-    final public function __construct(
-        protected readonly int $spacing = 0,
-        Insets|int|string|array $padding = 0,
-    ) {
-        $this->padding = self::insetsOf($padding, 'padding');
-    }
+    public static function make(int $spacing = 0): self { return new self($spacing); }
 
-    /**
-     * @param int $spacing points between children on a line, and between lines
-     * @param Insets|int|string|list<int> $padding round the children, as CSS writes it
-     */
-    public static function make(int $spacing = 0, Insets|int|string|array $padding = 0): static
+    public function spacing(int $spacing): self { $this->spacing = $spacing; return $this; }
+
+    public function kind(): string { return 'flow'; }
+
+    public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive { return $parent->flow($name, $this->spacing); }
+
+    public function apply(TKPrimitive $primitive, ?Element $before): void
     {
-        return new static($spacing, $padding);
-    }
-
-    public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive
-    {
-        return $parent->flow($name, $this->spacing, $this->padding);
-    }
-
-    public function kind(): string
-    {
-        return 'flow';
-    }
-
-    protected function made(): array
-    {
-        return ['spacing' => $this->spacing, 'padding' => $this->padding];
-    }
-
-    protected function setters(): array
-    {
-        return parent::setters() + [
-            'spacing' => fn (TKFlow $p, int $v) => $p->setSpacing($v),
-            'padding' => fn (TKFlow $p, Insets $v) => $p->setPadding($v),
-        ];
+        parent::apply($primitive, $before);
+        if ($primitive instanceof TKFlow && (!$before instanceof self || $before->spacing !== $this->spacing)) {
+            $primitive->setSpacing($this->spacing);
+        }
     }
 }

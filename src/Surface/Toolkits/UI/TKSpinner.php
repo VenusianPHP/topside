@@ -2,51 +2,36 @@
 
 namespace Surface\Toolkits\UI;
 
-use Surface\Contracts\Toolkits\UI\Placement;
-use Surface\Contracts\Toolkits\ToolkitPoweredWindow;
-use Surface\Contracts\Toolkits\UI\TKSpinner as PrimitiveContract;
+use Surface\Contracts\Toolkits\WindowKit;
+use Surface\Contracts\Toolkits\UI\TKSpinner as SpinnerContract;
 
-/**
- * Something is happening. It spins from the start unless built otherwise.
- */
-abstract class TKSpinner extends TKPrimitive implements PrimitiveContract
+abstract class TKSpinner extends TKPrimitive implements SpinnerContract
 {
+    protected bool $spinning;
+
     public function __construct(
         string $name,
-        ToolkitPoweredWindow $window,
+        WindowKit $kit,
         ?TKPrimitiveGroup $parent = null,
-        ?Placement $placement = null,
-        private bool $spinning = true,
+        bool $spinning = true,
     ) {
-        parent::__construct($name, $window, $parent, $placement);
+        $this->spinning = $spinning;
+
+        parent::__construct($name, $kit, $parent);
     }
 
-    public function start(): static
-    {
-        return $this->spin(true);
-    }
+    abstract protected function applySpinning(bool $spinning): void;
 
-    public function stop(): static
-    {
-        return $this->spin(false);
-    }
+    public function isSpinning(): bool { return $this->spinning; }
 
-    public function isSpinning(): bool
-    {
-        return $this->spinning;
-    }
-
-    private function spin(bool $spinning): static
+    public function setSpinning(bool $spinning): static
     {
         $this->guardLive();
-
-        if ($spinning !== $this->spinning) {
+        if ($this->spinning !== $spinning) {
             $this->spinning = $spinning;
-            $this->applySpinning($spinning);
+            $this->quietly(fn () => $this->applySpinning($spinning));
         }
 
         return $this;
     }
-
-    abstract protected function applySpinning(bool $spinning): void;
 }

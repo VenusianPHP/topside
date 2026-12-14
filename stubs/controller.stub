@@ -1,0 +1,14 @@
+<?php
+
+namespace {{ namespace }};
+
+class {{ class }}
+{
+    /**
+     * Show the page a route opens with [{{ class }}::class, 'index'].
+     */
+    public function index(): void
+    {
+        //
+    }
+}

@@ -1,0 +1,15 @@
+<?php
+
+namespace {{ namespace }};
+
+use Surface\Contracts\Core\TopsideBootstrapper;
+use Voyager\Contracts\Core\FrameworkCore as Application;
+
+class {{ class }} implements TopsideBootstrapper
+{
+
+    public function bootstrap(Application $app): void
+    {
+        // TODO: Implement bootstrap() method.
+    }
+}

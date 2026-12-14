@@ -2,48 +2,41 @@
 
 namespace Surface\Toolkits\Views\Elements;
 
-use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKProgressBar;
+use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
 
-/**
- * How far along something is, 0 to 1. With no value it shows that this is not known yet.
- *
- *     <ProgressBar :value="$done / $total" />
- */
-class ProgressBar extends Element
+final class ProgressBar extends Element
 {
-    final public function __construct(
-        protected readonly ?float $value = null,
+    public function __construct(
+        private ?float $fraction = 0.0,
     ) {}
 
-    /**
-     * @param float|null $value 0 to 1; null when not known
-     */
-    public static function make(?float $value = null): static
+    public static function make(?float $fraction = 0.0): self
     {
-        return new static($value);
+        return new self($fraction);
     }
+
+    public function fraction(?float $fraction): self
+    {
+        $this->fraction = $fraction;
+
+        return $this;
+    }
+
+    public function kind(): string { return 'progressBar'; }
 
     public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive
     {
-        return $parent->progressBar($name, $this->value);
+        return $parent->progressBar($name, $this->fraction);
     }
 
-    public function kind(): string
+    public function apply(TKPrimitive $primitive, ?Element $before): void
     {
-        return 'progressBar';
-    }
+        parent::apply($primitive, $before);
 
-    protected function made(): array
-    {
-        return ['value' => $this->value];
-    }
-
-    protected function setters(): array
-    {
-        return parent::setters() + [
-            'value' => fn (TKProgressBar $p, ?float $v) => $p->setFraction($v),
-        ];
+        if ($primitive instanceof TKProgressBar && (!$before instanceof self || $before->fraction !== $this->fraction)) {
+            $primitive->setFraction($this->fraction);
+        }
     }
 }
