@@ -2,6 +2,7 @@
 
 namespace Surface\Core\Shells;
 
+use Surface\Input\Input;
 use Surface\Contracts\Windowing\Exceptions\WindowingException;
 use Surface\Contracts\Windowing\WindowBridge;
 use Surface\Contracts\Windowing\MixedFunctionWindow;
@@ -61,6 +62,8 @@ class ToolkitShell extends WindowedShell
                 $kit = $tk_bridge->kit($window);
                 // The Kit takes the default menu bar at config.ui-toolkits.menus.default as it is made.
                 $this->app->make(Navigator::class)->attach($kit);
+                // Keys and the pointer are seen beside the widgets, which still get every one.
+                Input::watch($window);
             }
             else
             {

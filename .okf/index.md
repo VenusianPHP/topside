@@ -31,6 +31,10 @@ The Venusian visual output framework at 0.11.6: windowing, drawing surfaces, com
 * [Painters](painting/painters.md) - Painter and PaintsMemory, the abstract Painter, the seven libraries, shared scenes.
 * [Painting routing](painting/routing.md) - Thread, process and inline routes, worker pools, one frame in flight, failures as frames.
 
+# Input
+
+* [Input](input/input.md) - The Input front, the manager and its drivers, the sinks that keep state and post mail, which driver each device uses.
+
 # Toolkits
 
 * [Kit and toolkit bridge](toolkits/kit.md) - The toolkit bridge, the per-window Kit, settle, the mailbox, primitives and style.

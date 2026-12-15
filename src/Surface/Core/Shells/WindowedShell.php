@@ -21,6 +21,17 @@ abstract class WindowedShell extends TopsideApplicationShell
 
     abstract protected function getEngine(): ?string;
 
+    /**
+     * The name of the library this shell's output is on, as its bridge gives it; null when no bridge
+     * answers to the shell's engine.
+     */
+    public function library(): ?string
+    {
+        $bridge = WindowingEngine::bridge($this->getEngine());
+
+        return $bridge ? $bridge->getEngine() : null;
+    }
+
     public function open(): void
     {
         $engine = $this->getEngine();

@@ -9,6 +9,7 @@ use Surface\Core\Console\SharpCacheCommand;
 use Surface\Core\Console\ControllerMakeCommand;
 use Surface\Core\Console\MiddlewareMakeCommand;
 use Surface\Fonts\FontsServiceProvider;
+use Surface\Input\InputServiceProvider;
 use Surface\Images\ImagesServiceProvider;
 use Surface\Painting\PaintingServiceProvider;
 use Surface\Toolkits\ToolkitsServiceProvider;
@@ -20,6 +21,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
     protected array $configs = [
         'fonts' => 'fonts',
         'images' => 'images',
+        'input' => 'input',
         'painting' => 'painting',
         'windowing' => 'windowing',
         'ui-toolkits' => 'ui-toolkits',
@@ -30,6 +32,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
     protected array $providers = [
         FontsServiceProvider::class,
         ImagesServiceProvider::class,
+        InputServiceProvider::class,
         PaintingServiceProvider::class,
         ToolkitsServiceProvider::class,
         WindowingServiceProvider::class,

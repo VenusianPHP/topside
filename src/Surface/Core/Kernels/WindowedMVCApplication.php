@@ -3,6 +3,7 @@
 namespace Surface\Core\Kernels;
 
 use Surface\Core\Bootstrap\LoadFonts;
+use Surface\Core\Bootstrap\ConnectInputDevices;
 use Surface\Core\Bootstrap\ConnectPaintingLibraries;
 use Surface\Core\Shells\ToolkitShell;
 use Surface\Core\Bootstrap\LoadSignals;
@@ -21,6 +22,7 @@ abstract class WindowedMVCApplication extends TopsideApplicationKernel
         LoadNavigationService::class,
         LoadFonts::class,
         ConnectPaintingLibraries::class,
+        ConnectInputDevices::class,
     ];
 
     public function bootstrappers(): array

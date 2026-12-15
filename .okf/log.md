@@ -1,6 +1,8 @@
 # venusian/topside Update Log
 
 ## 2026-12-14
+* **Creation**: Input, step 1 of `designs/input.md`: the contracts, enums, values and mail in `Surface\Contracts\Input`; `Surface\Input` with its manager, front, sinks and loop resources; `config/input.php`; `ConnectInputDevices`; the shells watching `main` and `Input::close()` at shutdown. [Input](/input/input.md)
+* **Creation**: `designs/input.md`, the Input component's design: one manager with a driver from each of the six window libraries and from evdev, the keyboard, pointer and pad contracts, the sinks that keep state and post mail, and each device's config default.
 * **Fix**: the thread route's bell is drained after every blocking request, not only while a frame is owed. The thread rings for every reply; with thousands of refused prepares and no frame, the unread rings filled the socket on Linux, the thread stopped on its next ring, and shutdown waited on it forever. `ThreadRouteTest`'s `refused` scenario: 3,000 refused prepares, then shutdown; it hung at 60 s on fnk before the fix and passes after, with the other six thread scenarios. [Routing](/painting/routing.md)
 * **Update**: an application prepares its painter in `ARGB8888`, which every host shows, not in the host's own format, which a painter may not have (SDL's `XRGB8888` on Linux). [Surface](/drawing/surface.md)
 * **Creation**: presenting, step 5 of `designs/presenting.md`: `ActorStageShell` stages `main` with a surface it makes, `WindowStageApplication` and its `staged()` hook, the `LoadStageSignals` bootstrapper and `window-stages.window`; `WindowedShell`'s hook takes any `NativeWindow`. [Kernel](/core/kernel.md), [shells](/core/shells.md)

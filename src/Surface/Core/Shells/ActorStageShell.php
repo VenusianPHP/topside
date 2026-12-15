@@ -2,6 +2,7 @@
 
 namespace Surface\Core\Shells;
 
+use Surface\Input\Input;
 use Surface\Drawing\PixelSurface;
 use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Windowing\NativeWindow;
@@ -45,8 +46,8 @@ class ActorStageShell extends WindowedShell
 
     /**
      * Hands the window its surface before it exists, since a library can fix at creation what depends
-     * on what will draw, then stages it. A close request closes the window and says so, as a toolkit
-     * window's does.
+     * on what will draw, then stages it and has Input watch it. A close request closes the window and
+     * says so, as a toolkit window's does.
      */
     protected function primaryWindowProvisioned(NativeWindow $window): void
     {
@@ -72,6 +73,7 @@ class ActorStageShell extends WindowedShell
         }
 
         $this->surface = $surface;
+        Input::watch($window);
 
         $window->onCloseRequested(function () use ($window): void {
             $window->close();

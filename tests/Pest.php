@@ -30,6 +30,7 @@ function before(): void
     $app->registerInstance('config', new Repository([
         'fonts' => require dirname(__DIR__).'/config/fonts.php',
         'images' => require dirname(__DIR__).'/config/images.php',
+        'input' => require dirname(__DIR__).'/config/input.php',
         'painting' => require dirname(__DIR__).'/config/painting.php',
         'windowing' => require dirname(__DIR__).'/config/windowing.php',
         'ui-toolkits' => require dirname(__DIR__).'/config/ui-toolkits.php',

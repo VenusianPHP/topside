@@ -39,13 +39,14 @@ Each folder under `src/Surface/` with a `composer.json` is split to its own pack
 | `venusian-surface/drawing` | `Drawing/` | surfaces, the command buffer — [surface](/drawing/surface.md), [command buffer](/drawing/command-buffer.md) |
 | `venusian-surface/painting` | `Painting/` | painters, routing, shared scenes — [painters](/painting/painters.md), [routing](/painting/routing.md) |
 | `venusian-surface/toolkits` | `Toolkits/` | Kit, primitives, views, Sharp, menus, navigation — see the Toolkits section of the [index](/index.md) |
+| `venusian-surface/input` | `Input/` | the Input front, its manager, the keyboard, pointer and game controller sinks — [input](/input/input.md) |
 | `venusian-surface/nuts-and-bolts` | `NutsAndBolts/` | `TopsideApplicationShell`, `Color` |
 
 `Core/` (kernel, shells, bootstrappers, console) is not split: it ships only in the whole package. A class in a split component therefore never imports from `Core/`.
 
 # Provider and config
 
-`Surface\Core\Providers\TopsideServiceProvider` is the one provider in `extra.venusian.providers`. It merges and publishes (tag `surface-config`) five config files, aggregates the Painting, Toolkits and Windowing providers, and binds the three [console commands](/core/console.md).[^provider]
+`Surface\Core\Providers\TopsideServiceProvider` is the one provider in `extra.venusian.providers`. It merges and publishes (tag `surface-config`) its config files, aggregates the Fonts, Images, Input, Painting, Toolkits and Windowing providers, and binds the three [console commands](/core/console.md).[^provider]
 
 | Config key | File | Holds |
 |---|---|---|
@@ -54,6 +55,7 @@ Each folder under `src/Surface/` with a `composer.json` is split to its own pack
 | `ui-toolkits` | `config/ui-toolkits.php` | `default` toolkit, `starting_route`, `window`, `menus`, `sharp`, `libraries` |
 | `window-stages` | `config/window-stages.php` | `default` stager, `window` (`bordered`, `resizable`, `quit_on_close`), `libraries` |
 | `main.presentation` | `config/presentation.php` | `mode` (default `toolkit`), `starting_resolution` |
+| `input` | `config/input.php` | `keyboard`, `pointer` and `gamepads`, each a `default` input driver; null takes the window's or the output's library |
 
 No library is chosen by default: an installed package does nothing until its name is in a `default` key.
 
@@ -72,15 +74,16 @@ The four places topside is to put pixels, in order:[^agents]
 
 Topside names no library. Each library is a `jovian/topside-*` package that registers a bridge in the container under `window-bridge:<name>`, `toolkit-bridge:<name>` or `painting-bridge:<name>`; the repositories look the name up there.[^repositories][^jovian]
 
-| Package | Window | Toolkit | Painter |
-|---|---|---|---|
-| `topside-appkit` | `appkit` | `appkit` | `core-graphics` |
-| `topside-gtk` | `gtk` | `gtk` | |
-| `topside-qt` | `qt` | `qt` | |
-| `topside-raven` | `raven` | `raven` | |
-| `topside-glfw` | `glfw` | | |
-| `topside-sdl3` | `sdl3` | | |
-| `topside-blend2d`, `-cairo`, `-lvgl`, `-mindbrix`, `-plutovg`, `-thorvg` | | | one each, by the library's name |
+| Package | Window | Toolkit | Painter | Input driver |
+|---|---|---|---|---|
+| `topside-appkit` | `appkit` | `appkit` | `core-graphics` | `appkit`: keys, pointer, controllers |
+| `topside-gtk` | `gtk` | `gtk` | | `gtk`: keys, pointer |
+| `topside-qt` | `qt` | `qt` | | `qt`: keys, pointer |
+| `topside-raven` | `raven` | `raven` | | `raven`: keys, pointer |
+| `topside-glfw` | `glfw` | | | `glfw`: keys, pointer, controllers |
+| `topside-sdl3` | `sdl3` | | | `sdl3`: keys, pointer, controllers |
+| `topside-evdev` | | | | `evdev`: the machine's keyboards, mice and controllers, Linux |
+| `topside-blend2d`, `-cairo`, `-lvgl`, `-mindbrix`, `-plutovg`, `-thorvg` | | | one each, by the library's name | |
 
 Library, toolkit and engine names belong in those packages, never in topside. OS-family checks are generic and do belong in topside.
 

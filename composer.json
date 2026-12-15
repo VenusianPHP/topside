@@ -39,6 +39,7 @@
         "venusian-surface/drawing": "self.version",
         "venusian-surface/fonts": "self.version",
         "venusian-surface/images": "self.version",
+        "venusian-surface/input": "self.version",
         "venusian-surface/painting": "self.version",
         "venusian-surface/toolkits": "self.version",
         "venusian-surface/windowing": "self.version",

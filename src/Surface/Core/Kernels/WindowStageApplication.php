@@ -8,6 +8,7 @@ use Surface\Core\Shells\ActorStageShell;
 use Surface\Core\Bootstrap\LoadStageSignals;
 use Surface\Core\Bootstrap\LoadEventLoopBreaker;
 use Surface\Core\Bootstrap\ConnectWindowingBridge;
+use Surface\Core\Bootstrap\ConnectInputDevices;
 use Surface\Core\Bootstrap\ConnectPaintingLibraries;
 use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Windowing\NativeWindow;
@@ -26,6 +27,7 @@ abstract class WindowStageApplication extends TopsideApplicationKernel
         ConnectWindowingBridge::class,
         LoadFonts::class,
         ConnectPaintingLibraries::class,
+        ConnectInputDevices::class,
     ];
 
     /**

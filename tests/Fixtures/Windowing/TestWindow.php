@@ -49,6 +49,9 @@ class TestWindow extends Window implements MixedFunctionWindow, OutputsPixels
     /** Whether the library shows what it is handed. */
     public bool $outputs = true;
 
+    /** Whether the library says the window has the keyboard. */
+    public bool $hasFocus = false;
+
     public function __construct(string $name, TestWindowBridge $bridge)
     {
         parent::__construct($name, $bridge);
@@ -124,6 +127,11 @@ class TestWindow extends Window implements MixedFunctionWindow, OutputsPixels
         }
 
         return $this;
+    }
+
+    protected function readFocused(): bool
+    {
+        return $this->hasFocus;
     }
 
     protected function measure(): SurfaceGeometry
