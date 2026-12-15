@@ -43,14 +43,14 @@ A rectangle of pixels that does not know where it will be shown.[^surface]
 |---|---|---|
 | a staged window | yes | [windows](/windowing/window.md) |
 | a toolkit canvas | yes | [canvas](/toolkits/canvas.md) |
-| a framebuffer device | no | |
-| an IC panel | no | |
+| a [mapped display](/displays/displays.md): a connector or a framebuffer device | yes | [mapped display](/displays/displays.md) |
+| a wired panel, such as a round TFT over SPI | yes | [wired panel](/displays/displays.md) |
 
 All four fit the same two contracts with no change to them.[^design]
 
 # Presenting
 
-`$surface->present($painter)` hands what a painter last painted to the surface's host: the painter's memory and the rectangles it repainted go to `showPixels()`. The surface refuses, through the host's `logFailure()`, when it is not attached, is a `ShaderSurface`, its host states no pixel format, the painter holds no pixels, or the painter was prepared for another size or format. `ARGB8888` passes on a host of `XRGB8888`, and `ABGR8888` on `XBGR8888`.
+`$surface->present($painter)` hands what a painter last painted to the surface's host: the painter's memory and the rectangles it repainted go to `showPixels()`. The surface refuses, through the host's `logFailure()`, when it is not attached, is a `ShaderSurface`, its host states no pixel format, the painter holds no pixels, or the painter was prepared for another size, or nothing converts its format to the host's. `ARGB8888` passes on a host of `XRGB8888` as it is, and `ABGR8888` on `XBGR8888`; any other pair goes through the surface's [muxer](/muxing/muxing.md).
 
 `Window` and `TKCanvas` answer `showPixels()`: they refuse a surface not their own, then call `output()` on a library class that implements `OutputsPixels`. A class that does not is refused: its library shows no pixel memory. A `RoutedPainter` is a `PaintsMemory` too, and its `onPainted()` closure runs before its waiting frame is sent, which is where it is presented. See `designs/presenting.md`.
 
@@ -59,7 +59,7 @@ All four fit the same two contracts with no change to them.[^design]
 - **`SurfaceGeometry`**: width and height in pixels, `scale` (pixels per point, 1.0 with no points), an optional `PixelFormat`, a `Rotation`.
 - **`SurfaceBacking`**: a `NativeHandle`, `PixelMemory`, both or neither. Geometry alone is still a complete attach: it says how large a frame must be.
 - **`NativeHandleKind`**: `COCOA_WINDOW`, `COCOA_VIEW`, `COCOA_LAYER`, `X11_WINDOW`, `WAYLAND_SURFACE`.
-- **`PixelFormat`**: DRM fourcc names — `R1`, `R8`, `RGB565`, `RGB888`, `XRGB8888`, `ARGB8888`, `XBGR8888`, `ABGR8888`.[^values]
+- **`PixelFormat`**: DRM fourcc names — `R1`, `R8`, `RGB565`, `RGB888`, `XRGB8888`, `ARGB8888`, `XBGR8888`, `ABGR8888` — and three layouts DRM has no name of its own for: `R1_PAGES`, `RGB565_BE`, `ABGR8888_STRAIGHT`.[^values]
 
 # The two kinds
 

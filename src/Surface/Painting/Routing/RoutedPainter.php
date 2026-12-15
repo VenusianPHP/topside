@@ -3,6 +3,7 @@
 namespace Surface\Painting\Routing;
 
 use Closure;
+use Surface\Muxing\Muxing;
 use Surface\Drawing\CommandBuffer;
 use Voyager\Contracts\IOPools\Promise;
 use Surface\Contracts\Drawing\PixelFormat;
@@ -103,11 +104,21 @@ class RoutedPainter implements PaintsMemory
         return $this;
     }
 
+    /**
+     * Prepares the painter where it runs. The format may be another than the one the geometry says is
+     * shown when a muxer converts it.
+     *
+     * @return bool false when the painter refused, or nothing converts its format to the one shown
+     */
     public function prepare(
         SurfaceGeometry $geometry,
         PixelFormat $format = PixelFormat::ARGB8888,
         ?PixelMemory $into = null,
     ): bool {
+        if (!is_null($geometry->format) && !Muxing::reaches($format, $geometry->format)) {
+            return false;
+        }
+
         $memory = $this->worker->prepare($this->name, $geometry, $format, $into);
 
         if (is_null($memory)) {

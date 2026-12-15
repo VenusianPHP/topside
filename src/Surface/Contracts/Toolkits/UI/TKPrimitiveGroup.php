@@ -103,6 +103,8 @@ interface TKPrimitiveGroup extends TKPrimitive
 
     public function video(string $name, ?string $source = null): TKVideo;
 
+    public function audio(string $name, ?string $source = null): TKAudio;
+
     /**
      * A canvas hosting the surface, made to suit it. With no surface it is a bare widget.
      */

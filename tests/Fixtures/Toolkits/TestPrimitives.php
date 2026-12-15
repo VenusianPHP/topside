@@ -34,6 +34,8 @@ use Surface\Toolkits\UI\TKCollectionView;
 use Surface\Toolkits\UI\TKTable;
 use Surface\Toolkits\UI\TKTree;
 use Surface\Toolkits\UI\TKWebView;
+use Surface\Toolkits\UI\TKVideo;
+use Surface\Toolkits\UI\TKAudio;
 use Surface\Toolkits\UI\TKCanvas;
 use Surface\Toolkits\UI\TKSpacer;
 use Surface\Toolkits\UI\TKPrimitive;
@@ -440,6 +442,43 @@ class TestWebView extends TKWebView
     protected function applyEnabled(bool $enabled): void { $this->node->enabled = $enabled; }
     protected function destroyNative(): void { $this->node->destroyed = true; }
 }
+
+/**
+ * A player whose library is the test. A source that names no file it has cannot be opened, and it tells
+ * that it plays and pauses as soon as it is asked to.
+ */
+trait TestsMedia
+{
+    public object $node;
+    public function native(): object { return $this->node; }
+    protected function bootstrapNative(): void { $this->node = (object) ['plays' => 0, 'at' => 0.0]; }
+    protected function applySource(?string $source): void
+    {
+        $this->node->source = $source;
+        $this->node->at = 0.0;
+
+        if ($source === 'missing.mp4') {
+            $this->failed('there is no such file');
+        }
+    }
+    protected function applyPlay(): void { $this->node->plays++; $this->startedPlaying(); }
+    protected function applyPause(): void { $this->paused(); }
+    protected function applySeek(float $seconds): void { $this->node->at = $seconds; }
+    protected function applyControls(bool $controls): void { $this->node->controls = $controls; }
+    protected function applyVolume(float $volume): void { $this->node->volume = $volume; }
+    protected function applyMuted(bool $muted): void { $this->node->muted = $muted; }
+    protected function applyLoop(bool $loop): void { $this->node->loop = $loop; }
+    protected function applyVisible(bool $visible): void { $this->node->visible = $visible; }
+    protected function applyEnabled(bool $enabled): void { $this->node->enabled = $enabled; }
+    protected function destroyNative(): void { $this->node->destroyed = true; }
+    public function position(): float { return $this->node->at; }
+    public function duration(): ?float { return is_null($this->source) ? null : 60.0; }
+    public function simulateEnd(): void { $this->ended(); }
+}
+
+class TestVideo extends TKVideo { use TestsMedia; }
+
+class TestAudio extends TKAudio { use TestsMedia; }
 
 class TestSpacer extends TKSpacer
 {

@@ -36,17 +36,23 @@
     },
     "replace": {
         "venusian-surface/contracts": "self.version",
+        "venusian-surface/displays": "self.version",
         "venusian-surface/drawing": "self.version",
         "venusian-surface/fonts": "self.version",
         "venusian-surface/images": "self.version",
         "venusian-surface/input": "self.version",
+        "venusian-surface/media": "self.version",
+        "venusian-surface/muxing": "self.version",
         "venusian-surface/painting": "self.version",
         "venusian-surface/toolkits": "self.version",
         "venusian-surface/windowing": "self.version",
         "venusian-surface/nuts-and-bolts": "self.version"
     },
-    "suggest": {},
+    "suggest": {
+        "gpio/memory": "^0.11.5, for a mapped display: an adapter's memory drivers open it."
+    },
     "require-dev": {
+        "gpio/memory": "^0.11.5",
         "pestphp/pest": "^4",
         "venusian/framework": "*"
     },

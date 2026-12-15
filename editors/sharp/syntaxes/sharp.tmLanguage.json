@@ -204,7 +204,7 @@
     "tag": {
       "patterns": [
         {
-          "match": "(</)(Children|Spacer|LazyColumn|Column|Row|Flow|Grid|Fixed|Overlay|ScrollView|SplitView|TabView|Label|Button|Link|TextInput|TextArea|Checkbox|Toggle|ToggleButton|SegmentedControl|Dropdown|ComboBox|Datepicker|Slider|ProgressBar|Spinner|Separator|Image|ListView|CollectionView|Table|Tree|WebView|Video|Canvas)\\s*(>)",
+          "match": "(</)(Children|Spacer|LazyColumn|Column|Row|Flow|Grid|Fixed|Overlay|ScrollView|SplitView|TabView|Label|Button|Link|TextInput|TextArea|Checkbox|Toggle|ToggleButton|SegmentedControl|Dropdown|ComboBox|Datepicker|Slider|ProgressBar|Spinner|Separator|Image|ListView|CollectionView|Table|Tree|WebView|Video|Audio|Canvas)\\s*(>)",
           "name": "meta.tag.sharp",
           "captures": {
             "1": {
@@ -234,7 +234,7 @@
           }
         },
         {
-          "begin": "(<)(Children|Spacer|LazyColumn|Column|Row|Flow|Grid|Fixed|Overlay|ScrollView|SplitView|TabView|Label|Button|Link|TextInput|TextArea|Checkbox|Toggle|ToggleButton|SegmentedControl|Dropdown|ComboBox|Datepicker|Slider|ProgressBar|Spinner|Separator|Image|ListView|CollectionView|Table|Tree|WebView|Video|Canvas)(?![\\w-])",
+          "begin": "(<)(Children|Spacer|LazyColumn|Column|Row|Flow|Grid|Fixed|Overlay|ScrollView|SplitView|TabView|Label|Button|Link|TextInput|TextArea|Checkbox|Toggle|ToggleButton|SegmentedControl|Dropdown|ComboBox|Datepicker|Slider|ProgressBar|Spinner|Separator|Image|ListView|CollectionView|Table|Tree|WebView|Video|Audio|Canvas)(?![\\w-])",
           "end": "(/?>)",
           "beginCaptures": {
             "1": {

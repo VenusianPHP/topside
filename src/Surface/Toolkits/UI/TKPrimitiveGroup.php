@@ -23,6 +23,7 @@ use Surface\Contracts\Toolkits\UI\TKImage as ImageContract;
 use Surface\Contracts\Toolkits\UI\TKLabel as LabelContract;
 use Surface\Contracts\Toolkits\UI\TKTable as TableContract;
 use Surface\Contracts\Toolkits\UI\TKVideo as VideoContract;
+use Surface\Contracts\Toolkits\UI\TKAudio as AudioContract;
 use Surface\Contracts\Toolkits\UI\TKButton as ButtonContract;
 use Surface\Contracts\Toolkits\UI\TKCanvas as CanvasContract;
 use Surface\Contracts\Toolkits\UI\TKColumn as ColumnContract;
@@ -344,6 +345,11 @@ abstract class TKPrimitiveGroup extends TKPrimitive implements GroupContract
     public function video(string $name, ?string $source = null): VideoContract
     {
         return $this->create(VideoContract::class, $name, $source);
+    }
+
+    public function audio(string $name, ?string $source = null): AudioContract
+    {
+        return $this->create(AudioContract::class, $name, $source);
     }
 
     public function canvas(string $name, ?DrawingSurface $surface = null): CanvasContract

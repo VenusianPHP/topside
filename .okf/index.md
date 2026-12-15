@@ -26,14 +26,26 @@ The Venusian visual output framework at 0.11.6: windowing, drawing surfaces, com
 * [Drawing surface](drawing/surface.md) - DrawingSurface and SurfaceHost, geometry and backing, pixel and shader kinds, generation.
 * [Command buffer](drawing/command-buffer.md) - The fifteen commands recorded as a flat list, finished once, played onto any receiver.
 
+# Displays
+
+* [Displays with no window system](displays/displays.md) - A mapped display and a wired panel as hosts of a surface, through ScrapyardIO, with their shells and one kernel.
+
 # Painting
 
 * [Painters](painting/painters.md) - Painter and PaintsMemory, the abstract Painter, the seven libraries, shared scenes.
 * [Painting routing](painting/routing.md) - Thread, process and inline routes, worker pools, one frame in flight, failures as frames.
 
+# Muxing
+
+* [Pixel muxing](muxing/muxing.md) - Converting a painter's pixels to the format a host shows: the driver contract, the router and its chains, one surface's muxer.
+
 # Input
 
 * [Input](input/input.md) - The Input front, the manager and its drivers, the sinks that keep state and post mail, which driver each device uses.
+
+# Media
+
+* [Media](media/media.md) - The Media front, players, sound engines, decoders and sound outputs by driver, a decoder and an output joined into a player, the loop kept alive while they play, a video's picture as an Image.
 
 # Toolkits
 

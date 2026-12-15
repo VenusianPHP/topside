@@ -13,10 +13,13 @@ use Surface\Contracts\Toolkits\Mail\Views\RowSelected;
 use Surface\Contracts\Toolkits\Mail\Views\TabSelected;
 use Surface\Contracts\Toolkits\Mail\Views\TextChanged;
 use Surface\Contracts\Toolkits\Mail\Views\VideoEnded;
+use Surface\Contracts\Toolkits\Mail\Views\AudioEnded;
 use Surface\Contracts\Toolkits\Mail\Views\NodeSelected;
 use Surface\Contracts\Toolkits\Mail\Views\ValueChanged;
 use Surface\Contracts\Toolkits\Mail\Views\VideoFailed;
+use Surface\Contracts\Toolkits\Mail\Views\AudioFailed;
 use Surface\Contracts\Toolkits\Mail\Views\VideoPaused;
+use Surface\Contracts\Toolkits\Mail\Views\AudioPaused;
 use Surface\Contracts\Toolkits\Mail\Views\ButtonClicked;
 use Surface\Contracts\Toolkits\Mail\Views\CanvasResized;
 use Surface\Contracts\Toolkits\Mail\Views\CanvasAttached;
@@ -25,6 +28,7 @@ use Surface\Contracts\Toolkits\Mail\Views\ScrollViewMoved;
 use Surface\Contracts\Toolkits\Mail\Views\ItemActivated;
 use Surface\Contracts\Toolkits\Mail\Views\TextSubmitted;
 use Surface\Contracts\Toolkits\Mail\Views\VideoPlaying;
+use Surface\Contracts\Toolkits\Mail\Views\AudioPlaying;
 use Surface\Contracts\Toolkits\Mail\Views\WebViewFailed;
 use Surface\Contracts\Toolkits\Mail\Views\WebViewLoaded;
 use Surface\Contracts\Toolkits\Mail\Views\SelectionChanged;
@@ -128,7 +132,7 @@ final class MountedView
             $mail instanceof DateChanged => $handler($mail->date),
             $mail instanceof NodeSelected, $mail instanceof ItemActivated => $handler($mail->id),
             $mail instanceof WebViewLoaded => $handler($mail->url),
-            $mail instanceof WebViewFailed, $mail instanceof VideoFailed => $handler($mail->error),
+            $mail instanceof WebViewFailed, $mail instanceof VideoFailed, $mail instanceof AudioFailed => $handler($mail->error),
             $mail instanceof CanvasAttached, $mail instanceof CanvasResized => $handler($mail->width, $mail->height, $mail->scale),
             default => $handler(),
         };
@@ -151,10 +155,10 @@ final class MountedView
             $mail instanceof RowSelected, $mail instanceof NodeSelected => 'select',
             $mail instanceof ItemActivated => 'activate',
             $mail instanceof WebViewLoaded => 'loaded',
-            $mail instanceof WebViewFailed, $mail instanceof VideoFailed => 'failed',
-            $mail instanceof VideoPlaying => 'playing',
-            $mail instanceof VideoPaused => 'paused',
-            $mail instanceof VideoEnded => 'ended',
+            $mail instanceof WebViewFailed, $mail instanceof VideoFailed, $mail instanceof AudioFailed => 'failed',
+            $mail instanceof VideoPlaying, $mail instanceof AudioPlaying => 'playing',
+            $mail instanceof VideoPaused, $mail instanceof AudioPaused => 'paused',
+            $mail instanceof VideoEnded, $mail instanceof AudioEnded => 'ended',
             $mail instanceof CanvasAttached => 'attached',
             $mail instanceof CanvasResized => 'resized',
             default => null,

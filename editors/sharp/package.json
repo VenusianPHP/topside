@@ -3,7 +3,7 @@
   "displayName": "Sharp (Venusian Topside)",
   "description": "Syntax highlighting for Sharp views (*.sharp.php)",
   "publisher": "venusianphp",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "engines": {
     "vscode": "^1.75.0"

@@ -87,6 +87,7 @@ use Surface\Toolkits\Views\Elements\Image;
 use Surface\Toolkits\Views\Elements\Label;
 use Surface\Toolkits\Views\Elements\Table;
 use Surface\Toolkits\Views\Elements\Video;
+use Surface\Toolkits\Views\Elements\Audio;
 use Surface\Toolkits\Views\Elements\Button;
 use Surface\Toolkits\Views\Elements\Canvas;
 use Surface\Toolkits\Views\Elements\Slider;

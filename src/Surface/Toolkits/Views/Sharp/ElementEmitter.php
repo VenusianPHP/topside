@@ -51,7 +51,8 @@ final class ElementEmitter
         'Table' => ['columns', 'rows'],
         'Tree' => ['nodes'],
         'WebView' => ['url', 'html', 'baseUrl'],
-        'Video' => ['source', 'controls'],
+        'Video' => ['source', 'controls', 'autoplay', 'muted', 'loop', 'volume'],
+        'Audio' => ['source', 'controls', 'autoplay', 'muted', 'loop', 'volume'],
         'Canvas' => ['surface'],
     ];
 
@@ -80,6 +81,7 @@ final class ElementEmitter
         'CollectionView' => ['select' => 'onSelect', 'activate' => 'onActivate'],
         'WebView' => ['loaded' => 'onLoaded', 'failed' => 'onFailed'],
         'Video' => ['playing' => 'onPlaying', 'paused' => 'onPaused', 'ended' => 'onEnded', 'failed' => 'onFailed'],
+        'Audio' => ['playing' => 'onPlaying', 'paused' => 'onPaused', 'ended' => 'onEnded', 'failed' => 'onFailed'],
         'ScrollView' => ['resized' => 'onResized'],
         'Canvas' => ['attached' => 'onAttached', 'resized' => 'onResized'],
         'LazyColumn' => ['window' => 'onWindow', 'nearEnd' => 'onNearEnd'],
@@ -157,7 +159,7 @@ final class ElementEmitter
             'Table' => 'Table::make('.($bound['columns'] ?? '[]').', '.($bound['rows'] ?? '[]').')',
             'Tree' => 'Tree::make('.($bound['nodes'] ?? '[]').')',
             'WebView' => $this->buildWebView($attrs, $bound),
-            'Video' => $this->buildVideo($attrs, $bound),
+            'Video', 'Audio' => $this->buildMedia($tag, $attrs, $bound),
             'Canvas' => $this->buildCanvas($bound, $template, $line),
             default => throw new SharpCompileError("Unknown Sharp tag [<{$tag}>] in [{$template}] on line {$line}."),
         };
@@ -505,11 +507,20 @@ final class ElementEmitter
      * @param array<string, string|true> $attrs
      * @param array<string, string> $bound
      */
-    private function buildVideo(array $attrs, array $bound): string
+    private function buildMedia(string $class, array $attrs, array $bound): string
     {
         $source = isset($bound['source']) ? "({$bound['source']})" : (isset($attrs['source']) ? var_export((string) $attrs['source'], true) : 'null');
 
-        return $this->chainBool("Video::make({$source})", 'controls', $attrs, $bound);
+        $expr = "{$class}::make({$source})";
+        foreach (['controls', 'autoplay', 'muted', 'loop'] as $prop) {
+            $expr = $this->chainBool($expr, $prop, $attrs, $bound);
+        }
+
+        if (isset($bound['volume']) || isset($attrs['volume'])) {
+            $expr .= '->volume('.$this->floatExpr($bound['volume'] ?? null, $attrs['volume'] ?? '1.0').')';
+        }
+
+        return $expr;
     }
 
     /**

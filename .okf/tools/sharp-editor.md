@@ -20,7 +20,7 @@ sources:
 
 # What it is
 
-`sharp` 0.1.1, "Sharp (Venusian Topside)": a TextMate grammar (`syntaxes/sharp.tmLanguage.json`) and language configuration (folding, brackets, indenting) for `*.sharp.php`. It is export-ignored, so it never ships in the Composer package.[^manifest]
+`sharp` 0.1.2, "Sharp (Venusian Topside)": a TextMate grammar (`syntaxes/sharp.tmLanguage.json`) and language configuration (folding, brackets, indenting) for `*.sharp.php`. It is export-ignored, so it never ships in the Composer package.[^manifest]
 
 # Held to the compiler
 
@@ -34,7 +34,7 @@ When the compiler gains a tag or form, the grammar changes with it and every rea
 
 ```
 php editors/sharp/build.php
-cursor --install-extension editors/sharp/sharp-0.1.1.vsix
+cursor --install-extension editors/sharp/sharp-0.1.2.vsix
 ```
 
 `build.php` packs the folder into `sharp-<version>.vsix` (ignored by git), escaping what it writes into the manifest. Bump `version` in `package.json` so the editor tells a new build from the installed one.[^build]

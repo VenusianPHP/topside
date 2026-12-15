@@ -44,8 +44,8 @@ interface DrawingSurface
 
     /**
      * Puts what the painter last painted on the surface's target: the painter's memory and the
-     * rectangles it repainted are handed to the host. The painter is one prepared for the surface's
-     * size, in the format its host states.
+     * rectangles it repainted are handed to the host, converted first when the host shows another
+     * format. The painter is one prepared for the surface's size.
      *
      * @return bool false when nothing was shown; why is logged through the host
      */

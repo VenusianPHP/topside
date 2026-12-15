@@ -28,9 +28,12 @@ function before(): void
 {
     $app = new RenderedInstance(dirname(__DIR__));
     $app->registerInstance('config', new Repository([
+        'displays' => require dirname(__DIR__).'/config/displays.php',
         'fonts' => require dirname(__DIR__).'/config/fonts.php',
         'images' => require dirname(__DIR__).'/config/images.php',
         'input' => require dirname(__DIR__).'/config/input.php',
+        'media' => require dirname(__DIR__).'/config/media.php',
+        'muxing' => require dirname(__DIR__).'/config/muxing.php',
         'painting' => require dirname(__DIR__).'/config/painting.php',
         'windowing' => require dirname(__DIR__).'/config/windowing.php',
         'ui-toolkits' => require dirname(__DIR__).'/config/ui-toolkits.php',

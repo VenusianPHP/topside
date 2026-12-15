@@ -63,12 +63,16 @@ What `open()` and `close()` do is on [shells](/core/shells.md).
 | `startup()` | empty, for the app: the library is online and no window is up |
 | `activate()` | for an `ActorStageShell`: `open()` it, then `staged($shell->surface())` |
 | `staged(DrawingSurface $surface)` | empty, for the app or a kernel extending this one: called once, when the surface is first drawable, at once or after the library's turn that reports the window's size (GTK's, a few turns after showing) |
-| `shutdown()` | `Painting::close()`, `Images::close()`, `WindowedShell::close()`, `Text::close()` |
+| `shutdown()` | `Painting::close()`, `Media::close()`, `Images::close()`, `WindowedShell::close()`, `Text::close()` |
 
 - `LoadStageSignals` turns `WindowClosed` for `main` into `QuitRequested` unless `window-stages.window.quit_on_close` is false. `LoadSignals` is the toolkit kernel's alone.
 - The kernel holds no painter: the app asks `Painting` for one and hands it to the surface, and compares `generation()` to learn of a resize.
 - Both kernels extend `TopsideApplicationKernel`, which holds the shared `shutdown()` and `releaseVisualOutputs()`. The staged kernel stops waiting for a drawable surface before the window is let go.
 - A surface is typed `DrawingSurface`, so a shell that makes a `ShaderSurface` is served unchanged.
+
+# DisplayApplication
+
+The flavour for a display with no window system, mapped or wired: `displayed($surface)` in place of `staged()`, no windowing bridge. See [displays](/displays/displays.md).
 
 # Ending the app
 

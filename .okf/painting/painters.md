@@ -44,6 +44,8 @@ A painter takes a finished [recording](/drawing/command-buffer.md) and has its l
 
 Keeps the state machine, the base transform (points to pixels), `WeakMap` caches keyed by `Path`, `Stroke`, `Source`, `Image` and `GlyphRun`, nested-buffer play, and its own copy of the transform and clip bounds. It also covers what a library cannot: a rotated clip rectangle as a path, `REPEAT`/`REFLECT` gradients through `GradientSpreader`, dashes through `PathDasher` (by the library's `DashSupport`).[^painter]
 
+A cache entry must never hold its own key, or neither is let go. The base keeps nothing for an object a painter draws as it is, and what a painter builds must not hold the recorded object either.
+
 Two concerns a library's painter takes when it needs them:
 
 - `PaintsThroughSecondTarget`: offscreen second targets for a library with no native layer or path clip.

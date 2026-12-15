@@ -58,7 +58,7 @@ It also offers `setMenu()`, `setTitle()`, `browse($url)`, `saveFile()` and `aler
 
 # Primitives
 
-`TKPrimitive` holds the state in PHP (name, path, uuid, visibility, enabled, style); a package's subclass writes `bootstrapNative()`, `destroyNative()`, `applyVisible()`, `applyEnabled()`, `native()`, `size()`. `TKPrimitiveGroup` builds children by contract: `column`, `row`, `label`, `button`, `checkbox`, `toggle`, `dropdown`, `datepicker`, `slider`, `spinner`, `separator`, `link`, `image`, `grid`, `flow`, `fixed`, `overlay`, `table`, `tree`, `video`, `canvas`, `spacer`, and more. A contract the package did not register throws `UnregisteredPrimitiveException`; the mounter logs it once per toolkit and contract and calls the element's `failed` handler.[^primitive]
+`TKPrimitive` holds the state in PHP (name, path, uuid, visibility, enabled, style); a package's subclass writes `bootstrapNative()`, `destroyNative()`, `applyVisible()`, `applyEnabled()`, `native()`, `size()`. `TKPrimitiveGroup` builds children by contract: `column`, `row`, `label`, `button`, `checkbox`, `toggle`, `dropdown`, `datepicker`, `slider`, `spinner`, `separator`, `link`, `image`, `grid`, `flow`, `fixed`, `overlay`, `table`, `tree`, `video`, `audio`, `canvas`, `spacer`, and more. A contract the package did not register throws `UnregisteredPrimitiveException`; the mounter logs it once per toolkit and contract and calls the element's `failed` handler.[^primitive]
 
 `quietly()` wraps `bootstrapNative()` and every `apply…()` call: mail posted while PHP changes a widget is dropped, so only what a person does is mail.
 

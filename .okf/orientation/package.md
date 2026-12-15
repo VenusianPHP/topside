@@ -37,25 +37,31 @@ Each folder under `src/Surface/` with a `composer.json` is split to its own pack
 | `venusian-surface/contracts` | `Contracts/` | interfaces, enums, exceptions, value objects of every component |
 | `venusian-surface/windowing` | `Windowing/` | library bridges, windows, loop resources — [bridge](/windowing/bridge.md), [window](/windowing/window.md) |
 | `venusian-surface/drawing` | `Drawing/` | surfaces, the command buffer — [surface](/drawing/surface.md), [command buffer](/drawing/command-buffer.md) |
+| `venusian-surface/displays` | `Displays/` | the hosts of a surface on a display with no window system — [displays](/displays/displays.md) |
 | `venusian-surface/painting` | `Painting/` | painters, routing, shared scenes — [painters](/painting/painters.md), [routing](/painting/routing.md) |
+| `venusian-surface/muxing` | `Muxing/` | the pixel muxer manager, its router, a surface's muxer — [muxing](/muxing/muxing.md) |
 | `venusian-surface/toolkits` | `Toolkits/` | Kit, primitives, views, Sharp, menus, navigation — see the Toolkits section of the [index](/index.md) |
 | `venusian-surface/input` | `Input/` | the Input front, its manager, the keyboard, pointer and game controller sinks — [input](/input/input.md) |
+| `venusian-surface/media` | `Media/` | the Media front, its player, sound engine, decoder and sound output managers, the player and the joined player — [media](/media/media.md) |
 | `venusian-surface/nuts-and-bolts` | `NutsAndBolts/` | `TopsideApplicationShell`, `Color` |
 
 `Core/` (kernel, shells, bootstrappers, console) is not split: it ships only in the whole package. A class in a split component therefore never imports from `Core/`.
 
 # Provider and config
 
-`Surface\Core\Providers\TopsideServiceProvider` is the one provider in `extra.venusian.providers`. It merges and publishes (tag `surface-config`) its config files, aggregates the Fonts, Images, Input, Painting, Toolkits and Windowing providers, and binds the three [console commands](/core/console.md).[^provider]
+`Surface\Core\Providers\TopsideServiceProvider` is the one provider in `extra.venusian.providers`. It merges and publishes (tag `surface-config`) its config files, aggregates the Fonts, Images, Input, Media, Muxing, Painting, Toolkits and Windowing providers, and binds the three [console commands](/core/console.md).[^provider]
 
 | Config key | File | Holds |
 |---|---|---|
 | `painting` | `config/painting.php` | `default` painter library, `libraries` |
+| `muxing` | `config/muxing.php` | `drivers` in order of preference, `routes` naming one for a pair of formats |
 | `windowing` | `config/windowing.php` | `default` windowing library |
 | `ui-toolkits` | `config/ui-toolkits.php` | `default` toolkit, `starting_route`, `window`, `menus`, `sharp`, `libraries` |
 | `window-stages` | `config/window-stages.php` | `default` stager, `window` (`bordered`, `resizable`, `quit_on_close`), `libraries` |
 | `main.presentation` | `config/presentation.php` | `mode` (default `toolkit`), `starting_resolution` |
+| `displays` | `config/displays.php` | `mapped`: the memory driver, the device and the scale; `panel`: the circuit, its wiring and the scale |
 | `input` | `config/input.php` | `keyboard`, `pointer` and `gamepads`, each a `default` input driver; null takes the window's or the output's library |
+| `media` | `config/media.php` | `player`, `sounds`, `decoder` and `output`, each the name of a driver |
 
 No library is chosen by default: an installed package does nothing until its name is in a `default` key.
 
@@ -68,7 +74,7 @@ The four places topside is to put pixels, in order:[^agents]
 3. `/dev/fb` on a Linux device (an ST7796 over mipi-dbi-spi, or a terminal session on HDMI)
 4. SPI/I2C IC panels
 
-1 and 2 exist as [surface hosts](/drawing/surface.md); 3 and 4 do not yet.
+All four exist as [surface hosts](/drawing/surface.md).
 
 # The jovian packages
 
@@ -84,6 +90,10 @@ Topside names no library. Each library is a `jovian/topside-*` package that regi
 | `topside-sdl3` | `sdl3` | | | `sdl3`: keys, pointer, controllers |
 | `topside-evdev` | | | | `evdev`: the machine's keyboards, mice and controllers, Linux |
 | `topside-blend2d`, `-cairo`, `-lvgl`, `-mindbrix`, `-plutovg`, `-thorvg` | | | one each, by the library's name | |
+
+A package may also add a [pixel muxing](/muxing/muxing.md) driver. `topside-pixman` is only that: `pixman`, from `ARGB8888` to `ABGR8888`, `XBGR8888`, `RGB888` and `RGB565`. `topside-lvgl` adds `lvgl`: `RGB565` to `RGB565_BE` in place, and `ARGB8888` to `R1_PAGES`. `topside-sdl3` adds `sdl3`, with pixman's four. `topside-yuv` is only a driver too: `yuv`, with the same four and `ARGB8888` to `ABGR8888_STRAIGHT`.
+
+A package may add a [media](/media/media.md) player. `topside-avkit` is only that: `avkit`, on macOS. So are `topside-gstreamer`, `gstreamer`, and `topside-vlc`, `vlc`, both on Linux and macOS. `topside-miniaudio`, `miniaudio`, and `topside-soloud`, `soloud`, add a sound engine. `topside-ffmpeg` adds the `ffmpeg` decoder and `topside-libsoundio` the `libsoundio` sound output, which topside joins into a player.
 
 Library, toolkit and engine names belong in those packages, never in topside. OS-family checks are generic and do belong in topside.
 

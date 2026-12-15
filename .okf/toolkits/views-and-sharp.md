@@ -52,6 +52,7 @@ The built-in tags are the keys of `ElementEmitter::$elementAttributes`; [the edi
 | `Slider`; `Dropdown`, `SegmentedControl`, `TabView`; `Datepicker`; `SplitView` | `change` | value; index; date; position |
 | `Table`, `ListView`, `Tree`, `CollectionView` | `select` (and `activate`) | row index or item id |
 | `WebView` | `loaded`, `failed` | address or reason |
+| `Video`, `Audio` | `playing`, `paused`, `ended`, `failed` | nothing; `failed` the reason |
 | `ScrollView` | `resized` | width, height in points |
 | `LazyColumn` | `window`, `nearEnd` | first and last row wanted |
 | `Canvas` | `attached`, `resized` | width, height in pixels, scale |

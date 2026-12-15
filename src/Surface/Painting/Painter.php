@@ -758,11 +758,21 @@ abstract class Painter implements PainterContract, PaintsMemory
             $source = $this->spreadGradient($source);
         }
 
-        if (!isset($this->sources[$source])) {
-            $this->sources[$source] = $this->buildSource($source);
+        return $this->sources[$source] ?? $this->keep($this->sources, $source, $this->buildSource($source));
+    }
+
+    /**
+     * Keeps what was made of a recorded object for as long as that object lives. A painter that draws
+     * the object as it is has nothing to keep: an entry holding its own key would never let go of it,
+     * nor of the pixels it holds.
+     */
+    private function keep(WeakMap $cache, object $recorded, mixed $native): mixed
+    {
+        if ($native !== $recorded) {
+            $cache[$recorded] = $native;
         }
 
-        return $this->sources[$source];
+        return $native;
     }
 
     /**
@@ -904,11 +914,7 @@ abstract class Painter implements PainterContract, PaintsMemory
 
     protected function resolveStroke(Stroke $stroke): mixed
     {
-        if (!isset($this->strokes[$stroke])) {
-            $this->strokes[$stroke] = $this->buildStroke($stroke);
-        }
-
-        return $this->strokes[$stroke];
+        return $this->strokes[$stroke] ?? $this->keep($this->strokes, $stroke, $this->buildStroke($stroke));
     }
 
     protected function resolveImage(Image $image): mixed
@@ -938,19 +944,12 @@ abstract class Painter implements PainterContract, PaintsMemory
             return null;
         }
 
-        $native = $this->buildImage($image);
-        $this->images[$image] = $native;
-
-        return $native;
+        return $this->keep($this->images, $image, $this->buildImage($image));
     }
 
     protected function resolveGlyphRun(GlyphRun $run): mixed
     {
-        if (!isset($this->glyph_runs[$run])) {
-            $this->glyph_runs[$run] = $this->buildGlyphRun($run);
-        }
-
-        return $this->glyph_runs[$run];
+        return $this->glyph_runs[$run] ?? $this->keep($this->glyph_runs, $run, $this->buildGlyphRun($run));
     }
 
     protected function buildSource(Source $source): mixed

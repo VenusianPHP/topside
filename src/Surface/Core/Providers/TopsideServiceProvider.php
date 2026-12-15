@@ -5,12 +5,16 @@ namespace Surface\Core\Providers;
 use Voyager\Filesystem\Filesystem;
 use Voyager\Contracts\Core\FrameworkCore;
 use Surface\Core\Shells\ActorStageShell;
+use Surface\Core\Shells\WiredPanelShell;
+use Surface\Core\Shells\MappedDisplayShell;
 use Surface\Core\Console\SharpCacheCommand;
 use Surface\Core\Console\ControllerMakeCommand;
 use Surface\Core\Console\MiddlewareMakeCommand;
 use Surface\Fonts\FontsServiceProvider;
 use Surface\Input\InputServiceProvider;
 use Surface\Images\ImagesServiceProvider;
+use Surface\Media\MediaServiceProvider;
+use Surface\Muxing\MuxingServiceProvider;
 use Surface\Painting\PaintingServiceProvider;
 use Surface\Toolkits\ToolkitsServiceProvider;
 use Surface\Windowing\WindowingServiceProvider;
@@ -19,9 +23,12 @@ use Voyager\NutsAndBolts\AggregateServiceProvider;
 class TopsideServiceProvider extends AggregateServiceProvider
 {
     protected array $configs = [
+        'displays' => 'displays',
         'fonts' => 'fonts',
         'images' => 'images',
         'input' => 'input',
+        'media' => 'media',
+        'muxing' => 'muxing',
         'painting' => 'painting',
         'windowing' => 'windowing',
         'ui-toolkits' => 'ui-toolkits',
@@ -33,6 +40,8 @@ class TopsideServiceProvider extends AggregateServiceProvider
         FontsServiceProvider::class,
         ImagesServiceProvider::class,
         InputServiceProvider::class,
+        MediaServiceProvider::class,
+        MuxingServiceProvider::class,
         PaintingServiceProvider::class,
         ToolkitsServiceProvider::class,
         WindowingServiceProvider::class,
@@ -46,6 +55,9 @@ class TopsideServiceProvider extends AggregateServiceProvider
 
         // The staged shell is one for the application, as the toolkit shell is.
         $this->app->registerSingleton(ActorStageShell::class, fn (FrameworkCore $app) => new ActorStageShell($app));
+
+        $this->app->registerSingleton(MappedDisplayShell::class, fn (FrameworkCore $app) => new MappedDisplayShell($app));
+        $this->app->registerSingleton(WiredPanelShell::class, fn (FrameworkCore $app) => new WiredPanelShell($app));
 
         // The console loads a command only when the container has it bound, so each is bound here.
         $this->app->registerSingleton(SharpCacheCommand::class);
