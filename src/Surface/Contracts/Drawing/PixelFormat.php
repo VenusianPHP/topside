@@ -53,7 +53,7 @@ enum PixelFormat
             0x20203152 => self::R1,
             0x20203852 => self::R8,
             0x36314752 => self::RGB565,
-            0xB6314752 => self::RGB565_BE,
+            0x36314752 | 1 << 31 => self::RGB565_BE,
             0x34324752 => self::RGB888,
             0x34325258 => self::XRGB8888,
             0x34325241 => self::ARGB8888,
