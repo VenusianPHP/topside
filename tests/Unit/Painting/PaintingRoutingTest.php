@@ -66,7 +66,7 @@ it('packs and unpacks CommandBuffers while sending each object only once', funct
 it('routes painters inline, manages bridge online/offline lifecycle, and answers PaintingFrameResult', function () {
     $bridge = new TestPaintingBridge(test()->app);
     $loop = testLoop();
-    $router = new PaintingRouter(test()->app, $loop, dirname(__DIR__, 3).'/vendor/autoload.php');
+    $router = new PaintingRouter(test()->app, $loop, testAutoload());
 
     expect($bridge->online())->toBeFalse();
 

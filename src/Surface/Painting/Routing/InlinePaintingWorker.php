@@ -7,12 +7,15 @@ use Surface\Drawing\CommandBuffer;
 use Voyager\Contracts\IOPools\Promise;
 use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\NativeHandle;
 use Surface\Contracts\Drawing\SurfaceGeometry;
 use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Painting\PaintsMemory;
 use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Painting\PaintingBridge;
 use Surface\Contracts\Painting\PaintingFrameResult;
+use Surface\Contracts\Painting\Shading\ShaderSet;
+use Surface\Contracts\Painting\Shading\TakesShaders;
 use Voyager\Contracts\IOPools\Loop as LoopInterface;
 
 /**
@@ -26,10 +29,14 @@ class InlinePaintingWorker implements PaintingWorker
 
     private bool $brought_online = false;
 
+    private RoutedSurfaces $surfaces;
+
     public function __construct(
         private readonly PaintingBridge $bridge,
         private readonly LoopInterface $loop,
-    ) {}
+    ) {
+        $this->surfaces = new RoutedSurfaces($bridge);
+    }
 
     public function route(): PaintingRoute
     {
@@ -66,6 +73,21 @@ class InlinePaintingWorker implements PaintingWorker
         return $painter instanceof PaintsMemory ? $painter->memory() : null;
     }
 
+    public function prepareOn(string $name, SurfaceGeometry $geometry, NativeHandle $handle, ?string $api = null): bool
+    {
+        $this->attach($name);
+
+        return $this->surfaces->prepare($name, $geometry, $handle, $api);
+    }
+
+    public function takeShaders(string $name, ShaderSet $set, bool $lazily): bool
+    {
+        $this->attach($name);
+        $painter = $this->bridge->painter($name);
+
+        return ($painter instanceof TakesShaders) && ($lazily ? $painter->lazily($set) : $painter->load($set));
+    }
+
     public function render(string $name, CommandBuffer $buffer, array $changed = []): Promise
     {
         $promise = $this->loop->promise();
@@ -78,6 +100,7 @@ class InlinePaintingWorker implements PaintingWorker
     {
         $painter = $this->bridge->painter($name);
         $painter?->release();
+        $this->surfaces->forget($name);
 
         unset($this->attached[$name]);
 

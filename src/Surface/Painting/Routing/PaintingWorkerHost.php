@@ -11,11 +11,20 @@ use Voyager\Core\RenderedInstance;
 use Surface\Contracts\Drawing\Rotation;
 use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\NativeHandle;
+use Surface\Contracts\Drawing\NativeHandleKind;
 use Surface\Contracts\Drawing\SurfaceGeometry;
 use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Painting\PaintsMemory;
 use Surface\Contracts\Painting\PaintingBridge;
+use Surface\Contracts\Painting\Shading\Shader;
+use Surface\Contracts\Painting\Shading\ShaderSet;
+use Surface\Contracts\Painting\Shading\ShaderRole;
+use Surface\Contracts\Painting\Shading\ShaderStage;
+use Surface\Contracts\Painting\Shading\ShaderSource;
+use Surface\Contracts\Painting\Shading\TakesShaders;
 use Surface\Contracts\Drawing\Commands\FontSource;
+use Surface\Painting\PaintingServiceProvider;
 use Surface\Painting\PaintingLibraryConnectionBridge;
 
 /**
@@ -32,6 +41,8 @@ final class PaintingWorkerHost
 
     private bool $brought_online = false;
 
+    private RoutedSurfaces $surfaces;
+
     /**
      * @param list<FontSource> $fonts the fonts the application found, opened as the bridge comes online
      */
@@ -40,6 +51,7 @@ final class PaintingWorkerHost
         private readonly array $fonts = [],
     ) {
         $this->packer = new CommandBufferPacker();
+        $this->surfaces = new RoutedSurfaces($bridge);
     }
 
     /**
@@ -57,21 +69,42 @@ final class PaintingWorkerHost
 
     /**
      * Builds the application a painting library expects to find, with the providers its bridge
-     * names, and the bridge on it. $fonts are the fonts the sending application found, as
-     * sendableFonts() gives them.
+     * names, and the bridge on it. When the application compiles shaders, the painting side also gets
+     * the Painting component's provider and the provider each compiler config.painting.compilers names
+     * gives as config.painting.shader-compilers.<name>.provider, so a painter compiles where it runs.
+     * $fonts are the fonts the sending application found, as sendableFonts() gives them.
      *
      * @param class-string<PaintingBridge> $bridge_class
+     * @param class-string<PaintingBridge>|null $text_bridge_class the bridge of the library config.painting.text names, when the
+     *        sending application registered one
      * @param array<string, mixed> $config
      * @param list<array{file: string, face_index: int, variations: array<string, float>, instance: int}> $fonts
      */
-    public static function boot(string $autoload, string $bridge_class, array $config, array $fonts = []): self
+    public static function boot(string $autoload, string $bridge_class, array $config, array $fonts = [], ?string $text_bridge_class = null): self
     {
         $app = new RenderedInstance(dirname($autoload, 2));
         $app->registerInstance('config', new Repository($config));
+        $compilers = $config['painting']['compilers'] ?? [];
 
-        if (is_a($bridge_class, PaintingLibraryConnectionBridge::class, true)) {
-            foreach ($bridge_class::paintingSideProviders() as $provider) {
-                $app->register($provider);
+        if (!empty($compilers)) {
+            $app->register(PaintingServiceProvider::class);
+
+            foreach ($compilers as $compiler) {
+                $provider = $config['painting']['shader-compilers'][$compiler]['provider'] ?? null;
+
+                if (is_string($provider) && class_exists($provider)) {
+                    $app->register($provider);
+                }
+            }
+        }
+
+        // The library that sets text for a painting library with no font engine paints here too: its
+        // painter makes each run into the mask the painting library lays down.
+        foreach ([$text_bridge_class, $bridge_class] as $class) {
+            if (is_string($class) && is_a($class, PaintingLibraryConnectionBridge::class, true)) {
+                foreach ($class::paintingSideProviders() as $provider) {
+                    $app->register($provider);
+                }
             }
         }
 
@@ -91,6 +124,8 @@ final class PaintingWorkerHost
             $reply = match ($message['cmd'] ?? '') {
                 'attach' => $this->attach($message['name']),
                 'prepare' => $this->prepare($message),
+                'prepareOn' => $this->prepareOn($message),
+                'shaders' => $this->shaders($message),
                 'render' => $this->render($message),
                 'release' => $this->release($message['name']),
                 'held' => ['ok' => true, 'held' => $this->packer->receivedCount()],
@@ -180,6 +215,57 @@ final class PaintingWorkerHost
     }
 
     /**
+     * Prepares a painter on a native handle sent as its address, which holds only on a thread of the
+     * process that owns the handle. A shared target the painter had is let go: it paints no memory now.
+     *
+     * @param array<string, mixed> $message
+     * @return array<string, mixed>
+     */
+    private function prepareOn(array $message): array
+    {
+        $name = $message['name'];
+        $this->attach($name);
+        $this->attached[$name]?->close();
+        $this->attached[$name] = null;
+
+        $kind = self::named(NativeHandleKind::cases(), (string) $message['kind'], NativeHandleKind::COCOA_LAYER);
+        $format = is_null($message['format'] ?? null)
+            ? null
+            : self::named(PixelFormat::cases(), $message['format'], PixelFormat::ARGB8888);
+        $geometry = new SurfaceGeometry(
+            (int) $message['width'],
+            (int) $message['height'],
+            (float) $message['scale'],
+            $format,
+            self::named(Rotation::cases(), $message['rotation'], Rotation::NONE),
+        );
+        $handle = new NativeHandle($kind, (int) $message['address'], (int) $message['display']);
+        $ok = $this->surfaces->prepare($name, $geometry, $handle, $message['api'] ?? null);
+
+        return ['ok' => $ok, 'error' => $ok ? null : "Painter [{$name}] did not prepare on the surface."];
+    }
+
+    /**
+     * Hands a painter that takes shaders the set the message carries.
+     *
+     * @param array<string, mixed> $message
+     * @return array<string, mixed>
+     */
+    private function shaders(array $message): array
+    {
+        $name = $message['name'];
+        $this->attach($name);
+        $painter = $this->bridge->painter($name);
+        $set = unserialize((string) $message['set'], [
+            'allowed_classes' => [ShaderSet::class, Shader::class, ShaderSource::class, ShaderRole::class, ShaderStage::class],
+        ]);
+        $ok = ($painter instanceof TakesShaders) && ($set instanceof ShaderSet)
+            && ($message['lazily'] ? $painter->lazily($set) : $painter->load($set));
+
+        return ['ok' => $ok];
+    }
+
+    /**
      * @param array<string, mixed> $message
      * @return array<string, mixed>
      */
@@ -208,6 +294,7 @@ final class PaintingWorkerHost
     private function release(string $name): array
     {
         $this->bridge->painter($name)?->release();
+        $this->surfaces->forget($name);
         ($this->attached[$name] ?? null)?->close();
         unset($this->attached[$name]);
 

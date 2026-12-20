@@ -34,13 +34,15 @@ A painter takes a finished [recording](/drawing/command-buffer.md) and has its l
 |---|---|
 | `Painter extends DrawingCommands` | `status()` (`UNPREPARED`, `READY`, `PAINTING`), `prepare(geometry, format, ?into)`, `begin(Rect ...$changed)`, `end()`, `render(buffer, Rect ...$changed)`, `release()` |
 | `PaintsMemory` | `memory()`, `geometry()`, `formats()`, `repainted()` |
-| `PaintingBridge` | `bringOnline()`, `takeOffline()`, `online()`, `painter($name)`, `leavesMainThread()` |
+| `PaintingBridge` | `bringOnline()`, `takeOffline()`, `online()`, `painter($name)`, `leavesMainThread()`, `leavesProcess()` |
 
 - `prepare()` paints into memory the library allocates or into the `PixelMemory` given; a change of geometry, format or memory replaces the target.
 - `begin()` with no rectangles clears the whole target; with some, in points, only they are cleared and drawing is clipped to them. `repainted()` answers what changed, in pixels.
 - `render()` of the same buffer object with nothing named as changed paints nothing.[^contracts]
 
 # The abstract Painter
+
+It is two classes. `CommandPainter` holds what every painter does whatever its target is, and promises no memory. `Painter` extends it for a library whose result is pixels in memory: `prepare()`, the given memory, `memory()`, `formats()` and the `allocateTarget()` hook. The seven libraries extend `Painter`; a painter with another target extends `CommandPainter`.
 
 Keeps the state machine, the base transform (points to pixels), `WeakMap` caches keyed by `Path`, `Stroke`, `Source`, `Image` and `GlyphRun`, nested-buffer play, and its own copy of the transform and clip bounds. It also covers what a library cannot: a rotated clip rectangle as a path, `REPEAT`/`REFLECT` gradients through `GradientSpreader`, dashes through `PathDasher` (by the library's `DashSupport`).[^painter]
 

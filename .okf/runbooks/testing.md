@@ -41,14 +41,17 @@ sources:
 
 # Running
 
-Through the ZTS PHP (`zhp` on the Mac), one file per command:
+Topside keeps no `vendor/` of its own. Its suite runs on an application's install, `apps/topside-dev`, whose `vendor/venusian/topside` is a link to this repo. Through the ZTS PHP (`zhp` on the Mac), one file per command, from `apps/topside-dev`:
 
 ```
-zhp composer install
-zhp vendor/bin/pest tests/Unit/Toolkits/CanvasTest.php
+zhp vendor/bin/pest -c ../../venusian/topside/phpunit.xml --test-directory=../../venusian/topside/tests ../../venusian/topside/tests/Unit/Toolkits/CanvasTest.php
 ```
 
-Then delete `vendor/` and `composer.lock`.[^agents] On the Mac a hook allows one test file per command and at least 10 seconds between runs.
+- Pest takes its root from the autoloader it started on, so `--test-directory` is what makes it load topside's `tests/Pest.php`.
+- `phpunit.xml` boots `tests/autoload.php`: the install's Composer autoloader with `Venusian\Topside\Tests\` added. It puts the install's vendor folder in `TOPSIDE_TEST_VENDOR`, which a child script, a painting thread and a worker process the suite starts all read, so each boots from the same file. `testAutoload()` in `tests/Pest.php` is its path, and is what a test hands a `PaintingRouter` or a worker.
+- The three route files in `tests/Unit/Painting/Routing/` start `route-scenario.php` as a child process this way. On 2026-12-17 they passed on `topside-dev`: inline 5, thread 7, process 7.
+
+On the Mac a hook allows one test file per command and at least 10 seconds between runs.[^agents]
 
 # Window tests in the jovian packages
 

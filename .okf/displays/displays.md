@@ -57,7 +57,7 @@ class MainApplication extends DisplayApplication
 
 `DisplayKeeper` keeps the loop running while the display is open. `QuitRequested` or a stop signal ends the application, and the display is given back.[^shell][^kernel]
 
-It needs `gpio/contracts` and `gpio/memory` 0.11.5 and an adapter with memory drivers. A 16-bit display and every wired panel need a [muxer](/muxing/muxing.md) for a painter of `ARGB8888`: for `RGB565_BE`, one to `RGB565` and one that swaps its bytes, such as `pixman,lvgl`.[^design]
+It needs `gpio/contracts` and `gpio/memory` `^0.12.0` and an adapter with memory drivers. A 16-bit display and every wired panel need a [muxer](/muxing/muxing.md) for a painter of `ARGB8888`: for `RGB565_BE`, one to `RGB565` and one that swaps its bytes, such as `pixman,lvgl`.[^design]
 
 [^host]: MappedDisplay
 [^shell]: MappedDisplayShell

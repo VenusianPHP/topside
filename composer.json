@@ -9,8 +9,8 @@
         "framebuffer"
     ],
     "license": "MIT",
-    "version": "0.11.6",
-    "homepage": "https://venusian.projectsaturnstudios.com/ecosystem/venusian/topside/0.11.x",
+    "version": "0.12.0",
+    "homepage": "https://venusian.projectsaturnstudios.com/ecosystem/venusian/topside/0.12.x",
     "support": {
         "issues": "https://github.com/VenusianPHP/topside/issues",
         "source": "https://github.com/VenusianPHP/topside"
@@ -23,13 +23,13 @@
     ],
     "require": {
         "php": "~8.4.27||^8.5.12",
-        "gpio/contracts": "^0.11.0",
-        "venusian-voyager/console": "^0.11.0",
-        "venusian-voyager/contracts": "^0.11.0",
-        "venusian-voyager/filesystem": "^0.11.0",
-        "venusian-voyager/io-pools": "^0.11.0",
-        "venusian-voyager/nuts-and-bolts": "^0.11.0",
-        "venusian-voyager/pipeline": "^0.11.0"
+        "gpio/contracts": "^0.12.0",
+        "venusian-voyager/console": "^0.12.0",
+        "venusian-voyager/contracts": "^0.12.0",
+        "venusian-voyager/filesystem": "^0.12.0",
+        "venusian-voyager/io-pools": "^0.12.0",
+        "venusian-voyager/nuts-and-bolts": "^0.12.0",
+        "venusian-voyager/pipeline": "^0.12.0"
     },
     "conflict": {
         "venusian/framework": "<0.11.2"
@@ -49,11 +49,11 @@
         "venusian-surface/nuts-and-bolts": "self.version"
     },
     "suggest": {
-        "gpio/memory": "^0.11.5, for a mapped display: an adapter's memory drivers open it."
+        "gpio/memory": "^0.12.0, for a mapped display: an adapter's memory drivers open it."
     },
     "require-dev": {
-        "gpio/memory": "^0.11.5",
-        "pestphp/pest": "^4",
+        "gpio/memory": "^0.12.0",
+        "pestphp/pest": "^5",
         "venusian/framework": "*"
     },
     "autoload": {
@@ -68,7 +68,7 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "0.11.x-dev"
+            "dev-main": "0.12.x-dev"
         },
         "venusian": {
             "providers": [

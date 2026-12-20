@@ -1,0 +1,1584 @@
+<?php
+
+namespace Surface\Painting\Shading;
+
+use Closure;
+use WeakReference;
+use Surface\Drawing\PathBuilder;
+use Surface\Drawing\PixelSurface;
+use Surface\Drawing\ShaderSurface;
+use Surface\Painting\CommandPainter;
+use Surface\Contracts\Drawing\PixelFormat;
+use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\NativeHandle;
+use Surface\Contracts\Drawing\DrawingSurface;
+use Surface\Contracts\Drawing\SurfaceGeometry;
+use Surface\Contracts\Drawing\Commands\Rect;
+use Surface\Contracts\Drawing\Commands\Image;
+use Surface\Contracts\Drawing\Commands\Matrix;
+use Surface\Contracts\Drawing\Commands\Spread;
+use Surface\Contracts\Drawing\Commands\FillRule;
+use Surface\Contracts\Drawing\Commands\GlyphRun;
+use Surface\Contracts\Drawing\Commands\BlendMode;
+use Surface\Contracts\Drawing\Commands\ImageFilter;
+use Surface\Contracts\Drawing\Commands\ImagePattern;
+use Surface\Contracts\Drawing\Commands\LinearGradient;
+use Surface\Contracts\Drawing\Commands\RadialGradient;
+use Surface\Painting\Concerns\PaintsThroughSecondTarget;
+use Surface\Contracts\Painting\DashSupport;
+use Surface\Contracts\Painting\PaintsMemory;
+use Surface\Contracts\Painting\PaintingStatus;
+use Surface\Contracts\Painting\SecondTargetKind;
+use Surface\Contracts\Painting\Shading\Mesh;
+use Surface\Contracts\Painting\Shading\Texture;
+use Surface\Contracts\Painting\Shading\ShaderSet;
+use Surface\Contracts\Painting\Shading\ShaderRole;
+use Surface\Contracts\Painting\Shading\VertexStep;
+use Surface\Contracts\Painting\Shading\ShaderStage;
+use Surface\Contracts\Painting\Shading\BlendFactor;
+use Surface\Contracts\Painting\Shading\StencilMode;
+use Surface\Contracts\Painting\Shading\DrawsMeshes;
+use Surface\Contracts\Painting\Shading\ShaderSource;
+use Surface\Contracts\Painting\Shading\TakesShaders;
+use Surface\Contracts\Painting\Shading\VertexFormat;
+use Surface\Contracts\Painting\Shading\VertexLayout;
+use Surface\Contracts\Painting\Shading\PaintsSurface;
+use Surface\Contracts\Painting\Shading\VertexAttribute;
+use Surface\Contracts\Painting\StateMachines\PainterReady;
+
+/**
+ * A painter that draws with shaders it is handed, through a graphics language its package calls. It
+ * holds no shader of its own, and knows no graphics language: the hooks at the end are what a package
+ * writes.
+ *
+ * It draws into a target of its own that keeps its pixels from one frame to the next. Prepared on a
+ * surface, the package shows that target on the surface's handle at end(); prepared offscreen, the
+ * package copies it into memory at end().
+ *
+ * - A path is flattened to lines within a quarter of a pixel, its fan is marked in the stencil with the
+ *   COVERAGE role's shader, and its bounds are covered with the source's role where the stencil is
+ *   marked. A stroke is outlined to polygons first and filled by the non-zero rule.
+ * - A rectangle, an image and a mask are two triangles, with no stencil.
+ * - A clip rectangle is the scissor. A clip path and a layer are a second target, composited with the
+ *   IMAGE role's shader, through the clip path's stencil where there is one.
+ * - NORMAL, SCREEN and ADD are blend factors. The other blend modes are drawn as NORMAL, and logged.
+ * - A role no set it holds fills draws nothing, and is logged once.
+ *
+ * Every role's shader is given the same inputs: a position in pixels at location 0, a point in user
+ * space at location 1, the PaintBlock at set 0 binding 0, and an image at set 0 binding 1.
+ */
+abstract class ShaderPainter extends CommandPainter implements PaintsMemory, TakesShaders, PaintsSurface, DrawsMeshes
+{
+    use DrawsTextFromMasks;
+    use PaintsThroughSecondTarget;
+
+    /** @var array<string, ShaderSet> in the order they were taken: the last taken fills a role */
+    private array $sets = [];
+
+    /** @var array<string, bool> the sets whose shaders are compiled when a draw first needs them */
+    private array $lazy = [];
+
+    /** @var array<string, array<string, mixed>> what each shader compiled to, by set; false where it did not */
+    private array $programs = [];
+
+    /** @var array<string, bool> the roles logged as lacking */
+    private array $logged_roles = [];
+
+    private bool $logged_stops = false;
+
+    /** The package's target, which keeps its pixels between frames. */
+    private mixed $frame = null;
+
+    private ?DrawingSurface $surface = null;
+
+    private int $generation = 0;
+
+    /** Memory the package made, when none was given. */
+    private ?PixelMemory $made_memory = null;
+
+    /** The given memory, to know whether prepare() is asked for what it has already. */
+    private ?PixelMemory $given_memory = null;
+
+    /** The target the open pass draws into, or null when no pass is open. */
+    private mixed $pass = null;
+
+    private int $pass_width = 0;
+
+    private int $pass_height = 0;
+
+    /**
+     * The second targets opened and not drawn into yet: each is cleared whole when a pass first opens
+     * on it, and one still here when it is laid down holds nothing.
+     *
+     * @var list<mixed>
+     */
+    private array $fresh = [];
+
+    /** The offscreen into() is drawing into. */
+    private ?ShaderTexture $into = null;
+
+    /** @var list<mixed> offscreen targets of the frame's size, free for a second target */
+    private array $spare = [];
+
+    /** @var list<ShaderTexture> the offscreens offscreen() made */
+    private array $offscreens = [];
+
+    private ?ShaderTexture $captured = null;
+
+    /** @var array<int, array{image: WeakReference<Image>, texture: mixed}> by the image's object id */
+    private array $textures = [];
+
+    /** @var array<int, array{mesh: WeakReference<ShaderMesh>, native: mixed}> by the mesh's object id */
+    private array $meshes = [];
+
+    /**
+     * The layout every role's shader reads: a position in pixels and a point in user space.
+     */
+    public static function roleLayout(): VertexLayout
+    {
+        return new VertexLayout(
+            16,
+            VertexStep::VERTEX,
+            new VertexAttribute(0, VertexFormat::FLOAT_2, 0),
+            new VertexAttribute(1, VertexFormat::FLOAT_2, 8),
+        );
+    }
+
+    public function memory(): ?PixelMemory
+    {
+        return $this->state->memory;
+    }
+
+    /**
+     * @return list<PixelFormat>
+     */
+    public function formats(): array
+    {
+        return [PixelFormat::ARGB8888];
+    }
+
+    /**
+     * @return list<Rect>
+     */
+    public function repainted(): array
+    {
+        return $this->repainted;
+    }
+
+    public function surface(): ?DrawingSurface
+    {
+        return $this->surface;
+    }
+
+    /**
+     * Makes an offscreen target. Each frame is copied into the memory given at end(), or into memory
+     * the package makes when none is given.
+     */
+    public function prepare(
+        SurfaceGeometry $geometry,
+        PixelFormat $format = PixelFormat::ARGB8888,
+        ?PixelMemory $into = null,
+    ): bool {
+        $refusal = $this->targetRefusal($geometry) ?? match (true) {
+            !in_array($format, $this->formats(), true) => "pixel format [{$format->name}] is not supported",
+            !is_null($into) && (($into->address === 0) || ($into->pitch < 1)) => 'the given pixel memory is not valid',
+            default => null,
+        };
+
+        if (!is_null($refusal)) {
+            $this->bridge->logFailure("Painter [{$this->name}] did not prepare: {$refusal}.");
+
+            return false;
+        }
+
+        $effective = new SurfaceGeometry($geometry->width, $geometry->height, $geometry->scale, $format, $geometry->rotation);
+
+        if (
+            ($this->status() === PaintingStatus::READY)
+            && is_null($this->surface)
+            && ($this->geometry() == $effective)
+            && ($this->given_memory == $into)
+        ) {
+            return true;
+        }
+
+        $frame = $this->makeTarget($geometry->width, $geometry->height, null, null);
+        $memory = is_null($frame) ? null : ($into ?? $this->makeMemory($geometry->width, $geometry->height));
+
+        if (is_null($memory)) {
+            if (!is_null($frame)) {
+                $this->freeFrameTarget($frame);
+            }
+
+            $this->bridge->logFailure(
+                "Painter [{$this->name}] did not prepare: its library could not make a {$geometry->width} x {$geometry->height} target.",
+            );
+
+            return false;
+        }
+
+        $this->becomeReady($effective, $frame, $memory);
+        $this->made_memory = is_null($into) ? $memory : null;
+        $this->given_memory = $into;
+
+        return true;
+    }
+
+    public function prepareOn(DrawingSurface $surface): bool
+    {
+        $geometry = $surface->geometry();
+        $handle = $surface->backing()?->handle;
+        $refusal = match (true) {
+            is_null($geometry) => 'it is not attached',
+            $surface instanceof PixelSurface => 'its host shows pixels it is handed, not a graphics language',
+            is_null($handle) => 'its host gave no native handle',
+            default => $this->targetRefusal($geometry),
+        };
+
+        if (!is_null($refusal)) {
+            $this->bridge->logFailure("Painter [{$this->name}] was not prepared on a surface: {$refusal}.");
+
+            return false;
+        }
+
+        $api = ($surface instanceof ShaderSurface) ? $surface->api : null;
+        $frame = $this->makeTarget($geometry->width, $geometry->height, $handle, $api);
+
+        if (is_null($frame)) {
+            $this->bridge->logFailure(
+                "Painter [{$this->name}] was not prepared on a surface: its library could not make a target on its {$handle->kind->name} handle.",
+            );
+
+            return false;
+        }
+
+        $this->becomeReady($geometry, $frame, null);
+        $this->surface = $surface;
+        $this->generation = $surface->generation();
+
+        return true;
+    }
+
+    /**
+     * Starts a frame. On a surface whose geometry or backing changed since the painter was prepared on
+     * it, the target is made again first and the whole of it is repainted.
+     */
+    public function begin(Rect ...$changed): bool
+    {
+        $surface = $this->surface;
+        $moved = !is_null($surface) && ($this->status() === PaintingStatus::READY)
+            && ($surface->generation() !== $this->generation);
+
+        if ($moved && !$this->prepareOn($surface)) {
+            return false;
+        }
+
+        return $moved ? parent::begin() : parent::begin(...$changed);
+    }
+
+    public function release(): static
+    {
+        parent::release();
+
+        foreach ($this->programs as $programs) {
+            foreach ($programs as $program) {
+                if ($program !== false) {
+                    $this->freeShader($program);
+                }
+            }
+        }
+
+        foreach ($this->textures as $kept) {
+            $this->freeTexture($kept['texture']);
+        }
+
+        $this->releaseGlyphMasks();
+
+        foreach ($this->meshes as $kept) {
+            $this->freeMesh($kept['native']);
+        }
+
+        $this->programs = [];
+        $this->textures = [];
+        $this->meshes = [];
+        $this->surface = null;
+        $this->given_memory = null;
+
+        return $this;
+    }
+
+    public function load(ShaderSet $set): bool
+    {
+        if (!$this->outsideFrame('load', $set)) {
+            return false;
+        }
+
+        $this->take($set, false);
+
+        return ($this->status() === PaintingStatus::UNPREPARED) || $this->compileAll($set->name);
+    }
+
+    public function loadOne(ShaderSet $set, string $shader): bool
+    {
+        $refusal = match (true) {
+            $this->status() === PaintingStatus::UNPREPARED => 'it is not prepared',
+            $this->status() === PaintingStatus::PAINTING => 'a frame is in progress',
+            is_null($set->shader($shader)) => "set [{$set->name}] has no shader [{$shader}]",
+            default => null,
+        };
+
+        if (!is_null($refusal)) {
+            $this->bridge->logFailure("Painter [{$this->name}] did not load shader [{$shader}]: {$refusal}.");
+
+            return false;
+        }
+
+        if (($this->sets[$set->name] ?? null) !== $set) {
+            $this->take($set, true);
+        }
+
+        return !is_null($this->program($set->name, $shader));
+    }
+
+    public function lazily(ShaderSet $set): bool
+    {
+        if (!$this->outsideFrame('take', $set)) {
+            return false;
+        }
+
+        $this->take($set, true);
+
+        return true;
+    }
+
+    public function unloaded(ShaderSet $set): array
+    {
+        $compiled = (($this->sets[$set->name] ?? null) === $set) ? ($this->programs[$set->name] ?? []) : [];
+
+        return array_values(array_filter($set->names(), fn (string $name) => !array_key_exists($name, $compiled)));
+    }
+
+    public function unload(ShaderSet $set): bool
+    {
+        if (!$this->outsideFrame('unload', $set)) {
+            return false;
+        }
+
+        if (($this->sets[$set->name] ?? null) !== $set) {
+            $this->bridge->logFailure("Painter [{$this->name}] did not unload shader set [{$set->name}]: it does not hold it.");
+
+            return false;
+        }
+
+        $this->forget($set->name);
+
+        return true;
+    }
+
+    /**
+     * While the painter is prepared, a role whose shaders did not compile is lacking too, and asking
+     * compiles a lazily taken set's shader for each role.
+     */
+    public function lacking(): array
+    {
+        $prepared = $this->status() !== PaintingStatus::UNPREPARED;
+
+        return array_values(array_filter(
+            ShaderRole::cases(),
+            fn (ShaderRole $role) => $prepared
+                ? is_null($this->filling($role))
+                : !array_any($this->sets, fn (ShaderSet $set) => !is_null($set->filling($role))),
+        ));
+    }
+
+    public function mesh(string $data, VertexLayout $layout): ?Mesh
+    {
+        $length = strlen($data);
+        $refusal = match (true) {
+            $this->status() === PaintingStatus::UNPREPARED => 'it is not prepared',
+            !$layout->fits() => 'an attribute of its layout lies outside its stride',
+            ($length === 0) || (($length % $layout->stride) !== 0) => "its {$length} bytes are not whole records of {$layout->stride}",
+            default => null,
+        };
+        $native = is_null($refusal) ? $this->makeMesh($data, $layout) : null;
+
+        if (is_null($refusal) && is_null($native)) {
+            $refusal = 'its library could not upload it';
+        }
+
+        if (!is_null($refusal)) {
+            $this->bridge->logFailure("Painter [{$this->name}] made no mesh: {$refusal}.");
+
+            return null;
+        }
+
+        $mesh = new ShaderMesh($native, $layout, intdiv($length, $layout->stride));
+        $this->meshes[spl_object_id($mesh)] = ['mesh' => WeakReference::create($mesh), 'native' => $native];
+
+        return $mesh;
+    }
+
+    public function draw(
+        string $shader,
+        ?Mesh $mesh,
+        int $vertices,
+        int $instances = 1,
+        string $values = '',
+        array $textures = [],
+        BlendMode $blend = BlendMode::NORMAL,
+    ): bool {
+        if (!$this->requirePainting('draw')) {
+            return false;
+        }
+
+        $program = $this->ownProgram($shader);
+        $bound = [];
+        $refusal = match (true) {
+            is_null($program) => "no set it holds has a loaded shader [{$shader}] with no role",
+            !is_null($mesh) && !($mesh instanceof ShaderMesh) => 'the mesh is not one it made',
+            default => null,
+        };
+
+        foreach ($textures as $binding => $texture) {
+            $native = ($texture instanceof Image) ? ($this->resolveImage($texture)['texture'] ?? null)
+                : (($texture instanceof ShaderTexture) ? $texture->native : null);
+            $refusal ??= is_null($native) ? "the texture at binding {$binding} is not one it can read" : null;
+            $bound[$binding] = [$native, ImageFilter::BILINEAR, Spread::PAD];
+        }
+
+        if (!is_null($refusal)) {
+            $this->bridge->logFailure("Painter [{$this->name}] did not draw with shader [{$shader}]: {$refusal}.");
+
+            return false;
+        }
+
+        $scissor = $this->scissor();
+
+        if (!$this->aim() || ($scissor === false)) {
+            return $scissor === false;
+        }
+
+        [$color_source, $color_target, $alpha_source, $alpha_target] = self::factors($this->resolveBlendMode($blend));
+        $this->drawMesh(new ShaderDraw(
+            $program,
+            $mesh?->layout(),
+            ($mesh instanceof ShaderMesh) ? $mesh->native : null,
+            '',
+            0,
+            $vertices,
+            max(1, $instances),
+            is_null($mesh) || ($mesh->layout()->step === VertexStep::INSTANCE),
+            $values,
+            $bound,
+            $color_source,
+            $color_target,
+            $alpha_source,
+            $alpha_target,
+            true,
+            StencilMode::NONE,
+            $scissor,
+        ));
+
+        return true;
+    }
+
+    public function capture(Rect ...$areas): ?Texture
+    {
+        if (!$this->requirePainting('capture')) {
+            return null;
+        }
+
+        $geometry = $this->geometry();
+
+        if (is_null($this->captured)) {
+            $native = $this->makeOffscreen($geometry->width, $geometry->height);
+            $this->captured = is_null($native) ? null : new ShaderTexture($native, $geometry->width, $geometry->height);
+        }
+
+        if (is_null($this->captured)) {
+            $this->bridge->logFailure("Painter [{$this->name}] captured nothing: its library could not make a target to copy into.");
+
+            return null;
+        }
+
+        $areas = empty($areas) ? [new Rect(0.0, 0.0, (float) $geometry->width, (float) $geometry->height)] : array_values($areas);
+        [$from] = $this->target();
+        $this->endPassIfOpen();
+        $this->copyTarget($from, $this->captured->native, $areas);
+
+        return $this->captured;
+    }
+
+    public function offscreen(int $width, int $height): ?Texture
+    {
+        $native = (($this->status() !== PaintingStatus::UNPREPARED) && ($width > 0) && ($height > 0))
+            ? $this->makeOffscreen($width, $height)
+            : null;
+
+        if (is_null($native)) {
+            $this->bridge->logFailure("Painter [{$this->name}] made no {$width} x {$height} offscreen target.");
+
+            return null;
+        }
+
+        return $this->offscreens[] = new ShaderTexture($native, $width, $height);
+    }
+
+    /**
+     * Runs $draw with every draw going into $target, which is cleared first, then returns to the frame.
+     */
+    public function into(Texture $target, Closure $draw): bool
+    {
+        if (!$this->requirePainting('into')) {
+            return false;
+        }
+
+        if (!in_array($target, $this->offscreens, true)) {
+            $this->bridge->logFailure("Painter [{$this->name}] did not draw into a texture: it is not an offscreen target it made.");
+
+            return false;
+        }
+
+        $outer = $this->into;
+        $this->into = $target;
+        $this->endPassIfOpen();
+        $results = $this->aim([new Rect(0.0, 0.0, (float) $target->width(), (float) $target->height())]);
+
+        try {
+            if ($results) {
+                $draw();
+            }
+        } finally {
+            $this->endPassIfOpen();
+            $this->into = $outer;
+        }
+
+        return $results;
+    }
+
+    protected function beginFrame(Matrix $base, array $changed_points, array $changed_pixels): bool
+    {
+        $geometry = $this->geometry();
+        $this->sweep();
+        $this->resetSecondTargets();
+        $this->into = null;
+        $this->pass = null;
+        $this->fresh = [];
+
+        $clear = empty($changed_points)
+            ? [new Rect(0.0, 0.0, (float) $geometry->width, (float) $geometry->height)]
+            : $this->resolveRepainted($geometry, $changed_pixels);
+
+        return $this->aim($clear);
+    }
+
+    protected function endFrame(): bool
+    {
+        $this->into = null;
+        $this->finishSecondTargets();
+        $this->endPassIfOpen();
+
+        return is_null($this->surface)
+            ? $this->readInto($this->frame, $this->memory(), $this->repainted)
+            : $this->show($this->frame);
+    }
+
+    /**
+     * A shader painter clears and clips to one rectangle: the bounds of what changed, in whole pixels.
+     */
+    protected function resolveRepainted(SurfaceGeometry $geometry, array $changed_pixels): array
+    {
+        if (empty($changed_pixels)) {
+            return [];
+        }
+
+        $bounds = $this->boundsOf($changed_pixels);
+        $x0 = max(0.0, floor($bounds->x));
+        $y0 = max(0.0, floor($bounds->y));
+        $x1 = min((float) $geometry->width, ceil($bounds->x + $bounds->width));
+        $y1 = min((float) $geometry->height, ceil($bounds->y + $bounds->height));
+
+        return (($x1 > $x0) && ($y1 > $y0)) ? [new Rect($x0, $y0, $x1 - $x0, $y1 - $y0)] : [];
+    }
+
+    protected function freeTarget(): void
+    {
+        foreach ($this->spare as $target) {
+            $this->freeOffscreen($target);
+        }
+
+        foreach ($this->offscreens as $texture) {
+            $this->freeOffscreen($texture->native);
+        }
+
+        if (!is_null($this->captured)) {
+            $this->freeOffscreen($this->captured->native);
+        }
+
+        if (!is_null($this->made_memory)) {
+            $this->freeMemory($this->made_memory);
+        }
+
+        if (!is_null($this->frame)) {
+            $this->freeFrameTarget($this->frame);
+        }
+
+        $this->spare = [];
+        $this->offscreens = [];
+        $this->captured = null;
+        $this->made_memory = null;
+        $this->frame = null;
+        $this->pass = null;
+    }
+
+    /**
+     * @return list<BlendMode>
+     */
+    protected function supportedBlendModes(): array
+    {
+        return [BlendMode::NORMAL, BlendMode::SCREEN, BlendMode::ADD];
+    }
+
+    protected function dashes(): DashSupport
+    {
+        return DashSupport::NONE;
+    }
+
+    /**
+     * A mask is an ARGB8888 image whose alpha is used, so every image is ARGB8888.
+     *
+     * @return list<PixelFormat>
+     */
+    protected function supportedImageFormats(): array
+    {
+        return [PixelFormat::ARGB8888];
+    }
+
+    protected function pathBegin(): mixed
+    {
+        return new PathBuilder();
+    }
+
+    protected function pathMoveTo(mixed $builder, float $x, float $y): void
+    {
+        $builder->moveTo($x, $y);
+    }
+
+    protected function pathLineTo(mixed $builder, float $x, float $y): void
+    {
+        $builder->lineTo($x, $y);
+    }
+
+    protected function pathCubicTo(mixed $builder, float $x1, float $y1, float $x2, float $y2, float $x, float $y): void
+    {
+        $builder->cubicTo($x1, $y1, $x2, $y2, $x, $y);
+    }
+
+    protected function pathClose(mixed $builder): void
+    {
+        $builder->close();
+    }
+
+    protected function pathFinish(mixed $builder): mixed
+    {
+        return new FlattenedPath($builder->path());
+    }
+
+    /**
+     * @return array{texture: mixed, width: int, height: int}|null
+     */
+    protected function buildImage(Image $image): mixed
+    {
+        $texture = $this->makeTexture($image);
+
+        if (is_null($texture)) {
+            $this->bridge->logFailure(
+                "Painter [{$this->name}] did not draw a {$image->width()} x {$image->height()} image: its library could not upload it.",
+            );
+
+            return null;
+        }
+
+        $this->textures[spl_object_id($image)] = ['image' => WeakReference::create($image), 'texture' => $texture];
+
+        return ['texture' => $texture, 'width' => $image->width(), 'height' => $image->height()];
+    }
+
+    /**
+     * A shader painter opened no font. A run given as an outline is filled as a path. A run the text
+     * library set is drawn from a mask that library's painter makes of it.
+     */
+    protected function buildGlyphRun(GlyphRun $run): mixed
+    {
+        $outline = $run->outline();
+
+        if (!is_null($outline)) {
+            return $this->resolvePath($outline);
+        }
+
+        return is_null($run->library()) ? null : $this->glyphMaskOf($run);
+    }
+
+    protected function drawPaint(mixed $source, BlendMode $blend): void
+    {
+        $bounds = $this->trackedClipBounds();
+        $inverse = $this->trackedTransform()->inverse();
+
+        if (!is_null($inverse)) {
+            $this->cover($this->quad($bounds, $inverse), $source, $blend, StencilMode::NONE);
+        }
+    }
+
+    protected function drawFillRect(float $x, float $y, float $width, float $height, mixed $source, BlendMode $blend): void
+    {
+        $this->cover($this->userQuad(new Rect($x, $y, $width, $height), $this->trackedTransform()), $source, $blend, StencilMode::NONE);
+    }
+
+    protected function drawFill(mixed $path, mixed $source, FillRule $rule, BlendMode $blend): void
+    {
+        $transform = $this->trackedTransform();
+        $polygons = array_map(
+            fn (array $contour) => $contour['points'],
+            $path->contours(self::scaleOf($transform)),
+        );
+
+        $this->fillPolygons($polygons, $transform, $source, $rule, $blend);
+    }
+
+    protected function drawStroke(mixed $path, mixed $stroke, mixed $source, BlendMode $blend): void
+    {
+        $transform = $this->trackedTransform();
+
+        $this->fillPolygons($path->outline($stroke, self::scaleOf($transform)), $transform, $source, FillRule::NON_ZERO, $blend);
+    }
+
+    protected function drawGlyphs(mixed $run, float $x, float $y, mixed $source, BlendMode $blend): void
+    {
+        if ($run instanceof GlyphMask) {
+            $this->drawGlyphMask($run, $x, $y, $source, $blend);
+
+            return;
+        }
+
+        if (!($run instanceof FlattenedPath)) {
+            return;
+        }
+
+        $transform = $this->trackedTransform()->multiply(new Matrix(1.0, 0.0, 0.0, 1.0, $x, $y));
+        $polygons = array_map(
+            fn (array $contour) => $contour['points'],
+            $run->contours(self::scaleOf($transform)),
+        );
+
+        $this->fillPolygons($polygons, $transform, $source, FillRule::NON_ZERO, $blend);
+    }
+
+    protected function drawImageNative(mixed $image, Rect $from, Rect $onto, float $opacity, ImageFilter $filter, BlendMode $blend): void
+    {
+        $program = $this->roleProgram(ShaderRole::IMAGE);
+        $scissor = $this->scissor();
+
+        if (is_null($program) || ($scissor === false) || !$this->aim()) {
+            return;
+        }
+
+        $transform = $this->trackedTransform();
+        $u0 = $from->x / $image['width'];
+        $v0 = $from->y / $image['height'];
+        $u1 = ($from->x + $from->width) / $image['width'];
+        $v1 = ($from->y + $from->height) / $image['height'];
+        $vertices = $this->corners($onto, $transform, [[$u0, $v0], [$u1, $v0], [$u1, $v1], [$u0, $v1]]);
+
+        $this->emit(
+            $program,
+            $vertices,
+            PaintBlock::image($this->viewport(), Matrix::identity(), $opacity, Spread::PAD, false),
+            [1 => [$image['texture'], $filter, Spread::PAD]],
+            self::factors($blend),
+            StencilMode::NONE,
+            $scissor,
+        );
+    }
+
+    /**
+     * A solid colour is drawn through the mask's alpha with the MASK role. Any other source is drawn
+     * into a second target over the mask, which the mask then keeps only where its alpha is, as
+     * Blend2D draws it with DST_IN, and that target is laid down with the blend mode.
+     */
+    protected function drawMask(mixed $mask, float $x, float $y, mixed $source, BlendMode $blend): void
+    {
+        $area = new Rect($x, $y, (float) $mask['width'], (float) $mask['height']);
+        $transform = $this->trackedTransform();
+        $program = $this->roleProgram(ShaderRole::MASK);
+
+        if (is_null($program)) {
+            return;
+        }
+
+        if (is_int($source)) {
+            $this->maskWith($program, $mask, $area, $transform, $source, self::factors($blend));
+
+            return;
+        }
+
+        $this->pushLayerTarget($this->trackedClipBounds(), 1.0, $blend);
+        $this->drawFillRect($x, $y, $area->width, $area->height, $source, BlendMode::NORMAL);
+        $this->maskWith($program, $mask, $area, $transform, 0xFFFFFFFF, [BlendFactor::ZERO, BlendFactor::SRC_ALPHA, BlendFactor::ZERO, BlendFactor::SRC_ALPHA]);
+        $this->popLayerTarget();
+    }
+
+    protected function drawSave(): void
+    {
+        $this->recordSecondTargetSave();
+    }
+
+    protected function drawRestore(): void
+    {
+        $this->restoreSecondTargetsForSave();
+    }
+
+    /**
+     * The transform is the tracked one, read at each draw.
+     */
+    protected function drawTransform(Matrix $matrix): void {}
+
+    /**
+     * The clip's bounds are the tracked ones, the scissor of each draw.
+     */
+    protected function drawClipRect(float $x, float $y, float $width, float $height): void {}
+
+    protected function drawClipPath(mixed $path, FillRule $rule): void
+    {
+        $this->pushPathClipTarget($this->trackedClipBounds(), ['path' => $path, 'transform' => $this->trackedTransform()], $rule);
+    }
+
+    protected function drawBeginLayer(float $opacity, BlendMode $blend): void
+    {
+        $this->pushLayerTarget($this->trackedClipBounds(), $opacity, $blend);
+    }
+
+    /**
+     * Path clips opened inside the layer and not restored are laid down first, then the layer.
+     */
+    protected function drawEndLayer(): void
+    {
+        while (!empty($this->second_targets) && ($this->second_targets[count($this->second_targets) - 1]['kind'] === SecondTargetKind::PATH_CLIP)) {
+            $entry = array_pop($this->second_targets);
+            $this->compositeSecondTarget($entry['target'], $entry['bounds'], 1.0, BlendMode::NORMAL, $entry['clip_path'], $entry['clip_rule']);
+            $this->closeSecondTarget($entry['target']);
+        }
+
+        $this->popLayerTarget();
+    }
+
+    protected function openSecondTarget(Rect $bounds): mixed
+    {
+        $geometry = $this->geometry();
+        $target = array_pop($this->spare) ?? $this->makeOffscreen($geometry->width, $geometry->height);
+
+        if (is_null($target)) {
+            $this->bridge->logFailure("Painter [{$this->name}] drew a layer or clip in place: its library could not make a second target.");
+        }
+
+        $this->endPassIfOpen();
+
+        if (!is_null($target)) {
+            $this->fresh[] = $target;
+        }
+
+        return $target;
+    }
+
+    protected function compositeSecondTarget(mixed $target, Rect $bounds, float $opacity, BlendMode $blend, mixed $clip_path, ?FillRule $clip_rule): void
+    {
+        $empty = in_array($target, $this->fresh, true);
+        $program = (is_null($target) || $empty) ? null : $this->roleProgram(ShaderRole::IMAGE);
+        $scissor = $this->scissor();
+
+        if (is_null($program) || ($scissor === false)) {
+            return;
+        }
+
+        $this->endPassIfOpen();
+        $geometry = $this->geometry();
+        $width = (float) $geometry->width;
+        $height = (float) $geometry->height;
+        $turned = $this->rendersBottomUp();
+        $stencil = StencilMode::NONE;
+
+        if (!is_null($clip_path) && !$this->markPolygons(
+            array_map(fn (array $contour) => $contour['points'], $clip_path['path']->contours(self::scaleOf($clip_path['transform']))),
+            $clip_path['transform'],
+            $clip_rule ?? FillRule::NON_ZERO,
+            $scissor,
+        )) {
+            return;
+        }
+
+        if (!is_null($clip_path)) {
+            $stencil = StencilMode::COVER;
+        }
+
+        if (!$this->aim()) {
+            return;
+        }
+
+        $vertices = '';
+        $corners = [
+            [$bounds->x, $bounds->y],
+            [$bounds->x + $bounds->width, $bounds->y],
+            [$bounds->x + $bounds->width, $bounds->y + $bounds->height],
+            [$bounds->x, $bounds->y + $bounds->height],
+        ];
+
+        foreach ([0, 1, 2, 0, 2, 3] as $corner) {
+            [$px, $py] = $corners[$corner];
+            $vertices .= pack('g*', $px, $py, $px / $width, $py / $height);
+        }
+
+        $this->emit(
+            $program,
+            $vertices,
+            PaintBlock::image($this->viewport(), Matrix::identity(), $opacity, Spread::PAD, $turned),
+            [1 => [$target, ImageFilter::NEAREST, Spread::PAD]],
+            self::factors($blend),
+            $stencil,
+            $scissor,
+        );
+    }
+
+    protected function closeSecondTarget(mixed $target): void
+    {
+        if (!is_null($target)) {
+            $this->fresh = array_values(array_filter($this->fresh, fn (mixed $opened) => $opened !== $target));
+            $this->spare[] = $target;
+        }
+    }
+
+    /**
+     * The shading language the package's graphics language reads, by the name its compilers know it by.
+     */
+    abstract protected function language(): string;
+
+    /**
+     * Whether the package's clip space has y pointing down, as Vulkan's does.
+     */
+    abstract protected function clipSpaceYDown(): bool;
+
+    /**
+     * Whether a target the package drew into is read with its rows turned over, as an OpenGL texture
+     * drawn into is.
+     */
+    abstract protected function rendersBottomUp(): bool;
+
+    /**
+     * A vertex and a fragment stage made into what the package draws with; null when its graphics
+     * language refused them, with what it said logged by the package.
+     */
+    abstract protected function compileShader(ShaderSource $vertex, ShaderSource $fragment): mixed;
+
+    abstract protected function freeShader(mixed $program): void;
+
+    /**
+     * The painter's target: premultiplied colour of 32 bits, 4 samples resolved at endPass(), and an 8-bit
+     * stencil, kept from one frame to the next. With a handle it is shown there by show(); with none it is
+     * offscreen. $api is the name the surface asked its host to suit, or null.
+     */
+    abstract protected function makeTarget(int $width, int $height, ?NativeHandle $handle, ?string $api): mixed;
+
+    abstract protected function freeFrameTarget(mixed $target): void;
+
+    /**
+     * A target like the painter's own, with no handle, that a draw can also read as a texture.
+     */
+    abstract protected function makeOffscreen(int $width, int $height): mixed;
+
+    abstract protected function freeOffscreen(mixed $target): void;
+
+    /**
+     * The image's premultiplied ARGB8888 pixels as a texture, read from its address.
+     */
+    abstract protected function makeTexture(Image $image): mixed;
+
+    abstract protected function freeTexture(mixed $texture): void;
+
+    abstract protected function makeMesh(string $data, VertexLayout $layout): mixed;
+
+    abstract protected function freeMesh(mixed $mesh): void;
+
+    /**
+     * Memory of 32 bits a pixel the package made, for a frame to be copied into.
+     */
+    abstract protected function makeMemory(int $width, int $height): ?PixelMemory;
+
+    abstract protected function freeMemory(PixelMemory $memory): void;
+
+    /**
+     * Opens a pass drawing into $target. What it holds is kept, but for the rectangles in $clear, in
+     * pixels, which are cleared to transparent with their stencil set to 0.
+     *
+     * @param list<Rect> $clear
+     */
+    abstract protected function beginPass(mixed $target, array $clear): bool;
+
+    /**
+     * Ends the open pass, so what it drew is in its target.
+     */
+    abstract protected function endPass(): void;
+
+    abstract protected function drawMesh(ShaderDraw $draw): void;
+
+    /**
+     * Copies the areas, in pixels, of $from into the same places in $into. No pass is open.
+     *
+     * @param list<Rect> $areas
+     */
+    abstract protected function copyTarget(mixed $from, mixed $into, array $areas): void;
+
+    /**
+     * Shows the target on the handle it was made on.
+     */
+    abstract protected function show(mixed $target): bool;
+
+    /**
+     * Copies the areas, in pixels, of the target into the memory, rows from the top.
+     *
+     * @param list<Rect> $areas
+     */
+    abstract protected function readInto(mixed $target, PixelMemory $memory, array $areas): bool;
+
+    private function becomeReady(SurfaceGeometry $geometry, mixed $frame, ?PixelMemory $memory): void
+    {
+        if ($this->status() !== PaintingStatus::UNPREPARED) {
+            $this->freeTarget();
+        }
+
+        $this->frame = $frame;
+        $this->surface = null;
+        $this->given_memory = null;
+        $this->last_buffer = null;
+        $this->repainted = [];
+        $this->state = new PainterReady($geometry, $memory);
+
+        foreach ($this->sets as $name => $set) {
+            if (!($this->lazy[$name] ?? false)) {
+                $this->compileAll($name);
+            }
+        }
+    }
+
+    private function outsideFrame(string $verb, ShaderSet $set): bool
+    {
+        $results = $this->status() !== PaintingStatus::PAINTING;
+
+        if (!$results) {
+            $this->bridge->logFailure("Painter [{$this->name}] did not {$verb} shader set [{$set->name}]: a frame is in progress.");
+        }
+
+        return $results;
+    }
+
+    /**
+     * Holds the set, last, in place of any set of its name.
+     */
+    private function take(ShaderSet $set, bool $lazily): void
+    {
+        if (isset($this->sets[$set->name])) {
+            $this->forget($set->name);
+        }
+
+        $this->sets[$set->name] = $set;
+        $this->lazy[$set->name] = $lazily;
+        $this->logged_roles = [];
+    }
+
+    private function forget(string $name): void
+    {
+        foreach ($this->programs[$name] ?? [] as $program) {
+            if ($program !== false) {
+                $this->freeShader($program);
+            }
+        }
+
+        unset($this->sets[$name], $this->lazy[$name], $this->programs[$name]);
+    }
+
+    private function compileAll(string $set): bool
+    {
+        $results = true;
+
+        foreach ($this->sets[$set]->names() as $shader) {
+            $results = !is_null($this->program($set, $shader)) && $results;
+        }
+
+        return $results;
+    }
+
+    /**
+     * What a shader of a held set compiled to, compiled now when it was not yet; null when it did not
+     * compile, and while the painter is unprepared.
+     */
+    private function program(string $set, string $shader): mixed
+    {
+        $kept = $this->programs[$set][$shader] ?? null;
+
+        if (is_null($kept) && ($this->status() !== PaintingStatus::UNPREPARED)) {
+            $kept = $this->programs[$set][$shader] = $this->compile($this->sets[$set], $shader) ?? false;
+        }
+
+        return ($kept === false) ? null : $kept;
+    }
+
+    private function compile(ShaderSet $set, string $name): mixed
+    {
+        $shader = $set->shader($name);
+        $language = $this->language();
+        $vertex = ShaderCompiling::source($shader, $language, ShaderStage::VERTEX);
+        $fragment = is_null($vertex) ? null : ShaderCompiling::source($shader, $language, ShaderStage::FRAGMENT);
+        $results = is_null($fragment) ? null : $this->compileShader($vertex, $fragment);
+
+        if (is_null($results)) {
+            $this->bridge->logFailure("Painter [{$this->name}] could not use shader [{$name}] of set [{$set->name}] in [{$language}].");
+        }
+
+        return $results;
+    }
+
+    /**
+     * The compiled shader that fills a role, from the last set taken that has one that compiles.
+     */
+    private function filling(ShaderRole $role): mixed
+    {
+        foreach (array_reverse($this->sets, true) as $name => $set) {
+            $shader = $set->filling($role);
+            $program = is_null($shader) ? null : $this->program($name, $shader->name);
+
+            if (!is_null($program)) {
+                return $program;
+            }
+        }
+
+        return null;
+    }
+
+    private function roleProgram(ShaderRole $role): mixed
+    {
+        $results = $this->filling($role);
+
+        if (is_null($results) && !isset($this->logged_roles[$role->value])) {
+            $this->logged_roles[$role->value] = true;
+            $this->bridge->logFailure(
+                "Painter [{$this->name}] drew nothing that needs a [{$role->value}] shader: no shader set it holds has one that compiled.",
+            );
+        }
+
+        return $results;
+    }
+
+    /**
+     * The compiled shader of that name with no role, from the last set taken that has it.
+     */
+    private function ownProgram(string $name): mixed
+    {
+        foreach (array_reverse($this->sets, true) as $set_name => $set) {
+            $shader = $set->shader($name);
+
+            if (!is_null($shader) && is_null($shader->role)) {
+                return $this->program($set_name, $name);
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Fills polygons in user space by the rule: their fan marks the stencil with the COVERAGE shader,
+     * then their bounds are covered with the source where the stencil is marked.
+     *
+     * @param list<list<array{0: float, 1: float}>> $polygons
+     */
+    private function fillPolygons(array $polygons, Matrix $transform, mixed $source, FillRule $rule, BlendMode $blend): void
+    {
+        $scissor = $this->scissor();
+        $inverse = $transform->inverse();
+
+        if (($scissor === false) || is_null($inverse) || is_null($this->paintOf($source))) {
+            return;
+        }
+
+        $pixels = [];
+
+        foreach ($polygons as $polygon) {
+            foreach ($polygon as [$x, $y]) {
+                $pixels[] = $transform->apply($x, $y);
+            }
+        }
+
+        if ((count($pixels) < 3) || !$this->markPolygons($polygons, $transform, $rule, $scissor)) {
+            return;
+        }
+
+        $xs = array_column($pixels, 0);
+        $ys = array_column($pixels, 1);
+        $bounds = new Rect(min($xs), min($ys), max($xs) - min($xs), max($ys) - min($ys));
+
+        $this->cover($this->quad($bounds, $inverse), $source, $blend, StencilMode::COVER);
+    }
+
+    /**
+     * Marks the polygons' fan in the stencil of the current target, by the rule.
+     *
+     * @param list<list<array{0: float, 1: float}>> $polygons
+     * @return bool false when nothing was marked
+     */
+    private function markPolygons(array $polygons, Matrix $transform, FillRule $rule, ?Rect $scissor): bool
+    {
+        $program = $this->roleProgram(ShaderRole::COVERAGE);
+        $vertices = '';
+
+        foreach ($polygons as $polygon) {
+            $count = count($polygon);
+
+            for ($i = 1; $i < $count - 1; $i++) {
+                foreach ([$polygon[0], $polygon[$i], $polygon[$i + 1]] as [$x, $y]) {
+                    [$px, $py] = $transform->apply($x, $y);
+                    $vertices .= pack('g*', $px, $py, $x, $y);
+                }
+            }
+        }
+
+        if (is_null($program) || ($vertices === '') || !$this->aim()) {
+            return false;
+        }
+
+        $this->emit(
+            $program,
+            $vertices,
+            PaintBlock::solid($this->viewport(), 0),
+            [],
+            self::factors(BlendMode::NORMAL),
+            ($rule === FillRule::EVEN_ODD) ? StencilMode::EVEN_ODD : StencilMode::NON_ZERO,
+            $scissor,
+            false,
+        );
+
+        return true;
+    }
+
+    /**
+     * Draws vertices with the source's role.
+     */
+    private function cover(string $vertices, mixed $source, BlendMode $blend, StencilMode $stencil): void
+    {
+        $paint = $this->paintOf($source);
+        $scissor = $this->scissor();
+
+        if (is_null($paint) || ($scissor === false) || ($vertices === '') || !$this->aim()) {
+            return;
+        }
+
+        [$program, $values, $textures] = $paint;
+        $this->emit($program, $vertices, $values, $textures, self::factors($blend), $stencil, $scissor);
+    }
+
+    /**
+     * The role's compiled shader, its values and its textures for a source; null when its role is lacking
+     * or its image cannot be read.
+     *
+     * @return array{0: mixed, 1: string, 2: array<int, array{0: mixed, 1: ImageFilter, 2: Spread}>}|null
+     */
+    private function paintOf(mixed $source): ?array
+    {
+        $viewport = $this->viewport();
+
+        if (($source instanceof LinearGradient) || ($source instanceof RadialGradient)) {
+            $this->noteStops($source);
+        }
+
+        if ($source instanceof ImagePattern) {
+            $image = $this->resolveImage($source->image);
+            $inverse = $source->matrix->inverse();
+
+            if (is_null($image) || is_null($inverse)) {
+                return null;
+            }
+
+            $paint = (new Matrix(1.0 / $image['width'], 0.0, 0.0, 1.0 / $image['height'], 0.0, 0.0))->multiply($inverse);
+            $program = $this->roleProgram(ShaderRole::IMAGE);
+
+            return is_null($program) ? null : [
+                $program,
+                PaintBlock::image($viewport, $paint, 1.0, $source->spread, false),
+                [1 => [$image['texture'], $source->filter, $source->spread]],
+            ];
+        }
+
+        [$role, $values] = match (true) {
+            $source instanceof LinearGradient => [ShaderRole::LINEAR_GRADIENT, PaintBlock::linear($viewport, $source)],
+            $source instanceof RadialGradient => [ShaderRole::RADIAL_GRADIENT, PaintBlock::radial($viewport, $source)],
+            default => [ShaderRole::SOLID, PaintBlock::solid($viewport, (int) $source)],
+        };
+        $program = $this->roleProgram($role);
+
+        return is_null($program) ? null : [$program, $values, []];
+    }
+
+    /**
+     * @param array{texture: mixed, width: int, height: int} $mask
+     * @param array{0: BlendFactor, 1: BlendFactor, 2: BlendFactor, 3: BlendFactor} $factors
+     */
+    private function maskWith(mixed $program, array $mask, Rect $area, Matrix $transform, int $color, array $factors, ImageFilter $filter = ImageFilter::BILINEAR): void
+    {
+        $scissor = $this->scissor();
+
+        if (($scissor === false) || !$this->aim()) {
+            return;
+        }
+
+        $this->emit(
+            $program,
+            $this->corners($area, $transform, [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]]),
+            PaintBlock::image($this->viewport(), Matrix::identity(), 1.0, Spread::PAD, false, $color),
+            [1 => [$mask['texture'], $filter, Spread::PAD]],
+            $factors,
+            StencilMode::NONE,
+            $scissor,
+        );
+    }
+
+    private function noteStops(LinearGradient|RadialGradient $gradient): void
+    {
+        if (!$this->logged_stops && (count($gradient->stops) > PaintBlock::stops())) {
+            $this->logged_stops = true;
+            $this->bridge->logFailure(
+                "Painter [{$this->name}] drew a gradient of ".count($gradient->stops).' stops with its first '.PaintBlock::stops().'.',
+            );
+        }
+    }
+
+    /**
+     * @param array<int, array{0: mixed, 1: ImageFilter, 2: Spread}> $textures
+     * @param array{0: BlendFactor, 1: BlendFactor, 2: BlendFactor, 3: BlendFactor} $factors
+     */
+    private function emit(mixed $program, string $vertices, string $values, array $textures, array $factors, StencilMode $stencil, ?Rect $scissor, bool $writes_color = true): void
+    {
+        $this->drawMesh(new ShaderDraw(
+            $program,
+            self::roleLayout(),
+            null,
+            $vertices,
+            0,
+            intdiv(strlen($vertices), 16),
+            1,
+            false,
+            $values,
+            $textures,
+            $factors[0],
+            $factors[1],
+            $factors[2],
+            $factors[3],
+            $writes_color,
+            $stencil,
+            $scissor,
+        ));
+    }
+
+    /**
+     * Two triangles over a rectangle in pixels, with the points in user space the inverse takes them to.
+     */
+    private function quad(Rect $pixels, Matrix $inverse): string
+    {
+        $results = '';
+        $corners = [
+            [$pixels->x, $pixels->y],
+            [$pixels->x + $pixels->width, $pixels->y],
+            [$pixels->x + $pixels->width, $pixels->y + $pixels->height],
+            [$pixels->x, $pixels->y + $pixels->height],
+        ];
+
+        foreach ([0, 1, 2, 0, 2, 3] as $corner) {
+            [$px, $py] = $corners[$corner];
+            [$ux, $uy] = $inverse->apply($px, $py);
+            $results .= pack('g*', $px, $py, $ux, $uy);
+        }
+
+        return $results;
+    }
+
+    /**
+     * Two triangles over a rectangle in user space, each corner taken to pixels, with its own point.
+     */
+    private function userQuad(Rect $user, Matrix $transform): string
+    {
+        return $this->corners($user, $transform, [
+            [$user->x, $user->y],
+            [$user->x + $user->width, $user->y],
+            [$user->x + $user->width, $user->y + $user->height],
+            [$user->x, $user->y + $user->height],
+        ]);
+    }
+
+    /**
+     * @param list<array{0: float, 1: float}> $coords the point each corner carries, clockwise from the top left
+     */
+    private function corners(Rect $user, Matrix $transform, array $coords): string
+    {
+        $results = '';
+        $corners = [
+            [$user->x, $user->y],
+            [$user->x + $user->width, $user->y],
+            [$user->x + $user->width, $user->y + $user->height],
+            [$user->x, $user->y + $user->height],
+        ];
+
+        foreach ([0, 1, 2, 0, 2, 3] as $corner) {
+            [$px, $py] = $transform->apply(...$corners[$corner]);
+            $results .= pack('g*', $px, $py, ...$coords[$corner]);
+        }
+
+        return $results;
+    }
+
+    /**
+     * The target draws go into: into()'s, the innermost second target's, or the frame's, with its size.
+     *
+     * @return array{0: mixed, 1: int, 2: int}
+     */
+    private function target(): array
+    {
+        $geometry = $this->geometry();
+        $second = $this->activeSecondTarget();
+
+        return match (true) {
+            !is_null($this->into) => [$this->into->native, $this->into->width(), $this->into->height()],
+            !is_null($second) => [$second, $geometry->width, $geometry->height],
+            default => [$this->frame, $geometry->width, $geometry->height],
+        };
+    }
+
+    /**
+     * Opens a pass on the target draws go into, when the open one is another's.
+     *
+     * @param list<Rect> $clear what to clear when a pass is opened; a second target opened is cleared whole
+     */
+    private function aim(array $clear = []): bool
+    {
+        [$target, $width, $height] = $this->target();
+
+        if (is_null($target)) {
+            return false;
+        }
+
+        if (!is_null($this->pass) && ($this->pass === $target)) {
+            return true;
+        }
+
+        $this->endPassIfOpen();
+
+        if (in_array($target, $this->fresh, true)) {
+            $clear = [new Rect(0.0, 0.0, (float) $width, (float) $height)];
+            $this->fresh = array_values(array_filter($this->fresh, fn (mixed $opened) => $opened !== $target));
+        }
+
+        $results = $this->beginPass($target, $clear);
+        $this->pass = $results ? $target : null;
+        $this->pass_width = $width;
+        $this->pass_height = $height;
+
+        if (!$results) {
+            $this->bridge->logFailure("Painter [{$this->name}] drew nothing: its library could not open a pass.");
+        }
+
+        return $results;
+    }
+
+    private function endPassIfOpen(): void
+    {
+        if (!is_null($this->pass)) {
+            $this->endPass();
+            $this->pass = null;
+        }
+    }
+
+    /**
+     * The scissor for a draw: the tracked clip's bounds in whole pixels, or null inside into(); false
+     * when nothing is left to draw in.
+     */
+    private function scissor(): Rect|false|null
+    {
+        if (!is_null($this->into)) {
+            return null;
+        }
+
+        $geometry = $this->geometry();
+        $bounds = $this->trackedClipBounds();
+        $x0 = max(0.0, floor($bounds->x));
+        $y0 = max(0.0, floor($bounds->y));
+        $x1 = min((float) $geometry->width, ceil($bounds->x + $bounds->width));
+        $y1 = min((float) $geometry->height, ceil($bounds->y + $bounds->height));
+
+        return (($x1 > $x0) && ($y1 > $y0)) ? new Rect($x0, $y0, $x1 - $x0, $y1 - $y0) : false;
+    }
+
+    /**
+     * What the role shaders' viewport is for the pass's target: a point in pixels times xy, plus zw, is
+     * in clip space.
+     *
+     * @return array{0: float, 1: float, 2: float, 3: float}
+     */
+    private function viewport(): array
+    {
+        [, $width, $height] = $this->target();
+
+        return $this->clipSpaceYDown()
+            ? [2.0 / $width, 2.0 / $height, -1.0, -1.0]
+            : [2.0 / $width, -2.0 / $height, -1.0, 1.0];
+    }
+
+    /**
+     * Frees what was made for images and meshes that are gone, or whose memory was released.
+     */
+    private function sweep(): void
+    {
+        foreach ($this->textures as $id => $kept) {
+            $image = $kept['image']->get();
+
+            if (is_null($image) || ($image->memory()->address === 0)) {
+                $this->freeTexture($kept['texture']);
+                unset($this->textures[$id]);
+            }
+        }
+
+        foreach ($this->meshes as $id => $kept) {
+            if (is_null($kept['mesh']->get())) {
+                $this->freeMesh($kept['native']);
+                unset($this->meshes[$id]);
+            }
+        }
+
+        $this->sweepGlyphMasks();
+    }
+
+    /**
+     * How far the transform stretches a unit at most, for how finely a path is cut.
+     */
+    private static function scaleOf(Matrix $transform): float
+    {
+        return max(hypot($transform->xx, $transform->yx), hypot($transform->xy, $transform->yy));
+    }
+
+    /**
+     * The blend factors for premultiplied colour, for colour and then for alpha: NORMAL is source over,
+     * SCREEN adds the source and keeps of the target what the source leaves, and ADD adds the two.
+     *
+     * @return array{0: BlendFactor, 1: BlendFactor, 2: BlendFactor, 3: BlendFactor}
+     */
+    private static function factors(BlendMode $blend): array
+    {
+        return match ($blend) {
+            BlendMode::SCREEN => [BlendFactor::ONE, BlendFactor::ONE_MINUS_SRC_COLOR, BlendFactor::ONE, BlendFactor::ONE_MINUS_SRC_ALPHA],
+            BlendMode::ADD => [BlendFactor::ONE, BlendFactor::ONE, BlendFactor::ONE, BlendFactor::ONE],
+            default => [BlendFactor::ONE, BlendFactor::ONE_MINUS_SRC_ALPHA, BlendFactor::ONE, BlendFactor::ONE_MINUS_SRC_ALPHA],
+        };
+    }
+}

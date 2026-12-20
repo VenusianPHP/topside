@@ -203,7 +203,7 @@ it('takes the driver config names first, unless config names one for the formats
 it('refuses to prepare a painter whose format nothing converts, and logs both formats', function () {
     muxers([]);
     [, $surface] = stagedShowing(PixelFormat::RGB565);
-    $router = new PaintingRouter(test()->app, testLoop(), dirname(__DIR__, 3).'/vendor/autoload.php');
+    $router = new PaintingRouter(test()->app, testLoop(), testAutoload());
     $painter = $router->painter('routed', new TestPaintingBridge(test()->app), PaintingRoute::INLINE);
 
     expect($painter->prepare($surface->geometry()))->toBeFalse()

@@ -36,6 +36,28 @@ abstract class PaintingLibraryConnectionBridge implements PaintingBridge
         return $this->api;
     }
 
+    /**
+     * The library that sets text for a painting library with no font engine of its own, as
+     * config.painting.text names it; null when it names none.
+     */
+    public function textLibrary(): ?string
+    {
+        $named = $this->app['config']['painting.text'] ?? null;
+
+        return (is_string($named) && ($named !== '')) ? $named : null;
+    }
+
+    /**
+     * The bridge of another painting library the application registered, by name; null when no
+     * package registered one.
+     */
+    public function library(string $name): ?PaintingBridge
+    {
+        $key = "painting-bridge:{$name}";
+
+        return isset($this->app[$key]) ? $this->app[$key] : null;
+    }
+
     public function online(): bool
     {
         return $this->occupied();
@@ -59,6 +81,11 @@ abstract class PaintingLibraryConnectionBridge implements PaintingBridge
     }
 
     public function leavesMainThread(): bool
+    {
+        return true;
+    }
+
+    public function leavesProcess(): bool
     {
         return true;
     }

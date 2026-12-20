@@ -1,0 +1,44 @@
+{
+    "name": "venusian-surface/nuts-and-bolts",
+    "description": "The Venusian Topside Nuts and Bolts Component",
+    "keywords": [
+        "venusian",
+        "surface",
+        "topside",
+        "color"
+    ],
+    "license": "MIT",
+    "homepage": "https://venusian.projectsaturnstudios.com/ecosystem/venusian/topside/0.12.x/nuts-and-bolts",
+    "support": {
+        "issues": "https://github.com/VenusianPHP/topside/issues",
+        "source": "https://github.com/venusian-surface/nuts-and-bolts"
+    },
+    "authors": [
+        {
+            "name": "Angel Gonzalez",
+            "email": "angel@projectsaturnstudios.com"
+        }
+    ],
+    "require": {
+        "php": "~8.4.27||^8.5.12",
+        "venusian-voyager/contracts": "^0.12.0"
+    },
+    "conflict": {
+        "venusian/framework": "<0.11.2"
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true,
+    "autoload": {
+        "psr-4": {
+            "Surface\\NutsAndBolts\\": ""
+        }
+    },
+    "config": {
+        "sort-packages": true
+    },
+    "extra": {
+        "branch-alias": {
+            "dev-main": "0.12.x-dev"
+        }
+    }
+}

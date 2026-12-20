@@ -28,7 +28,8 @@ use Voyager\IOPools\PromiseEngines\GuzzlePromiseEngine;
 use Venusian\Topside\Tests\Fixtures\RecordingLog;
 use Venusian\Topside\Tests\Fixtures\Painting\RoutingProbeBridge;
 
-$autoload = dirname(__DIR__, 4).'/vendor/autoload.php';
+// The suite's own autoloader, which threads and worker processes this script starts boot from too.
+$autoload = dirname(__DIR__, 3).'/autoload.php';
 require $autoload;
 
 [, $route_name, $scenario] = $argv;

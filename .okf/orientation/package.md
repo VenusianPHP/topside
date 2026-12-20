@@ -1,7 +1,7 @@
 ---
 type: Package
 title: venusian/topside
-description: The Venusian visual output framework at 0.11.6 — its split components, requirements, provider, config files, target outputs and the jovian packages that plug into it.
+description: The Venusian visual output framework at 0.12.0 — its split components, requirements, provider, config files, target outputs and the jovian packages that plug into it.
 resource: composer.json
 tags: [orientation, composer, components, config]
 status: draft
@@ -19,6 +19,9 @@ sources:
   - id: repositories
     resource: src/Surface/Windowing/WindowBridgeRepository.php
     title: WindowBridgeRepository and its toolkit and painting twins
+  - id: split
+    resource: .github/split.sh
+    title: The split script
   - id: jovian
     resource: ../../jovian/
     title: The jovian topside-* packages
@@ -26,24 +29,28 @@ sources:
 
 # Identity
 
-`venusian/topside` 0.11.6, MIT, PHP `~8.4.27||^8.5.12`, namespace `Surface\` from `src/Surface/`. It conflicts with `venusian/framework` below 0.11.2 and requires only Voyager split components (console, contracts, filesystem, io-pools, nuts-and-bolts, pipeline) and `gpio/contracts`.[^composer]
+`venusian/topside` 0.12.0, MIT, PHP `~8.4.27||^8.5.12`, namespace `Surface\` from `src/Surface/`. It conflicts with `venusian/framework` below 0.11.2 and requires only Voyager split components (console, contracts, filesystem, io-pools, nuts-and-bolts, pipeline) and `gpio/contracts`, each at `^0.12.0`.[^composer]
 
 # Split components
 
-Each folder under `src/Surface/` with a `composer.json` is split to its own package, which the root `replace`s at `self.version`.[^composer]
+Each folder under `src/Surface/` with a `composer.json` is split to its own package, which the root `replace`s at `self.version`. A `vX.Y.Z` tag runs `.github/split.sh`, which pushes each split to the repository of its name in the `venusian-surface` organization, on the `X.Y.x` branch, on `main` when the tag is main's head, and tags it. From 0.12.0 topside is what publishes `venusian-surface/*`.[^composer][^split]
+
+A component requires every other component it uses, at `^X.Y.0` of the line; the split refuses a tag whose manifests carry another version, branch alias or constraint.[^split]
 
 | Package | Folder | Holds |
 |---|---|---|
 | `venusian-surface/contracts` | `Contracts/` | interfaces, enums, exceptions, value objects of every component |
 | `venusian-surface/windowing` | `Windowing/` | library bridges, windows, loop resources — [bridge](/windowing/bridge.md), [window](/windowing/window.md) |
 | `venusian-surface/drawing` | `Drawing/` | surfaces, the command buffer — [surface](/drawing/surface.md), [command buffer](/drawing/command-buffer.md) |
+| `venusian-surface/fonts` | `Fonts/` | font finders and loaders, the repository of open fonts, text and paragraphs |
+| `venusian-surface/images` | `Images/` | image bridges, decoded images |
 | `venusian-surface/displays` | `Displays/` | the hosts of a surface on a display with no window system — [displays](/displays/displays.md) |
 | `venusian-surface/painting` | `Painting/` | painters, routing, shared scenes — [painters](/painting/painters.md), [routing](/painting/routing.md) |
 | `venusian-surface/muxing` | `Muxing/` | the pixel muxer manager, its router, a surface's muxer — [muxing](/muxing/muxing.md) |
 | `venusian-surface/toolkits` | `Toolkits/` | Kit, primitives, views, Sharp, menus, navigation — see the Toolkits section of the [index](/index.md) |
 | `venusian-surface/input` | `Input/` | the Input front, its manager, the keyboard, pointer and game controller sinks — [input](/input/input.md) |
 | `venusian-surface/media` | `Media/` | the Media front, its player, sound engine, decoder and sound output managers, the player and the joined player — [media](/media/media.md) |
-| `venusian-surface/nuts-and-bolts` | `NutsAndBolts/` | `TopsideApplicationShell`, `Color` |
+| `venusian-surface/nuts-and-bolts` | `NutsAndBolts/` | `TopsideApplicationShell`, `Color`; Contracts and Toolkits require it |
 
 `Core/` (kernel, shells, bootstrappers, console) is not split: it ships only in the whole package. A class in a split component therefore never imports from `Core/`.
 
@@ -101,4 +108,5 @@ Library, toolkit and engine names belong in those packages, never in topside. OS
 [^agents]: Project instructions
 [^provider]: TopsideServiceProvider
 [^repositories]: WindowBridgeRepository and its toolkit and painting twins
+[^split]: The split script
 [^jovian]: The jovian topside-* packages

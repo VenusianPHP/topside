@@ -82,6 +82,7 @@ class WiredPanel extends Display
         $format = match($layout) {
             PanelLayout::RGB565_HIGH_BYTE_FIRST => PixelFormat::RGB565_BE,
             PanelLayout::MONO_PAGES => PixelFormat::R1_PAGES,
+            PanelLayout::BGR888 => PixelFormat::RGB888,
             default => null,
         };
 

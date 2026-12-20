@@ -12,10 +12,12 @@ use Voyager\IOPools\Waiter\Wakes\Readable;
 use Voyager\IOPools\WorkerPools\Process\Frame;
 use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\NativeHandle;
 use Surface\Contracts\Drawing\SurfaceGeometry;
 use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Painting\PaintingFrameResult;
+use Surface\Contracts\Painting\Shading\ShaderSet;
 use Voyager\Contracts\IOPools\Loop as LoopInterface;
 
 /**
@@ -143,6 +145,30 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
         return $shared->memory();
     }
 
+    /**
+     * Refused: a native handle's address means nothing in another process.
+     */
+    public function prepareOn(string $name, SurfaceGeometry $geometry, NativeHandle $handle, ?string $api = null): bool
+    {
+        if ($this->app->has('log')) {
+            $this->app->make('log')->warning("Painter [{$name}] was not prepared on a surface: it runs in a worker process, where the surface's native handle means nothing.");
+        }
+
+        return false;
+    }
+
+    /**
+     * A set crosses as its serialized string, and is unserialized as the five classes a set is made of.
+     */
+    public function takeShaders(string $name, ShaderSet $set, bool $lazily): bool
+    {
+        $this->attach($name);
+
+        $reply = $this->request(['cmd' => 'shaders', 'name' => $name, 'set' => serialize($set), 'lazily' => $lazily]);
+
+        return (bool) ($reply['ok'] ?? false);
+    }
+
     public function render(string $name, CommandBuffer $buffer, array $changed = []): Promise
     {
         $promise = $this->loop->promise();
@@ -262,6 +288,7 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
         $reply = $this->request([
             'cmd' => 'boot',
             'bridge_class' => $this->bridge_class,
+            'text_bridge_class' => $this->textBridgeClass(),
             'config' => $this->app->has('config') ? $this->app['config']->all() : [],
             'fonts' => PaintingWorkerHost::sendableFonts(),
         ]);
@@ -463,5 +490,19 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
         $this->inbox = '';
         $this->answered = [];
         $this->packer->reset();
+    }
+
+    /**
+     * The class of the bridge of the library config.painting.text names, when the application
+     * registered one that is not the bridge being routed; its providers are registered on the
+     * painting side too.
+     */
+    private function textBridgeClass(): ?string
+    {
+        $named = $this->app->has('config') ? ($this->app['config']['painting.text'] ?? null) : null;
+        $key = "painting-bridge:{$named}";
+        $class = (is_string($named) && ($named !== '') && isset($this->app[$key])) ? $this->app[$key]::class : null;
+
+        return ($class === $this->bridge_class) ? null : $class;
     }
 }

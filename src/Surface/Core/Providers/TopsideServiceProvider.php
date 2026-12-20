@@ -4,6 +4,7 @@ namespace Surface\Core\Providers;
 
 use Voyager\Filesystem\Filesystem;
 use Voyager\Contracts\Core\FrameworkCore;
+use Surface\Core\Shells\ToolkitShell;
 use Surface\Core\Shells\ActorStageShell;
 use Surface\Core\Shells\WiredPanelShell;
 use Surface\Core\Shells\MappedDisplayShell;
@@ -55,6 +56,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
 
         // The staged shell is one for the application, as the toolkit shell is.
         $this->app->registerSingleton(ActorStageShell::class, fn (FrameworkCore $app) => new ActorStageShell($app));
+        $this->app->registerSingleton(ToolkitShell::class, fn (FrameworkCore $app) => new ToolkitShell($app));
 
         $this->app->registerSingleton(MappedDisplayShell::class, fn (FrameworkCore $app) => new MappedDisplayShell($app));
         $this->app->registerSingleton(WiredPanelShell::class, fn (FrameworkCore $app) => new WiredPanelShell($app));

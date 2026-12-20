@@ -37,6 +37,7 @@ it('attaches its surface with the panel\'s size and format, and lends nothing', 
 })->with([
     [PanelLayout::RGB565_HIGH_BYTE_FIRST, PixelFormat::RGB565_BE],
     [PanelLayout::MONO_PAGES, PixelFormat::R1_PAGES],
+    [PanelLayout::BGR888, PixelFormat::RGB888],
 ]);
 
 it('sends a whole frame as one span, and a change as a span for each of its rows', function () {

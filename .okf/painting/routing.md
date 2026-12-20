@@ -5,7 +5,7 @@ description: Running any painter off the caller's loop — the thread, process a
 resource: src/Surface/Painting/Routing/
 tags: [painting, routing, threads, processes, shared-memory]
 status: draft
-generated: { by: claude-code/claude-opus-5-5, at: 2026-12-12T05:00:53Z }
+generated: { by: claude-fable/5.2, at: 2026-12-17T17:30:00Z }
 sources:
   - id: design
     resource: designs/painting-routing.md
@@ -28,10 +28,18 @@ Chosen once when a routed painter is made, by `PaintingRouteSelector::select()`:
 | Priority | `PaintingRoute` | When |
 |---|---|---|
 | 1 | `THREAD` | ext-parallel is loaded, threads are supported, and the bridge's `leavesMainThread()` is true |
-| 2 | `PROCESS` | `shm_open` and `mmap` exist (ext-posi) |
+| 2 | `PROCESS` | `shm_open` and `mmap` exist (ext-posi), and the bridge's `leavesProcess()` is true |
 | 3 | `INLINE` | otherwise |
 
 # Workers
+
+A bridge whose painters draw on a native handle answers `leavesProcess()` false and is never given `PROCESS`, asked for or not: a handle's address means nothing in another process.
+
+`RoutedPainter::prepareOn($surface)` prepares a painter on a surface where it runs. What crosses is the surface's geometry, its native handle and its API name; the painting side attaches a shader surface of its own with them, through `RoutedSurfaceHost`. The inline and thread workers serve it, and a worker process refuses and logs. Such a painter holds no memory. Before each frame is sent the surface's `generation()` is compared, and the painter is prepared on it again when it differs.
+
+A painting thread is handed its bridge class, the application's config and its fonts as one serialized string, and unserializes them itself. parallel 1.2.15 and 1.2.16 give every thread the same interned copy of a string that crosses as an argument (`php_parallel_copy_string_interned`), and a class name looked up through such a copy resolved to another loaded class on the thread; a string the thread unserialized is its own. A shader set crosses the same way.
+
+When `config.painting.compilers` names any, the painting side of a thread or a worker process also registers `PaintingServiceProvider` and the provider each named compiler's config gives as `painting.shader-compilers.<name>.provider`, so a painter compiles its shaders where it runs.
 
 `PaintingRouter` takes the caller's loop and keeps a pool per route, bounded by `io-pools.pool_workers.threads.max_workers` or `.process.max_workers` (4 when unset); inline has one worker. A painter goes to the worker with the fewest painters and stays there, because native objects cannot cross threads or processes. A worker brings its bridge online before its first painter and offline after its last. `prepare()`, `attach()` and `release()` block.[^router][^design]
 

@@ -60,6 +60,14 @@ function after(): void
 }
 
 /**
+ * The autoloader a painting thread, a worker process or a child script of a test starts from.
+ */
+function testAutoload(): string
+{
+    return __DIR__.'/autoload.php';
+}
+
+/**
  * A loop of its own for a test that waits on frames.
  */
 function testLoop(): EventLoop

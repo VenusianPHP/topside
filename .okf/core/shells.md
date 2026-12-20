@@ -50,7 +50,7 @@ A shell implements Voyager's `ApplicationShell` through `Surface\NutsAndBolts\To
 - `primaryWindowProvisioned()` opens `main` with `WindowOptions` from `ui-toolkits.window` (title, width and height in points, bordered, resizable; 1024 × 768 when unset), attaches the toolkit mailbox to the event loop, makes the window's `Kit` (which takes `ui-toolkits.menus.default`) and attaches the Kit to the `Navigator`.
 - `primaryWindowReleased()` detaches the mailbox from the loop.[^toolkit]
 
-`ToolkitShell` is a container singleton registered by `ToolkitsServiceProvider`.
+`ToolkitShell` is a container singleton registered by `TopsideServiceProvider`, not by `ToolkitsServiceProvider`: the toolkits component is split, and a split component imports nothing from `Core/`.
 
 # ActorStageShell
 

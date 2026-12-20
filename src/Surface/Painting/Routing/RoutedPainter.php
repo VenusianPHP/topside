@@ -5,14 +5,18 @@ namespace Surface\Painting\Routing;
 use Closure;
 use Surface\Muxing\Muxing;
 use Surface\Drawing\CommandBuffer;
+use Surface\Drawing\ShaderSurface;
 use Voyager\Contracts\IOPools\Promise;
 use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Drawing\SurfaceGeometry;
 use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Painting\PaintsMemory;
 use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Painting\PaintingFrameResult;
+use Surface\Contracts\Painting\Shading\PaintsSurface;
+use Surface\Contracts\Painting\Shading\ShaderSet;
 use Voyager\Contracts\IOPools\Loop as LoopInterface;
 
 /**
@@ -20,10 +24,19 @@ use Voyager\Contracts\IOPools\Loop as LoopInterface;
  * frame submitted while one already waits takes its place, and the frame it replaced is answered as
  * dropped. Nobody reads the painter's memory between a submit() and its promise settling, except
  * what onPainted() is given, which runs before the next frame is sent.
+ *
+ * Prepared on a surface, it holds no memory: its painter draws on the surface's handle and shows each
+ * frame itself. Before a frame is sent the surface's generation is compared, and the painter is
+ * prepared on it again when it differs.
  */
-class RoutedPainter implements PaintsMemory
+class RoutedPainter implements PaintsMemory, PaintsSurface
 {
     private ?PixelMemory $memory = null;
+
+    private ?DrawingSurface $surface = null;
+
+    /** The surface's generation when the painter was last prepared on it. */
+    private int $generation = 0;
 
     /** The geometry it was prepared for, with the format it was prepared in. */
     private ?SurfaceGeometry $geometry = null;
@@ -126,10 +139,56 @@ class RoutedPainter implements PaintsMemory
         }
 
         $this->memory = $memory;
+        $this->surface = null;
         $this->geometry = new SurfaceGeometry($geometry->width, $geometry->height, $geometry->scale, $format, $geometry->rotation);
         $this->repainted = [];
 
         return true;
+    }
+
+    /**
+     * Prepares the painter, where it runs, on the surface's native handle.
+     *
+     * @return bool false for a surface that cannot be drawn on or whose host gave no handle, and when
+     *              the worker or the painter refused; the painter is then left as it was
+     */
+    public function prepareOn(DrawingSurface $surface): bool
+    {
+        $geometry = $surface->geometry();
+        $handle = $surface->backing()?->handle;
+
+        if (!$surface->drawable() || is_null($handle)) {
+            return false;
+        }
+
+        $api = ($surface instanceof ShaderSurface) ? $surface->api : null;
+
+        if (!$this->worker->prepareOn($this->name, $geometry, $handle, $api)) {
+            return false;
+        }
+
+        $this->memory = null;
+        $this->surface = $surface;
+        $this->generation = $surface->generation();
+        $this->geometry = $geometry;
+        $this->repainted = [];
+
+        return true;
+    }
+
+    public function surface(): ?DrawingSurface
+    {
+        return $this->surface;
+    }
+
+    /**
+     * Hands the painter, where it runs, a shader set to compile whole or as each shader is first needed.
+     *
+     * @return bool false for a painter that takes no shaders, and when it refused
+     */
+    public function takeShaders(ShaderSet $set, bool $lazily = false): bool
+    {
+        return $this->worker->takeShaders($this->name, $set, $lazily);
     }
 
     /**
@@ -167,6 +226,7 @@ class RoutedPainter implements PaintsMemory
         $this->drop();
         $this->worker->release($this->name);
         $this->memory = null;
+        $this->surface = null;
         $this->geometry = null;
         $this->repainted = [];
 
@@ -179,9 +239,28 @@ class RoutedPainter implements PaintsMemory
     private function send(array $frame): void
     {
         $this->in_flight = $frame;
+
+        if (!$this->followsSurface()) {
+            $this->answered(PaintingFrameResult::failed("Painter [{$this->name}] could not follow its surface's change."));
+
+            return;
+        }
+
         $this->worker
             ->render($this->name, $frame['buffer'], $frame['changed'])
             ->then(fn(PaintingFrameResult $result) => $this->answered($result));
+    }
+
+    /**
+     * Prepares the painter on its surface again when the surface changed since it last was.
+     *
+     * @return bool true when there is no surface, nothing changed, or the painter was prepared again
+     */
+    private function followsSurface(): bool
+    {
+        return is_null($this->surface)
+            || ($this->surface->generation() === $this->generation)
+            || $this->prepareOn($this->surface);
     }
 
     private function answered(PaintingFrameResult $result): void

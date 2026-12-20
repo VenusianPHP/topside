@@ -176,7 +176,7 @@ it('refuses pixels for a surface its host does not hold', function () {
 it('presents a routed painter from onPainted(), which runs before the frame\'s promise settles', function () {
     [$window, $surface] = stagedForPresenting();
     $loop = testLoop();
-    $router = new PaintingRouter(test()->app, $loop, dirname(__DIR__, 3).'/vendor/autoload.php');
+    $router = new PaintingRouter(test()->app, $loop, testAutoload());
     $routed = $router->painter('routed', new TestPaintingBridge(test()->app), PaintingRoute::INLINE);
     $routed->prepare($surface->geometry());
 

@@ -4,11 +4,11 @@ okf_version: "0.2"
 
 # venusian/topside
 
-The Venusian visual output framework at 0.11.6: windowing, drawing surfaces, command buffers, painters and UI toolkits, with each library supplied by a `jovian/topside-*` package. Read this index first and open only the concepts a task needs. Every concept is `status: draft` until a person verifies it.
+The Venusian visual output framework at 0.12.0: windowing, drawing surfaces, command buffers, painters and UI toolkits, with each library supplied by a `jovian/topside-*` package. Read this index first and open only the concepts a task needs. Every concept is `status: draft` until a person verifies it.
 
 # Orientation
 
-* [venusian/topside](orientation/package.md) - The package at 0.11.6: split components, requirements, provider, config files, target outputs and the jovian packages.
+* [venusian/topside](orientation/package.md) - The package at 0.12.0: split components, requirements, provider, config files, target outputs and the jovian packages.
 
 # Core
 
@@ -34,6 +34,7 @@ The Venusian visual output framework at 0.11.6: windowing, drawing surfaces, com
 
 * [Painters](painting/painters.md) - Painter and PaintsMemory, the abstract Painter, the seven libraries, shared scenes.
 * [Painting routing](painting/routing.md) - Thread, process and inline routes, worker pools, one frame in flight, failures as frames.
+* [Shader sets and compiling](painting/shaders.md) - ShaderSet, portable and hand-written sources, roles, compiler drivers chained from config.
 
 # Muxing
 

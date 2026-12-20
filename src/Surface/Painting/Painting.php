@@ -7,12 +7,16 @@ use Surface\Painting\Routing\RoutedPainter;
 use Surface\Painting\Routing\PaintingRouter;
 use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Painting\PaintingBridge;
+use Surface\Painting\Shading\ShaderSetRepository;
 
 /**
  * The application's painters, asked for statically by name: each is a painter of the library
  * config.painting.default names, routed onto a thread, a worker process or the calling process by
  * the application's PaintingRouter, which answers frames on the application's event loop. close()
  * lets every painter go before the application ends, so each library goes offline where it runs.
+ *
+ * A painter that takes shaders is handed each set config.painting.shaders names, whole or lazily, as
+ * it is made; a painter that takes none is handed nothing.
  */
 class Painting
 {
@@ -59,6 +63,7 @@ class Painting
 
             if (!is_null($router)) {
                 $results = $instance->painters[$name] = $router->painter($name, $bridge, $route);
+                $instance->handShaders($results);
             }
         }
 
@@ -120,6 +125,22 @@ class Painting
         }
 
         return $this->router;
+    }
+
+    /**
+     * Hands the painter each set config.painting.shaders names, in its order.
+     */
+    private function handShaders(RoutedPainter $painter): void
+    {
+        $sets = $this->app->make(ShaderSetRepository::class);
+
+        foreach ($this->app['config']['painting.shaders'] ?? [] as $set => $mode) {
+            $registered = $sets->set($set);
+
+            if (!is_null($registered)) {
+                $painter->takeShaders($registered, $mode === 'lazily');
+            }
+        }
     }
 
     private function logFailure(string $message): void

@@ -8,7 +8,7 @@
         "images"
     ],
     "license": "MIT",
-    "homepage": "https://venusian.projectsaturnstudios.com/ecosystem/venusian/topside/0.11.x/images",
+    "homepage": "https://venusian.projectsaturnstudios.com/ecosystem/venusian/topside/0.12.x/images",
     "support": {
         "issues": "https://github.com/VenusianPHP/topside/issues",
         "source": "https://github.com/venusian-surface/images"
@@ -21,11 +21,11 @@
     ],
     "require": {
         "php": "~8.4.27||^8.5.12",
-        "venusian-surface/contracts": "^0.11.0",
-        "venusian-surface/drawing": "^0.11.0",
-        "venusian-surface/painting": "^0.11.0",
-        "venusian-voyager/contracts": "^0.11.0",
-        "venusian-voyager/nuts-and-bolts": "^0.11.0"
+        "venusian-surface/contracts": "^0.12.0",
+        "venusian-surface/drawing": "^0.12.0",
+        "venusian-surface/painting": "^0.12.0",
+        "venusian-voyager/contracts": "^0.12.0",
+        "venusian-voyager/nuts-and-bolts": "^0.12.0"
     },
     "conflict": {
         "venusian/framework": "<0.11.2"
@@ -42,7 +42,7 @@
     },
     "extra": {
         "branch-alias": {
-            "dev-main": "0.11.x-dev"
+            "dev-main": "0.12.x-dev"
         }
     }
 }

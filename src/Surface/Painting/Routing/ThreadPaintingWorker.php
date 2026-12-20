@@ -13,10 +13,12 @@ use Voyager\IOPools\Resources\WakeSource;
 use Voyager\IOPools\Waiter\Wakes\Readable;
 use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\NativeHandle;
 use Surface\Contracts\Drawing\SurfaceGeometry;
 use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Painting\PaintingFrameResult;
+use Surface\Contracts\Painting\Shading\ShaderSet;
 use Voyager\Contracts\IOPools\Loop as LoopInterface;
 
 /**
@@ -82,17 +84,17 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
      * Runs on the thread: rings the bell's socket, builds the painting side, then answers each message
      * and rings once per reply until it is told to shut down.
      *
-     * @param array<string, mixed> $config
-     * @param list<array{file: string, face_index: int, variations: array<string, float>, instance: int}> $fonts
+     * $boot is the bridge class, the config and the fonts, serialized. parallel hands a thread the
+     * same interned copy of a string that every other thread holds, and a class name looked up
+     * through such a copy can resolve to another class on the thread; unserializing here gives the
+     * thread strings of its own, as a shader set gets when it crosses.
      */
     public static function serve(
         Channel $inbox,
         Channel $outbox,
         string $bell_path,
         string $autoload,
-        string $bridge_class,
-        array $config,
-        array $fonts,
+        string $boot,
     ): void {
         $bell = stream_socket_client('unix://'.$bell_path, $errno, $errstr, 5.0);
 
@@ -104,7 +106,8 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
         $boot_error = '';
 
         try {
-            $host = PaintingWorkerHost::boot($autoload, $bridge_class, $config, $fonts);
+            ['bridge_class' => $bridge_class, 'text_bridge_class' => $text_bridge_class, 'config' => $config, 'fonts' => $fonts] = unserialize($boot);
+            $host = PaintingWorkerHost::boot($autoload, $bridge_class, $config, $fonts, $text_bridge_class);
         } catch (Throwable $e) {
             $boot_error = $e::class.': '.$e->getMessage();
         }
@@ -171,6 +174,44 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
         }
 
         return $this->memories[$name] = new PixelMemory((int) $reply['address'], (int) $reply['pitch']);
+    }
+
+    /**
+     * A thread shares the caller's address space, so the handle crosses as its address.
+     */
+    public function prepareOn(string $name, SurfaceGeometry $geometry, NativeHandle $handle, ?string $api = null): bool
+    {
+        $this->attach($name);
+
+        $reply = $this->request([
+            'cmd' => 'prepareOn',
+            'name' => $name,
+            'width' => $geometry->width,
+            'height' => $geometry->height,
+            'scale' => $geometry->scale,
+            'rotation' => $geometry->rotation->name,
+            'format' => $geometry->format?->name,
+            'kind' => $handle->kind->name,
+            'address' => $handle->address,
+            'display' => $handle->display,
+            'api' => $api,
+        ]);
+
+        $this->memories[$name] = null;
+
+        return (bool) ($reply['ok'] ?? false);
+    }
+
+    /**
+     * A set crosses as its serialized string, and is unserialized as the five classes a set is made of.
+     */
+    public function takeShaders(string $name, ShaderSet $set, bool $lazily): bool
+    {
+        $this->attach($name);
+
+        $reply = $this->request(['cmd' => 'shaders', 'name' => $name, 'set' => serialize($set), 'lazily' => $lazily]);
+
+        return (bool) ($reply['ok'] ?? false);
     }
 
     public function render(string $name, CommandBuffer $buffer, array $changed = []): Promise
@@ -271,6 +312,20 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
         }
     }
 
+    /**
+     * The class of the bridge of the library config.painting.text names, when the application
+     * registered one that is not the bridge being routed; its providers are registered on the
+     * painting side too.
+     */
+    private function textBridgeClass(): ?string
+    {
+        $named = $this->app->has('config') ? ($this->app['config']['painting.text'] ?? null) : null;
+        $key = "painting-bridge:{$named}";
+        $class = (is_string($named) && ($named !== '') && isset($this->app[$key])) ? $this->app[$key]::class : null;
+
+        return ($class === $this->bridge_class) ? null : $class;
+    }
+
     private function ensureStarted(): void
     {
         if (!is_null($this->runtime) && !$this->dead) {
@@ -296,19 +351,20 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
             Channel $outbox,
             string $bell_path,
             string $autoload,
-            string $bridge_class,
-            array $config,
-            array $fonts,
+            string $boot,
         ): void {
-            ThreadPaintingWorker::serve($inbox, $outbox, $bell_path, $autoload, $bridge_class, $config, $fonts);
+            ThreadPaintingWorker::serve($inbox, $outbox, $bell_path, $autoload, $boot);
         }, [
             $this->inbox,
             $this->outbox,
             $bell_path,
             $this->autoload_path,
-            $this->bridge_class,
-            $this->app->has('config') ? $this->app['config']->all() : [],
-            PaintingWorkerHost::sendableFonts(),
+            serialize([
+                'bridge_class' => $this->bridge_class,
+                'text_bridge_class' => $this->textBridgeClass(),
+                'config' => $this->app->has('config') ? $this->app['config']->all() : [],
+                'fonts' => PaintingWorkerHost::sendableFonts(),
+            ]),
         ]);
 
         $bell = @stream_socket_accept($listener, 10.0);

@@ -4,7 +4,6 @@ namespace Surface\Toolkits;
 
 use ReflectionException;
 use Surface\Toolkits\Views\Sharp;
-use Surface\Core\Shells\ToolkitShell;
 use Surface\Toolkits\Navigation\Navigator;
 use Voyager\Contracts\Core\FrameworkCore;
 use Voyager\NutsAndBolts\ServiceProvider;
@@ -39,7 +38,5 @@ class ToolkitsServiceProvider extends ServiceProvider
 
         $this->app->registerSingleton(Navigator::class, fn(FrameworkCore $app) => new Navigator($app));
         View::serve($this->app);
-
-        $this->app->registerSingleton(ToolkitShell::class, fn(FrameworkCore $app) => new ToolkitShell($app));
     }
 }

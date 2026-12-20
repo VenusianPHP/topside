@@ -5,6 +5,7 @@ namespace Surface\Core\Kernels;
 use Surface\Core\Bootstrap\LoadFonts;
 use Surface\Core\Bootstrap\ConnectInputDevices;
 use Surface\Core\Bootstrap\ConnectPaintingLibraries;
+use Surface\Core\Bootstrap\ConnectPaintingShaders;
 use Surface\Core\Shells\ToolkitShell;
 use Surface\Core\Bootstrap\LoadSignals;
 use Surface\Core\Bootstrap\LoadEventLoopBreaker;
@@ -22,6 +23,7 @@ abstract class WindowedMVCApplication extends TopsideApplicationKernel
         LoadNavigationService::class,
         LoadFonts::class,
         ConnectPaintingLibraries::class,
+        ConnectPaintingShaders::class,
         ConnectInputDevices::class,
     ];
 

@@ -7,6 +7,7 @@ use Surface\Core\Shells\DisplayShell;
 use Surface\Core\Bootstrap\LoadEventLoopBreaker;
 use Surface\Core\Bootstrap\ConnectInputDevices;
 use Surface\Core\Bootstrap\ConnectPaintingLibraries;
+use Surface\Core\Bootstrap\ConnectPaintingShaders;
 use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Displays\DisplayException;
 use Voyager\Contracts\NutsAndBolts\ApplicationShell;
@@ -22,6 +23,7 @@ abstract class DisplayApplication extends TopsideApplicationKernel
         LoadEventLoopBreaker::class,
         LoadFonts::class,
         ConnectPaintingLibraries::class,
+        ConnectPaintingShaders::class,
         ConnectInputDevices::class,
     ];
 

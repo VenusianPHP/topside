@@ -67,6 +67,23 @@ it('sets no line when no package added a driver for the painting library config 
         ->and(test()->app->make('log')->logged('Text was not set: config.painting.default names [absent], but no package has added a text setting driver of that name.'))->toBeTrue();
 });
 
+it('sets a line with the library config.painting.text names when the painting library added no driver', function () {
+    test()->app['config']['painting.default'] = 'shaded';
+    test()->app['config']['painting.text'] = 'test';
+
+    $line = Text::line('Hamburgefonstiv', 'body', 16.0);
+
+    expect($line)->not->toBeNull()
+        ->and($line->library())->toBe('test')
+        ->and(test()->app->make(TextSettingManager::class)->getDefaultDriver())->toBe('test');
+
+    // A painting library that sets its own text never reads painting.text.
+    test()->app['config']['painting.default'] = 'test';
+    test()->app['config']['painting.text'] = 'absent';
+
+    expect(test()->app->make(TextSettingManager::class)->getDefaultDriver())->toBe('test');
+});
+
 it('sets a paragraph to a width in a font config lists, with the driver of the painting library config names', function () {
     $setter = new TestParagraphSetter();
     test()->app['config']['painting.default'] = 'wraps';
