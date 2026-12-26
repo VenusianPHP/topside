@@ -31,10 +31,11 @@ sources:
 
 `ToolkitLibraryConnectionBridge` (`ToolkitBridge` contract) is a library package's toolkit side, registered as `toolkit-bridge:<name>`. `ToolkitBridgeRepository::forWindow($window)` finds it by `$window->toolkit()`. Its window bridge implements the marker `ToolkitWindowFactory`, which `ToolkitShell` requires.[^bridge]
 
-- `api()`: the package's `ToolkitAPI`, which holds the calls every widget shares (styling, click watching, transitions, the about panel, links).
+- `api()`: the package's `ToolkitAPI`, which holds the calls every widget shares (styling, click watching, [files dropped](/toolkits/mail.md), transitions, the about panel, links).
 - `registerPrimitive(contract, class)` / `primitiveFor(contract)`: which class builds each `Surface\Contracts\Toolkits\UI\TK*` contract.
 - `kit($window)`: the window's one `Kit`, kept in a `WeakMap`. Refused (logged, null) unless the window is `HYBRID` and belongs to this toolkit.
-- `mailbox()`, `menuCoordinator()`.
+- `mailbox()`, `menuCoordinator()`, `clipboard()`.
+- `logFailure()`, and `logFailureOnce()` for what the toolkit cannot do, however often it is asked.
 
 # The Kit
 
@@ -44,11 +45,11 @@ One per open window. Made, it hooks the window:[^kit]
 |---|---|
 | bridge `afterCommit` | `settle()` each commit turn |
 | `beforeClose` | detach: unmount content, leave the menu coordinator |
-| `onFocusChanged` | menu focus swap, then `WindowFocused` / `WindowFocusLost` mail |
+| `onFocusChanged` | menu focus swap, the `onFocusLost()` callbacks when it is lost, then `WindowFocused` / `WindowFocusLost` mail |
 | `onResized` | `WindowResized` mail, latest only |
 | `onCloseRequested` | `WindowCloseRequested` mail, then close unless `confirmClose()` is on |
 
-It also offers `setMenu()`, `setTitle()`, `browse($url)`, `saveFile()` and `alert()` (dialogs answered by closure), `column()` for the root content, `onSettle()`/`forgetSettle()`, and transition scheduling.
+It also offers `setMenu()`, `setTitle()`, `browse($url)`, [`openFile()`, `saveFile()`, `alert()`, `presentDialog()` and `clipboard()`](/toolkits/dialogs-and-clipboard.md), [`contextMenu()`](/toolkits/menus.md), `column()` for the root content, `onSettle()`/`forgetSettle()`, `onFocusLost()`/`forgetFocusLost()` (a canvas releases the keys held on it), and transition scheduling.
 
 **`settle()`** finishes due transitions, runs each settle callback (a canvas refreshes here), then `mailbox->flush()`.
 
@@ -58,7 +59,7 @@ It also offers `setMenu()`, `setTitle()`, `browse($url)`, `saveFile()` and `aler
 
 # Primitives
 
-`TKPrimitive` holds the state in PHP (name, path, uuid, visibility, enabled, style); a package's subclass writes `bootstrapNative()`, `destroyNative()`, `applyVisible()`, `applyEnabled()`, `native()`, `size()`. `TKPrimitiveGroup` builds children by contract: `column`, `row`, `label`, `button`, `checkbox`, `toggle`, `dropdown`, `datepicker`, `slider`, `spinner`, `separator`, `link`, `image`, `grid`, `flow`, `fixed`, `overlay`, `table`, `tree`, `video`, `audio`, `canvas`, `spacer`, and more. A contract the package did not register throws `UnregisteredPrimitiveException`; the mounter logs it once per toolkit and contract and calls the element's `failed` handler.[^primitive]
+`TKPrimitive` holds the state in PHP (name, path, uuid, visibility, enabled, style, whether it accepts files); a package's subclass writes `bootstrapNative()`, `destroyNative()`, `applyVisible()`, `applyEnabled()`, `native()`, `size()`. `TKPrimitiveGroup` builds children by contract: `column`, `row`, `label`, `button`, `checkbox`, `toggle`, [`radioGroup`](/toolkits/views-and-sharp.md), `dropdown`, `datepicker`, `slider`, `scrollView`, [`scrollBar`](/toolkits/scrolling.md), `spinner`, `separator`, `link`, `image`, `grid`, `flow`, `fixed`, `overlay`, `table`, `tree`, `video`, `audio`, `canvas`, `spacer`, and more. A contract the package did not register throws `UnregisteredPrimitiveException`; the mounter logs it once per toolkit and contract and calls the element's `failed` handler.[^primitive]
 
 `quietly()` wraps `bootstrapNative()` and every `apply…()` call: mail posted while PHP changes a widget is dropped, so only what a person does is mail.
 

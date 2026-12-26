@@ -24,6 +24,18 @@ interface TKPrimitive
 
     public function isVisible(): bool;
 
+    /**
+     * Plays the view's appear transition while it is on show already: for a view that was just
+     * built visible, which setVisible() has nothing to change for. Without one it does nothing.
+     */
+    public function playAppear(): static;
+
+    /**
+     * Hides the view at once, with no disappear transition: for a view that is built hidden and
+     * was never on show.
+     */
+    public function hideAtOnce(): static;
+
     public function show(): static;
 
     public function hide(): static;
@@ -31,6 +43,15 @@ interface TKPrimitive
     public function setEnabled(bool $enabled): static;
 
     public function isEnabled(): bool;
+
+    /**
+     * Has the primitive take files and folders dropped on it from another application, or no longer. A
+     * drop goes to the innermost primitive under the pointer that accepts files and is enabled; the column
+     * that fills a window takes what nothing in it does.
+     */
+    public function acceptFiles(bool $accept = true): static;
+
+    public function acceptsFiles(): bool;
 
     public function moveTo(int $index): static;
 

@@ -4,15 +4,26 @@ namespace Surface\Toolkits;
 
 use Closure;
 use Voyager\Contracts\Core\FrameworkCore;
+use Surface\Toolkits\Menus\Menu;
 use Surface\Toolkits\Menus\MenuBar;
+use Surface\Toolkits\Menus\ContextMenu;
+use Surface\Toolkits\Dialogs\Dialog;
+use Surface\Toolkits\Views\ViewFinder;
+use Surface\Contracts\Toolkits\Menus\MenuNode;
+use Surface\Contracts\Toolkits\UI\TKPrimitive;
+use Surface\Contracts\Toolkits\Exceptions\MenuException;
+use Surface\Contracts\Toolkits\Clipboard;
 use Surface\Contracts\Toolkits\WindowKit;
 use Surface\Contracts\Toolkits\Dialogs\Alert;
+use Surface\Contracts\Toolkits\Dialogs\OpenRequest;
 use Surface\Contracts\Toolkits\Dialogs\SaveRequest;
 use Surface\Contracts\Toolkits\UI\Insets;
 use Surface\Contracts\Toolkits\UI\TKColumn;
 use Surface\Contracts\Toolkits\Exceptions\ToolkitException;
 use Surface\Contracts\Toolkits\Mail\WindowClosed;
 use Surface\Contracts\Toolkits\Mail\Windows\AlertAnswered;
+use Surface\Contracts\Toolkits\Mail\Windows\DialogAnswered;
+use Surface\Contracts\Toolkits\Mail\Windows\OpenAnswered;
 use Surface\Contracts\Toolkits\Mail\Windows\SaveAnswered;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowCloseRequested;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowFocused;
@@ -31,12 +42,17 @@ class Kit implements WindowKit
 {
     protected mixed $content = null;
 
+    protected ?Dialog $dialog = null;
+
     protected bool $attached = true;
 
     protected bool $confirmClose = false;
 
     /** @var list<Closure> */
     protected array $settleCallbacks = [];
+
+    /** @var list<Closure(): void> */
+    protected array $focusLostCallbacks = [];
 
     /** @var array<string, array{primitive: \Surface\Toolkits\UI\TKPrimitive, deadline: int, appeared: bool}> */
     protected array $pendingTransitions = [];
@@ -135,6 +151,10 @@ class Kit implements WindowKit
     {
         if ($this->attached) {
             $this->bridge->menuCoordinator()->lostFocus($this);
+
+            foreach ($this->focusLostCallbacks as $callback) {
+                $callback();
+            }
         }
     }
 
@@ -172,6 +192,35 @@ class Kit implements WindowKit
         });
     }
 
+    public function openFile(OpenRequest $request, Closure $answered): void
+    {
+        if (!$this->attached) {
+            return;
+        }
+
+        $answer = function (string|array|null $chosen) use ($answered): void {
+            $paths = array_values((array) $chosen);
+            $mail = new OpenAnswered($this->name(), $paths[0] ?? null, $paths);
+            $this->post($mail);
+            $answered($mail);
+        };
+
+        if (!$this->api()->canOpen($request)) {
+            $many = $request->several ? 'several' : 'one';
+            $this->bridge->logFailureOnce("Toolkit [{$this->bridge->toolkit()}] opened no dialog: it cannot ask for {$many} of [{$request->choose->value}].");
+            $answer(null);
+
+            return;
+        }
+
+        $this->api()->showOpenDialog($this->window, $request, $answer);
+    }
+
+    public function clipboard(): Clipboard
+    {
+        return $this->bridge->clipboard();
+    }
+
     public function alert(Alert $alert, Closure $answered): void
     {
         if (!$this->attached) {
@@ -183,6 +232,78 @@ class Kit implements WindowKit
             $this->post($mail);
             $answered($mail);
         });
+    }
+
+    public function presentDialog(string|object $view, array $props = [], ?Closure $answered = null, ?object $navigator = null): void
+    {
+        if (!$this->attached) {
+            return;
+        }
+
+        $component = new ViewFinder($this->app)->component($view, $props);
+        $content = null;
+        $native = null;
+
+        if (is_null($this->dialog)) {
+            $content = $this->makeColumn('dialog');
+            $native = $this->api()->makeDialog($this->window, $content);
+        } else {
+            $this->bridge->logFailure("Window [{$this->name()}] opened no dialog: it has one open.");
+        }
+
+        if (!is_null($native)) {
+            $this->dialog = new Dialog($this, $content, $native, $this->app, $answered);
+            $this->dialog->present($component, $navigator);
+
+            return;
+        }
+
+        if (!is_null($content)) {
+            $content->remove();
+            $this->bridge->logFailureOnce("Toolkit [{$this->bridge->toolkit()}] opened no dialog: it has none that holds a view.");
+        }
+
+        $mail = new DialogAnswered($this->name(), true);
+        $this->post($mail);
+
+        if (!is_null($answered)) {
+            $answered($mail);
+        }
+    }
+
+    /**
+     * The dialog open over the window; null while there is none.
+     */
+    public function dialog(): ?Dialog
+    {
+        return $this->dialog;
+    }
+
+    /**
+     * Called by a dialog as it ends.
+     *
+     * @internal
+     */
+    public function forgetDialog(Dialog $dialog): void
+    {
+        if ($this->dialog === $dialog) {
+            $this->dialog = null;
+        }
+    }
+
+    public function contextMenu(TKPrimitive $on,MenuNode $menu, float $x, float $y, ?Closure $answered = null): void
+    {
+        if (!$menu instanceof Menu) {
+            throw new MenuException('A context menu is a Menu; got '.get_debug_type($menu).'.');
+        }
+
+        if ($on->kit() !== $this) {
+            throw new MenuException("Primitive [{$on->path()}] is not in window [{$this->name()}].");
+        }
+
+        if ($this->attached) {
+            $this->bridge->menuCoordinator()->openContextMenu(new ContextMenu($this, $on, $menu, $x, $y, $answered));
+        }
     }
 
     public function mountContent(mixed $content): static
@@ -211,20 +332,29 @@ class Kit implements WindowKit
             throw new ToolkitException("Kit for window [{$this->name()}] is detached.");
         }
 
-        $class = $this->bridge->primitiveFor(TKColumn::class);
-        if (is_null($class)) {
-            throw new ToolkitException("Toolkit [{$this->bridge->toolkit()}] has no TKColumn primitive registered.");
-        }
-
-        /** @var TKColumn $column */
-        $column = new $class($name, $this, null, $spacing, Insets::from($padding));
+        $column = $this->makeColumn($name, $spacing, $padding);
         $this->mountContent($column);
 
         return $column;
     }
 
+    /**
+     * A column with no parent, for the content of the window or of a dialog over it.
+     */
+    protected function makeColumn(string $name, int $spacing = 0, Insets|int $padding = 0): TKColumn
+    {
+        $class = $this->bridge->primitiveFor(TKColumn::class);
+        if (is_null($class)) {
+            throw new ToolkitException("Toolkit [{$this->bridge->toolkit()}] has no TKColumn primitive registered.");
+        }
+
+        return new $class($name, $this, null, $spacing, Insets::from($padding));
+    }
+
     public function unmountContent(): static
     {
+        $this->dialog?->drop();
+
         if (!is_null($this->content)) {
             $content = $this->content;
             $this->content = null;
@@ -269,6 +399,19 @@ class Kit implements WindowKit
     {
         $this->settleCallbacks = array_values(array_filter(
             $this->settleCallbacks,
+            static fn (Closure $registered): bool => $registered !== $callback,
+        ));
+    }
+
+    public function onFocusLost(Closure $callback): void
+    {
+        $this->focusLostCallbacks[] = $callback;
+    }
+
+    public function forgetFocusLost(Closure $callback): void
+    {
+        $this->focusLostCallbacks = array_values(array_filter(
+            $this->focusLostCallbacks,
             static fn (Closure $registered): bool => $registered !== $callback,
         ));
     }
@@ -327,6 +470,7 @@ class Kit implements WindowKit
 
         $this->attached = false;
         $this->settleCallbacks = [];
+        $this->focusLostCallbacks = [];
 
         $windowBridge = $this->window->bridge();
         if ($windowBridge instanceof WindowingLibraryConnectionBridge) {

@@ -101,7 +101,7 @@ it('compiles a set taken before it is prepared as it is prepared, and a lazy one
         ->and($painter->unloaded($lazy))->toBe(['image']);
 
     $buffer = new CommandBuffer();
-    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFFFF0000);
+    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24 | 0xFF0000);
     $buffer->finish();
     $painter->render($buffer);
 
@@ -139,8 +139,8 @@ it('draws nothing for a role no set it holds fills, and logs it once', function 
     $painter->prepare(new SurfaceGeometry(100, 80));
 
     $buffer = new CommandBuffer();
-    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFFFF0000);
-    $buffer->fillRect(10.0, 10.0, 10.0, 10.0, 0xFF00FF00);
+    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24 | 0xFF0000);
+    $buffer->fillRect(10.0, 10.0, 10.0, 10.0, 0xFF << 24 | 0x00FF00);
     $buffer->finish();
 
     expect($painter->render($buffer))->toBeTrue()
@@ -156,7 +156,7 @@ it('falls back to an earlier set\'s shader for a role when the last one taken do
 
     $painter->prepare(new SurfaceGeometry(100, 80));
     $buffer = new CommandBuffer();
-    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFFFF0000);
+    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24 | 0xFF0000);
     $buffer->finish();
     $painter->render($buffer);
 
@@ -169,7 +169,7 @@ it('fills a rectangle as two triangles in pixels with the solid role, premultipl
     $painter = readyShaderPainter();
     $buffer = new CommandBuffer();
     $buffer->transform(new Matrix(2.0, 0.0, 0.0, 2.0, 0.0, 0.0));
-    $buffer->fillRect(5.0, 5.0, 10.0, 10.0, 0x80FF0000);
+    $buffer->fillRect(5.0, 5.0, 10.0, 10.0, 0x80 << 24 | 0xFF0000);
     $buffer->finish();
 
     expect($painter->render($buffer))->toBeTrue();
@@ -199,10 +199,10 @@ it('fills a rectangle as two triangles in pixels with the solid role, premultipl
 it('marks a path\'s fan in the stencil by its rule, then covers its bounds where it is marked', function () {
     $painter = readyShaderPainter();
     $square = (new PathBuilder())->rect(10.0, 10.0, 20.0, 20.0)->path();
-    $gradient = new LinearGradient(0.0, 0.0, 100.0, 0.0, [new ColorStop(0.0, 0xFF000000), new ColorStop(1.0, 0xFFFFFFFF)]);
+    $gradient = new LinearGradient(0.0, 0.0, 100.0, 0.0, [new ColorStop(0.0, 0xFF << 24), new ColorStop(1.0, 0xFF << 24 | 0xFFFFFF)]);
     $buffer = new CommandBuffer();
     $buffer->fill($square, $gradient, FillRule::EVEN_ODD);
-    $buffer->fill($square, 0xFF00FF00);
+    $buffer->fill($square, 0xFF << 24 | 0x00FF00);
     $buffer->finish();
     $painter->render($buffer);
 
@@ -226,7 +226,7 @@ it('strokes a line as polygons that all wind one way, filled by the non-zero rul
     $painter = readyShaderPainter();
     $line = (new PathBuilder())->moveTo(10.0, 10.0)->lineTo(50.0, 10.0)->lineTo(50.0, 50.0)->path();
     $buffer = new CommandBuffer();
-    $buffer->stroke($line, new Stroke(4.0, StrokeCap::SQUARE), 0xFF0000FF);
+    $buffer->stroke($line, new Stroke(4.0, StrokeCap::SQUARE), 0xFF << 24 | 0x0000FF);
     $buffer->finish();
     $painter->render($buffer);
 
@@ -242,7 +242,7 @@ it('strokes a line as polygons that all wind one way, filled by the non-zero rul
 it('clears and clips a partial repaint to the bounds of what changed', function () {
     $painter = readyShaderPainter();
     $buffer = new CommandBuffer();
-    $buffer->paint(0xFF336699);
+    $buffer->paint(0xFF << 24 | 0x336699);
     $buffer->finish();
     $painter->render($buffer, new Rect(10.5, 10.0, 5.0, 5.0), new Rect(40.0, 30.0, 5.0, 5.0));
 
@@ -256,7 +256,7 @@ it('draws a layer into a second target and lays it down with the image role, its
     $painter = readyShaderPainter();
     $buffer = new CommandBuffer();
     $buffer->beginLayer(0.5, BlendMode::SCREEN);
-    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFFFF0000);
+    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24 | 0xFF0000);
     $buffer->endLayer();
     $buffer->finish();
     $painter->render($buffer);
@@ -286,7 +286,7 @@ it('clears a layer opened inside another before either is drawn into, and lays d
     $buffer = new CommandBuffer();
     $buffer->beginLayer(0.5);
     $buffer->beginLayer(1.0);
-    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFFFF0000);
+    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24 | 0xFF0000);
     $buffer->endLayer();
     $buffer->endLayer();
     $buffer->beginLayer(0.5);
@@ -316,7 +316,7 @@ it('clips to a path through a second target laid down where the path marks the s
     $buffer = new CommandBuffer();
     $buffer->save();
     $buffer->clipPath($circle, FillRule::EVEN_ODD);
-    $buffer->paint(0xFFFF0000);
+    $buffer->paint(0xFF << 24 | 0xFF0000);
     $buffer->restore();
     $buffer->finish();
     $painter->render($buffer);
@@ -333,9 +333,9 @@ it('clips to a path through a second target laid down where the path marks the s
 it('draws a solid colour through a mask in one draw, and any other source through a second target', function () {
     $painter = readyShaderPainter();
     $mask = new MemoryImage(8, 8, PixelFormat::ARGB8888, new PixelMemory(0x9000, 32));
-    $gradient = new LinearGradient(0.0, 0.0, 8.0, 0.0, [new ColorStop(0.0, 0xFF000000), new ColorStop(1.0, 0xFFFFFFFF)]);
+    $gradient = new LinearGradient(0.0, 0.0, 8.0, 0.0, [new ColorStop(0.0, 0xFF << 24), new ColorStop(1.0, 0xFF << 24 | 0xFFFFFF)]);
     $buffer = new CommandBuffer();
-    $buffer->mask($mask, 4.0, 4.0, 0xFF00FF00);
+    $buffer->mask($mask, 4.0, 4.0, 0xFF << 24 | 0x00FF00);
     $buffer->mask($mask, 20.0, 4.0, $gradient);
     $buffer->finish();
     $painter->render($buffer);
@@ -354,8 +354,8 @@ it('draws a solid colour through a mask in one draw, and any other source throug
 it('draws a blend mode it has no factors for as normal, and logs it once', function () {
     $painter = readyShaderPainter();
     $buffer = new CommandBuffer();
-    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFFFF0000, BlendMode::MULTIPLY);
-    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFFFF0000, BlendMode::MULTIPLY);
+    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24 | 0xFF0000, BlendMode::MULTIPLY);
+    $buffer->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24 | 0xFF0000, BlendMode::MULTIPLY);
     $buffer->finish();
     $painter->render($buffer);
 
@@ -382,7 +382,7 @@ it('prepares on a surface\'s handle, shows each frame there, and is made again w
         ->and($painter->hooks('makeTarget')[0]['api'])->toBe('vulkan');
 
     $buffer = new CommandBuffer();
-    $buffer->paint(0xFF000000);
+    $buffer->paint(0xFF << 24);
     $buffer->finish();
     $painter->render($buffer);
 
@@ -455,7 +455,7 @@ it('captures the frame drawn so far and draws into an offscreen target of its ow
     $blurred = $painter->offscreen(50, 40);
 
     $painter->begin();
-    $painter->fillRect(0.0, 0.0, 10.0, 10.0, 0xFFFF0000);
+    $painter->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24 | 0xFF0000);
     $backdrop = $painter->capture(new Rect(0.0, 0.0, 20.0, 20.0));
     $painter->into($blurred, fn () => $painter->draw('glow', null, 4, 1, '', [0 => $backdrop]));
     $painter->draw('glow', null, 4, 1, '', [0 => $blurred]);
@@ -531,8 +531,8 @@ it('draws a run its text library set from a mask that library\'s painter makes, 
 
     $frame = function () use ($painter, $line): void {
         $painter->begin();
-        $painter->glyphs($line, 10.0, 30.0, 0xFFFFCC00);
-        $painter->glyphs($line, 10.0, 30.0, 0x80FFFFFF);
+        $painter->glyphs($line, 10.0, 30.0, 0xFF << 24 | 0xFFCC00);
+        $painter->glyphs($line, 10.0, 30.0, 0x80 << 24 | 0xFFFFFF);
         $painter->end();
     };
     $frame();
@@ -550,7 +550,7 @@ it('draws a run its text library set from a mask that library\'s painter makes, 
         ->and([$uploads[0]['image']->width(), $uploads[0]['image']->height()])->toBe([41, 48])
         ->and($uploads[0]['image']->memory()->address)->toBe($text->memory()->address)
         ->and($drawn)->toHaveCount(1)
-        ->and($drawn[0]['source'])->toBe(0xFFFFFFFF)
+        ->and($drawn[0]['source'])->toBe(0xFF << 24 | 0xFFFFFF)
         ->and($first->program->program)->toBe('vertex:mask')
         ->and($first->textures[1][0])->toBe($second->textures[1][0])
         ->and(array_slice(vertex($first, 0), 0, 2))->toBe([0.0, 2.0])
@@ -562,7 +562,7 @@ it('draws a run its text library set from a mask that library\'s painter makes, 
     expect($painter->hooks('makeTexture'))->toBe([]);
 
     $painter->begin();
-    $painter->glyphs($line, 10.5, 30.0, 0xFFFFCC00);
+    $painter->glyphs($line, 10.5, 30.0, 0xFF << 24 | 0xFFCC00);
     $painter->end();
     expect($painter->hooks('makeTexture'))->toHaveCount(1)
         ->and($painter->hooks('freeTexture'))->toBe([]);
@@ -582,8 +582,8 @@ it('draws no text, and says why once, when no package registered the text librar
     $line = new TestSetLine('Hamburgefonstiv', new FontSource('/fonts/body.ttf'), 16.0);
 
     $painter->begin();
-    $painter->glyphs($line, 10.0, 30.0, 0xFFFFCC00);
-    $painter->glyphs($line, 10.0, 50.0, 0xFFFFCC00);
+    $painter->glyphs($line, 10.0, 30.0, 0xFF << 24 | 0xFFCC00);
+    $painter->glyphs($line, 10.0, 50.0, 0xFF << 24 | 0xFFCC00);
     $painter->end();
 
     $said = array_filter(

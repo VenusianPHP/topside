@@ -1,90 +1,185 @@
 name: tests
 
+# Branch pushes, pull requests and a run by hand. A pushed tag starts nothing here by itself:
+# split.yml calls this workflow before it splits. A commit that changes nothing the suite reads
+# starts no job.
 on:
   push:
-    branches:
-      - '**'
+    branches: ['**']
+    paths-ignore:
+      - '*.md'
+      - '.okf/**'
+      - 'editors/**'
+      - 'LICENSE'
   pull_request:
+    paths-ignore:
+      - '*.md'
+      - '.okf/**'
+      - 'editors/**'
+      - 'LICENSE'
+  workflow_dispatch:
   workflow_call:
+
+# A newer push to the same ref replaces the run still going for the older one.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
-  tests:
-    runs-on: ${{ matrix.os.runner }}
+  # Decides whether the suite runs, and where the macOS jobs run. One job per system, never one
+  # per PHP: every PHP of a system runs inside its job.
+  #
+  # Where a macOS job runs is a repository or organization variable holding a runner label:
+  #   RUNNER_MACOS_15, RUNNER_MACOS_26, RUNNER_MACOS_27
+  # A self-hosted runner serves one organization, so this one needs runners and variables of its
+  # own. Unset, Sequoia and Tahoe run on GitHub's own runners. GitHub has no macOS 27 runner, so
+  # that job runs only where RUNNER_MACOS_27 names one. Pull requests always stay on GitHub's
+  # runners. The Linux jobs run on GitHub's runners.
+  plan:
+    name: Plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      actions: read
+    outputs:
+      run: ${{ steps.plan.outputs.run }}
+      macos: ${{ steps.plan.outputs.macos }}
+    steps:
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          DEVELOPMENT_BRANCH: ${{ github.event.repository.default_branch }}
+          SEQUOIA: ${{ github.event_name != 'pull_request' && vars.RUNNER_MACOS_15 || 'macos-15' }}
+          TAHOE: ${{ github.event_name != 'pull_request' && vars.RUNNER_MACOS_26 || 'macos-26' }}
+          GOLDEN_GATE: ${{ github.event_name != 'pull_request' && vars.RUNNER_MACOS_27 || '' }}
+        run: |
+          # A commit is tested once. main reuses the development branch's result for this exact
+          # commit, and a tag (split.yml's call) reuses the development branch's or main's: only
+          # the latest push run of this workflow on that branch at this SHA, and only if it
+          # succeeded. Anything less runs the jobs.
+          branches=()
+          if [[ "$EVENT" == push && "$GITHUB_REF" == refs/heads/main && -n "$DEVELOPMENT_BRANCH" && "$DEVELOPMENT_BRANCH" != main ]]; then
+            branches=("$DEVELOPMENT_BRANCH")
+          elif [[ "$EVENT" == push && "$GITHUB_REF" == refs/tags/* ]]; then
+            [[ -z "$DEVELOPMENT_BRANCH" || "$DEVELOPMENT_BRANCH" == main ]] || branches+=("$DEVELOPMENT_BRANCH")
+            branches+=(main)
+          fi
+          for branch in "${branches[@]}"; do
+            if ! url=$(gh api --method GET "repos/$GITHUB_REPOSITORY/actions/workflows/tests.yml/runs" \
+              -f branch="$branch" -f head_sha="$GITHUB_SHA" -f event=push -f per_page=1 \
+              --jq '.workflow_runs[0] | select(.status == "completed" and .conclusion == "success") | .html_url // empty'); then
+              echo "::warning::Could not verify the run on $branch. Running the jobs."
+              break
+            fi
+            if [[ -n "$url" ]]; then
+              echo "Reusing [successful tests]($url) on \`$branch\` for \`$GITHUB_SHA\`." >> "$GITHUB_STEP_SUMMARY"
+              echo "run=false" >> "$GITHUB_OUTPUT"
+              echo "macos=[]" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            echo "No successful run on $branch for $GITHUB_SHA."
+          done
 
+          # Sequoia runs every PHP. Tahoe and Golden Gate each run one thread-safe PHP, which
+          # takes the process route and the thread route, the two parts of the suite the system
+          # itself carries out.
+          macos=$(jq -nc --arg sequoia "$SEQUOIA" --arg tahoe "$TAHOE" --arg golden_gate "$GOLDEN_GATE" '[
+            {macos: "Sequoia", runner: $sequoia, cells: "8.4:nts 8.4:zts 8.5:nts 8.5:zts 8.6:nts 8.6:zts"},
+            {macos: "Tahoe", runner: $tahoe, cells: "8.6:zts"},
+            {macos: "Golden Gate", runner: $golden_gate, cells: "8.4:zts"}
+          ] | map(select(.runner != ""))')
+          echo "run=true" >> "$GITHUB_OUTPUT"
+          echo "macos=$macos" >> "$GITHUB_OUTPUT"
+          if [[ -z "$GOLDEN_GATE" ]]; then
+            echo "No runner is named for macOS 27 (RUNNER_MACOS_27): Golden Gate is not tested in this run." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  macos:
+    name: ${{ matrix.job.macos }}
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ${{ matrix.job.runner }}
+    # Six PHPs take about a minute and a half once their kegs are there; a runner that has to
+    # install them first takes several more.
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        os:
-          - { name: macos, runner: macos-latest, waiter: kqueue }
-          - { name: linux arm64, runner: ubuntu-24.04-arm, waiter: epoll }
-          - { name: linux x86, runner: ubuntu-latest, waiter: epoll }
-        php: ['8.4', '8.5']
-        ts: [nts, zts]
-        # Security floor (composer.json "php": "~8.4.27||^8.5.12"): each line's lowest patched release.
-        include:
-          - php: '8.4'
-            min: '8.4.27'
-          - php: '8.5'
-            min: '8.5.12'
-
-    name: ${{ matrix.os.name }} ${{ matrix.php }} ${{ matrix.ts == 'zts' && 'ZTS' || 'NTS' }}
-
+        job: ${{ fromJSON(needs.plan.outputs.macos) }}
     steps:
       - uses: actions/checkout@v5
 
-      - uses: shivammathur/setup-php@v2
-        with:
-          php-version: ${{ matrix.php }}
-          coverage: none
-          # PIE builds the platform's loop waiter below.
-          tools: pie
-        env:
-          phpts: ${{ matrix.ts == 'zts' && 'ts' || 'nts' }}
-          # the newest patch of the line, never a cached older build
-          update: true
+      - name: Run the suite on each PHP
+        run: bash .github/scripts/cells.sh "${{ matrix.job.cells }}"
 
-      - name: Refuse a PHP below the patched floor, or of the wrong thread safety
-        env:
-          PHP_FLOOR: ${{ matrix.min }}
-          PHP_ZTS: ${{ matrix.ts == 'zts' && '1' || '0' }}
-        run: |
-          php -r 'if (version_compare(PHP_VERSION, getenv("PHP_FLOOR"), "<")) { fwrite(STDERR, "PHP ".PHP_VERSION." is below the patched floor ".getenv("PHP_FLOOR").PHP_EOL); exit(1); }
-            if ((int) PHP_ZTS !== (int) getenv("PHP_ZTS")) { fwrite(STDERR, "PHP ".PHP_VERSION." is ".(PHP_ZTS ? "ZTS" : "NTS").", the cell asked for the other".PHP_EOL); exit(1); }
-            echo "PHP ", PHP_VERSION, PHP_ZTS ? " ZTS" : " NTS", " on ", php_uname("m"), PHP_EOL;'
+  # The nine systems the apt repository publishes for: each release on each CPU, in the release's
+  # own container. 32 is 32-bit ARMv7, which runs on the arm64 runner.
+  linux:
+    name: ${{ matrix.release.name }} ${{ matrix.cpu.name }}
+    needs: plan
+    if: needs.plan.outputs.run == 'true'
+    runs-on: ${{ matrix.cpu.runner }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        release:
+          - { name: Trixie, image: 'debian:trixie' }
+          - { name: Noble, image: 'ubuntu:noble' }
+          - { name: Resolute, image: 'ubuntu:resolute' }
+        cpu:
+          - { name: x86, platform: linux/amd64, runner: ubuntu-24.04 }
+          - { name: Arm64, platform: linux/arm64, runner: ubuntu-24.04-arm }
+          - { name: '32', platform: linux/arm/v7, runner: ubuntu-24.04-arm }
+    steps:
+      - uses: actions/checkout@v5
 
-      # The menu loop test waits on the loop waiter's descriptor: epoll on Linux, kqueue on macOS.
-      - name: Build and enable ext-${{ matrix.os.waiter }}
-        # Homebrew's ZTS php-config answers --php-binary with NONE, and PIE on macOS takes only
-        # --with-php-config: a wrapper answers that one question and hands the rest to the real one.
+      # An arm64 CPU that also runs 32-bit ARM code needs nothing; one that does not gets an emulator.
+      - name: Make 32-bit ARM containers runnable
+        if: matrix.cpu.platform == 'linux/arm/v7'
         run: |
-          PHP_CONFIG="$(command -v php-config)"
-          if [ "$("$PHP_CONFIG" --php-binary)" = NONE ]; then
-            printf '#!/bin/sh\n[ "$1" = --php-binary ] && { echo "%s"; exit 0; }\nexec "%s" "$@"\n' "$(command -v php)" "$PHP_CONFIG" > "$RUNNER_TEMP/php-config"
-            chmod +x "$RUNNER_TEMP/php-config"
-            PHP_CONFIG="$RUNNER_TEMP/php-config"
+          if ! docker run --rm --platform linux/arm/v7 debian:trixie true; then
+            docker run --rm --privileged tonistiigi/binfmt --install arm
+            docker run --rm --platform linux/arm/v7 debian:trixie true
           fi
-          # Homebrew's PHP is the runner user's to write; the Linux PHP is root's.
-          ${{ runner.os == 'Linux' && 'sudo ' || '' }}pie install --with-php-config="$PHP_CONFIG" php-io-extensions/${{ matrix.os.waiter }}
 
-      # Without it the loop waiter falls back to select, which has no descriptor.
-      - name: Require ext-${{ matrix.os.waiter }}
-        env:
-          WAITER: ${{ matrix.os.waiter }}
-        run: php -r '$ext = getenv("WAITER"); if (! extension_loaded($ext)) { fwrite(STDERR, "ext-{$ext} is not loaded".PHP_EOL); exit(1); } echo "ext-{$ext} ", phpversion($ext), PHP_EOL;'
-
-      # Test-only: the suite holds and reads memory with ext-posi. The package does not use it.
-      - name: Build and enable ext-posi
+      - name: Run the suite on each PHP
         run: |
-          PHP_CONFIG="$(command -v php-config)"
-          [ -x "$RUNNER_TEMP/php-config" ] && PHP_CONFIG="$RUNNER_TEMP/php-config"
-          ${{ runner.os == 'Linux' && 'sudo ' || '' }}pie install --with-php-config="$PHP_CONFIG" php-io-extensions/posi
-          php --ri posi
+          mkdir -p "$RUNNER_TEMP/cells"
+          docker run --rm --platform "${{ matrix.cpu.platform }}" \
+            -v "$GITHUB_WORKSPACE:/src:ro" -v "$RUNNER_TEMP/cells:/cells" \
+            "${{ matrix.release.image }}" bash /src/.github/scripts/linux-cells.sh "8.4 8.5 8.6"
 
-      - name: Install Composer dependencies
-        run: composer update --prefer-stable --no-interaction --no-progress
+      - name: Report each PHP
+        if: ${{ !cancelled() }}
+        run: |
+          if [[ -f "$RUNNER_TEMP/cells/summary.md" ]]; then
+            cat "$RUNNER_TEMP/cells/summary.md" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
-      - name: Execute tests
-        run: vendor/bin/pest
+  # One verdict for whoever needs this workflow, split.yml above all: it succeeds only when this
+  # commit's suite passed on every system here, or passed before and was reused. A cancelled run
+  # stays cancelled.
+  result:
+    name: Result
+    needs: [plan, macos, linux]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - env:
+          PLAN: ${{ needs.plan.result }}
+          RUN: ${{ needs.plan.outputs.run }}
+          MACOS: ${{ needs.macos.result }}
+          LINUX: ${{ needs.linux.result }}
+        run: |
+          expected=success
+          if [[ "$RUN" == false ]]; then
+            expected=skipped
+          fi
+          echo "plan: $PLAN, suite ran: ${RUN:-unknown}, macOS: $MACOS, Linux: $LINUX"
+          [[ "$PLAN" == success && "$MACOS" == "$expected" && "$LINUX" == "$expected" ]]

@@ -10,6 +10,7 @@ use Surface\Contracts\Toolkits\UI\TKFlow;
 use Surface\Contracts\Toolkits\UI\TKGrid;
 use Surface\Contracts\Toolkits\UI\TKFixed;
 use Surface\Contracts\Toolkits\UI\TKOverlay;
+use Surface\Contracts\Toolkits\UI\TKScrollBar;
 use Surface\Contracts\Toolkits\UI\TKScrollView;
 use Surface\Contracts\Toolkits\UI\TKSplitView;
 use Surface\Contracts\Toolkits\UI\TKTabView;
@@ -22,6 +23,7 @@ use Surface\Contracts\Toolkits\UI\TKCheckbox;
 use Surface\Contracts\Toolkits\UI\TKToggle;
 use Surface\Contracts\Toolkits\UI\TKToggleButton;
 use Surface\Contracts\Toolkits\UI\TKSegmentedControl;
+use Surface\Contracts\Toolkits\UI\TKRadioGroup;
 use Surface\Contracts\Toolkits\UI\TKDropdown;
 use Surface\Contracts\Toolkits\UI\TKComboBox;
 use Surface\Contracts\Toolkits\UI\TKDatepicker;
@@ -78,6 +80,7 @@ class TestToolkitBridge extends ToolkitLibraryConnectionBridge
             ->registerPrimitive(TKFixed::class, TestFixed::class)
             ->registerPrimitive(TKOverlay::class, TestOverlay::class)
             ->registerPrimitive(TKScrollView::class, TestScrollView::class)
+            ->registerPrimitive(TKScrollBar::class, TestScrollBar::class)
             ->registerPrimitive(TKSplitView::class, TestSplitView::class)
             ->registerPrimitive(TKTabView::class, TestTabView::class)
             ->registerPrimitive(TKLabel::class, TestLabel::class)
@@ -89,6 +92,7 @@ class TestToolkitBridge extends ToolkitLibraryConnectionBridge
             ->registerPrimitive(TKToggle::class, TestToggle::class)
             ->registerPrimitive(TKToggleButton::class, TestToggleButton::class)
             ->registerPrimitive(TKSegmentedControl::class, TestSegmentedControl::class)
+            ->registerPrimitive(TKRadioGroup::class, TestRadioGroup::class)
             ->registerPrimitive(TKDropdown::class, TestDropdown::class)
             ->registerPrimitive(TKComboBox::class, TestComboBox::class)
             ->registerPrimitive(TKDatepicker::class, TestDatepicker::class)

@@ -63,7 +63,7 @@ it('hands each painter that takes shaders the sets config names, whole or lazily
         ->and($painter->unloaded($sets->set('effects')))->toBe(['image']);
 
     $buffer = new CommandBuffer();
-    $buffer->fillRect(0.0, 0.0, 8.0, 8.0, 0xFFFF0000);
+    $buffer->fillRect(0.0, 0.0, 8.0, 8.0, 0xFF << 24 | 0xFF0000);
     $buffer->finish();
 
     expect(testLoop()->await($routed->submit($buffer))->ok)->toBeTrue()

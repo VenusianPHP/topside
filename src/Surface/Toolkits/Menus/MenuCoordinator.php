@@ -11,7 +11,11 @@ use Surface\Toolkits\Views\Component;
 use Surface\Contracts\Toolkits\Menus\NativeMenuBar;
 use Surface\Contracts\Toolkits\Menus\StandardKind;
 use Surface\Contracts\Toolkits\Exceptions\MenuException;
+use Surface\Toolkits\UI\TKPrimitive as Primitive;
+use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\Mail\QuitRequested;
+use Surface\Contracts\Toolkits\Mail\Menus\MenuMail;
+use Surface\Contracts\Toolkits\Mail\Menus\ContextMenuClosed;
 use Surface\Contracts\Toolkits\Mail\Menus\MenuItemClicked;
 use Surface\Contracts\Toolkits\Mail\Menus\MenuItemToggled;
 use Surface\Contracts\Toolkits\Mail\Menus\MenuOptionChosen;
@@ -22,7 +26,8 @@ use Surface\Contracts\Toolkits\Mail\Menus\MenuOptionChosen;
  * Reads default and aliased menu bars from FrameworkCore $app['config'],
  * resolves per-window menu bars in four layered steps (window -> route -> page -> view),
  * handles macOS focus-swapping + unfocused default fallback vs Linux per-window bars,
- * and delivers mail-only menu actions.
+ * and delivers mail-only menu actions. It keeps the context menu that is open as well, whose items
+ * post the same mail.
  */
 class MenuCoordinator
 {
@@ -51,6 +56,12 @@ class MenuCoordinator
     protected ?string $shownWindow = null;
 
     protected bool $showingUnfocused = false;
+
+    /** The context menu that is open, or about to be. */
+    protected ?ContextMenu $contextMenu = null;
+
+    /** @var array<string, true> the reasons a context menu was refused for that have been logged */
+    protected array $refusedContextMenus = [];
 
     public function __construct(
         protected FrameworkCore $app,
@@ -306,58 +317,136 @@ class MenuCoordinator
             return;
         }
 
-        $node = $bar->findById($id);
-        if (is_null($node) || !$this->isNodeEnabled($bar, $id)) {
-            return;
+        $mail = $this->chosen($bar, $window, $id, $value);
+
+        if ($mail instanceof MenuItemToggled) {
+            $this->updateBarState($window, $bar->withToggleState($mail->id, $mail->checked));
+        } elseif ($mail instanceof MenuOptionChosen) {
+            $this->updateBarState($window, $bar->withChoiceState($mail->id, $mail->option));
         }
 
-        if ($node instanceof About) {
-            if (!is_null($window) && isset($this->windows[$window])) {
-                $this->bridge->api()->showAboutPanel($this->windows[$window]['kit']->window(), $node->name, $node->version);
+        if (!is_null($mail)) {
+            $this->mailbox->post($mail);
+        }
+    }
+
+    /**
+     * Has the toolkit open a context menu, and answers it once it has closed. One is open at a time, over
+     * all the toolkit's windows: the one before closes, answered with nothing chosen.
+     */
+    public function openContextMenu(ContextMenu $menu): void
+    {
+        $before = $this->contextMenu;
+        $this->contextMenu = null;
+        $refusal = match (true) {
+            $menu->on->isRemoved() => 'the primitive has been removed',
+            !$menu->hasItems($this->mac) => 'it has no item to show',
+            default => null,
+        };
+
+        if (!is_null($before)) {
+            $this->bridge->api()->closeContextMenu();
+        }
+
+        if (is_null($refusal)) {
+            $this->contextMenu = $menu;
+            $opened = $this->bridge->api()->showContextMenu($menu->on, $menu->menu, $menu->x, $menu->y, function (?string $id, ?string $option = null) use ($menu): void {
+                // One that was replaced, or whose primitive went, has been dealt with already.
+                if ($this->contextMenu === $menu) {
+                    $this->contextMenu = null;
+                    $this->answerContextMenu($menu, $id, $option);
+                }
+            });
+
+            if (!$opened) {
+                $this->contextMenu = null;
+                $refusal = 'the toolkit has none';
             }
-            $this->mailbox->post(new MenuItemClicked($window ?? '', $node->id));
-
-            return;
         }
 
-        if ($node instanceof StandardItem) {
-            if ($node->standard === StandardKind::QUIT) {
-                $this->mailbox->post(new QuitRequested($window));
-
-                return;
-            }
-
-            $this->mailbox->post(new MenuItemClicked($window ?? '', $node->id));
-
-            return;
+        if (!is_null($before)) {
+            $this->answerContextMenu($before);
         }
 
-        if ($node instanceof Item) {
-            $this->mailbox->post(new MenuItemClicked($window ?? '', $node->id));
+        if (!is_null($refusal)) {
+            $this->refuseContextMenu($menu, $refusal);
+        }
+    }
 
-            return;
+    /**
+     * Closes the context menu open on a primitive that is being removed. Nothing is said: the program did it.
+     */
+    public function dropContextMenu(TKPrimitive $on): void
+    {
+        if ($this->contextMenu?->on === $on) {
+            $this->contextMenu = null;
+            $this->bridge->api()->closeContextMenu();
+        }
+    }
+
+    /**
+     * Logs why a context menu did not open, each reason once, since a person may click as often as they
+     * like, and answers it with nothing chosen.
+     */
+    protected function refuseContextMenu(ContextMenu $menu, string $refusal): void
+    {
+        if (!isset($this->refusedContextMenus[$refusal])) {
+            $this->refusedContextMenus[$refusal] = true;
+            $this->bridge->logFailure("Toolkit [{$this->bridge->toolkit()}] opened no context menu on [{$menu->on->path()}]: {$refusal}.");
         }
 
-        if ($node instanceof Toggle) {
-            $checked = is_bool($value) ? $value : !$node->checked;
-            $updated = $bar->withToggleState($node->id, $checked);
+        $this->answerContextMenu($menu);
+    }
 
-            $this->updateBarState($window, $updated);
-            $this->mailbox->post(new MenuItemToggled($window ?? '', $node->id, $checked));
+    /**
+     * Posts the mail of the item chosen and then that the menu closed, and tells who asked for it.
+     */
+    protected function answerContextMenu(ContextMenu $menu, ?string $id = null, ?string $option = null): void
+    {
+        $window = $menu->kit->name();
 
-            return;
+        // Opened again on the same primitive, it is the new menu that has the buttons held on it.
+        if ($menu->on instanceof Primitive && !$menu->on->isRemoved() && ($this->contextMenu?->on !== $menu->on)) {
+            $menu->on->contextMenuEnded($menu->x, $menu->y);
         }
 
-        if ($node instanceof Choice) {
-            if (!is_string($value) || !array_key_exists($value, $node->options)) {
-                return;
-            }
+        $mail = is_null($id) ? null : $this->chosen(MenuBar::make($menu->menu), $window, $id, $option);
 
-            $updated = $bar->withChoiceState($node->id, $value);
-
-            $this->updateBarState($window, $updated);
-            $this->mailbox->post(new MenuOptionChosen($window ?? '', $node->id, $value));
+        if (!is_null($mail)) {
+            $this->mailbox->post($mail);
         }
+
+        $closed = new ContextMenuClosed($window, $menu->on->path(), $menu->on->uuid(), is_null($mail) ? null : $id, match (true) {
+            $mail instanceof MenuItemToggled => $mail->checked,
+            $mail instanceof MenuOptionChosen => $mail->option,
+            default => null,
+        });
+        $this->mailbox->post($closed);
+
+        if (!is_null($menu->answered)) {
+            ($menu->answered)($closed);
+        }
+    }
+
+    /**
+     * The mail an activated item posts, and the about panel for one that shows it. Null for an item that is
+     * not there, is disabled, or was given an option it does not have.
+     */
+    protected function chosen(MenuBar $bar, ?string $window, string $id, bool|string|null $value): MenuMail|QuitRequested|null
+    {
+        $node = $this->isNodeEnabled($bar, $id) ? $bar->findById($id) : null;
+
+        if ($node instanceof About && isset($this->windows[$window ?? ''])) {
+            $this->bridge->api()->showAboutPanel($this->windows[$window]['kit']->window(), $node->name, $node->version);
+        }
+
+        return match (true) {
+            $node instanceof StandardItem && $node->standard === StandardKind::QUIT => new QuitRequested($window),
+            $node instanceof About, $node instanceof StandardItem, $node instanceof Item => new MenuItemClicked($window ?? '', $node->id),
+            $node instanceof Toggle => new MenuItemToggled($window ?? '', $node->id, is_bool($value) ? $value : !$node->checked),
+            $node instanceof Choice && is_string($value) && array_key_exists($value, $node->options) => new MenuOptionChosen($window ?? '', $node->id, $value),
+            default => null,
+        };
     }
 
     protected function recompute(string $name): void

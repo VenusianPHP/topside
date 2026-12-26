@@ -123,6 +123,22 @@ abstract class Element
     }
 
     /**
+     * The view's width over its height, kept by the toolkit's layout: a number (1.78), or two
+     * numbers as "16:9" or "16/9". Least and most sizes win where they disagree with it.
+     */
+    public function aspectRatio(float|int|string|null $ratio): static
+    {
+        if (is_string($ratio)) {
+            $parts = preg_split('/[:\/]/', $ratio);
+            $ratio = count($parts) === 2 && (float) $parts[1] > 0.0 ? (float) $parts[0] / (float) $parts[1] : (float) $ratio;
+        }
+
+        $this->style = $this->style()->withAspectRatio(is_null($ratio) || (float) $ratio <= 0.0 ? null : (float) $ratio);
+
+        return $this;
+    }
+
+    /**
      * @param Insets|string|array<int, int|float|string>|int|null $margin
      */
     public function margin(Insets|string|array|int|null $margin): static
@@ -235,6 +251,49 @@ abstract class Element
         return $this;
     }
 
+    /**
+     * Files and folders from another application were dropped on the element. It accepts them while it has
+     * this handler; the three below hear the drag before its drop.
+     *
+     * @param Closure(list<string>, float, float): void $handler called with the paths in the order the system gave them, and the position in points
+     */
+    public function onDrop(Closure $handler): static
+    {
+        $this->handlers['drop'] = $handler;
+
+        return $this;
+    }
+
+    /**
+     * @param Closure(float, float, ?int): void $handler called with the position in points and how many files the drag carries, null when it is not known yet
+     */
+    public function onDragEnter(Closure $handler): static
+    {
+        $this->handlers['dragEnter'] = $handler;
+
+        return $this;
+    }
+
+    /**
+     * @param Closure(float, float, ?int): void $handler called with the position in points and how many files the drag carries, null when it is not known yet
+     */
+    public function onDragMove(Closure $handler): static
+    {
+        $this->handlers['dragMove'] = $handler;
+
+        return $this;
+    }
+
+    /**
+     * @param Closure(): void $handler called as the drag goes off the element, or ends with nothing dropped
+     */
+    public function onDragLeave(Closure $handler): static
+    {
+        $this->handlers['dragLeave'] = $handler;
+
+        return $this;
+    }
+
     public function with(?Element ...$children): static
     {
         array_push($this->children, ...array_values($children));
@@ -263,6 +322,11 @@ abstract class Element
         return static::class === $other::class;
     }
 
+    /**
+     * Called after apply(), once the primitive's children are the ones described: for what depends on them.
+     */
+    public function completed(TKPrimitive $primitive, ?self $before): void {}
+
     public function apply(TKPrimitive $primitive, ?self $before): void
     {
         $style = $this->style();
@@ -270,12 +334,23 @@ abstract class Element
             $primitive->setStyle($style);
         }
 
-        if (is_null($before) || $before->visible !== $this->visible) {
+        if (is_null($before)) {
+            // A view built hidden was never on show: it is hidden at once, with no transition out.
+            // One built visible plays its appear once its content is built (Mounter).
+            if (!$this->visible) {
+                $primitive->hideAtOnce();
+            }
+        } elseif ($before->visible !== $this->visible) {
             $primitive->setVisible($this->visible);
         }
 
         if (is_null($before) || $before->enabled !== $this->enabled) {
             $primitive->setEnabled($this->enabled);
+        }
+
+        $accepts = isset($this->handlers['drop']);
+        if (is_null($before) || isset($before->handlers['drop']) !== $accepts) {
+            $primitive->acceptFiles($accepts);
         }
 
         if ($primitive instanceof TKPrimitiveGroup) {

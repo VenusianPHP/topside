@@ -17,4 +17,11 @@ interface TKLabel extends TKPrimitive
      * @param list<TextRun> $runs
      */
     public function setRuns(array $runs): static;
+
+    public function truncated(): bool;
+
+    /**
+     * Whether text too long for the label's width is cut to one line that ends in an ellipsis.
+     */
+    public function setTruncated(bool $truncated): static;
 }

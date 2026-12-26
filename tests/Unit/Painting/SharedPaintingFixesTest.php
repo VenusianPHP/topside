@@ -135,8 +135,8 @@ it('flattens a curve within a tenth of a unit before dashing it', function () {
 
 it('lays a repeating linear gradient out over the periods a region reaches', function () {
     $gradient = new LinearGradient(0.0, 0.0, 10.0, 0.0, [
-        new ColorStop(0.0, 0xFFFF0000),
-        new ColorStop(1.0, 0xFF0000FF),
+        new ColorStop(0.0, 0xFF << 24 | 0xFF0000),
+        new ColorStop(1.0, 0xFF << 24 | 0x0000FF),
     ], Spread::REPEAT);
 
     expect(GradientSpreader::linearPeriods($gradient, new Rect(-5.0, 0.0, 30.0, 10.0)))->toBe([-1, 3]);
@@ -146,29 +146,29 @@ it('lays a repeating linear gradient out over the periods a region reaches', fun
     expect($padded->spread)->toBe(Spread::PAD)
         ->and([$padded->x0, $padded->x1])->toBe([-10.0, 30.0])
         ->and(array_map(fn(ColorStop $s) => [$s->offset, $s->color], $padded->stops))->toBe([
-            [0.0, 0xFFFF0000], [0.25, 0xFF0000FF],
-            [0.25, 0xFFFF0000], [0.5, 0xFF0000FF],
-            [0.5, 0xFFFF0000], [0.75, 0xFF0000FF],
-            [0.75, 0xFFFF0000], [1.0, 0xFF0000FF],
+            [0.0, 0xFF << 24 | 0xFF0000], [0.25, 0xFF << 24 | 0x0000FF],
+            [0.25, 0xFF << 24 | 0xFF0000], [0.5, 0xFF << 24 | 0x0000FF],
+            [0.5, 0xFF << 24 | 0xFF0000], [0.75, 0xFF << 24 | 0x0000FF],
+            [0.75, 0xFF << 24 | 0xFF0000], [1.0, 0xFF << 24 | 0x0000FF],
         ]);
 });
 
 it('mirrors odd periods of a reflecting gradient and holds the edge colours to each period', function () {
     $stops = GradientSpreader::stops([
-        new ColorStop(0.25, 0xFFFF0000),
-        new ColorStop(0.75, 0xFF0000FF),
+        new ColorStop(0.25, 0xFF << 24 | 0xFF0000),
+        new ColorStop(0.75, 0xFF << 24 | 0x0000FF),
     ], Spread::REFLECT, 0, 2);
 
     expect(array_map(fn(ColorStop $s) => [$s->offset, $s->color], $stops))->toBe([
-        [0.0, 0xFFFF0000], [0.125, 0xFFFF0000], [0.375, 0xFF0000FF], [0.5, 0xFF0000FF],
-        [0.5, 0xFF0000FF], [0.625, 0xFF0000FF], [0.875, 0xFFFF0000], [1.0, 0xFFFF0000],
+        [0.0, 0xFF << 24 | 0xFF0000], [0.125, 0xFF << 24 | 0xFF0000], [0.375, 0xFF << 24 | 0x0000FF], [0.5, 0xFF << 24 | 0x0000FF],
+        [0.5, 0xFF << 24 | 0x0000FF], [0.625, 0xFF << 24 | 0x0000FF], [0.875, 0xFF << 24 | 0xFF0000], [1.0, 0xFF << 24 | 0xFF0000],
     ]);
 });
 
 it('lays a repeating radial gradient out along its radius', function () {
     $gradient = new RadialGradient(0.0, 0.0, 10.0, 0.0, 0.0, 0.0, [
-        new ColorStop(0.0, 0xFFFF0000),
-        new ColorStop(1.0, 0xFF0000FF),
+        new ColorStop(0.0, 0xFF << 24 | 0xFF0000),
+        new ColorStop(1.0, 0xFF << 24 | 0x0000FF),
     ], Spread::REPEAT);
 
     expect(GradientSpreader::radialPeriods($gradient, new Rect(-30.0, -30.0, 60.0, 60.0)))->toBe([0, 5]);
@@ -267,8 +267,8 @@ it('hands a painter that cannot spread a gradient a padded one, kept per span of
     $painter = framedPainter();
     $painter->allowed_spreads = [Spread::PAD];
     $gradient = new LinearGradient(0.0, 0.0, 10.0, 0.0, [
-        new ColorStop(0.0, 0xFFFF0000),
-        new ColorStop(1.0, 0xFF0000FF),
+        new ColorStop(0.0, 0xFF << 24 | 0xFF0000),
+        new ColorStop(1.0, 0xFF << 24 | 0x0000FF),
     ], Spread::REFLECT);
 
     $painter->fillRect(0.0, 0.0, 100.0, 80.0, $gradient);
@@ -293,13 +293,13 @@ it('dashes the path for a painter whose library cannot dash, or cannot shift its
     $dashed = new Stroke(2.0, dashes: [10.0, 5.0]);
     $shifted = new Stroke(2.0, dashes: [10.0, 5.0], dash_offset: 3.0);
 
-    $painter->stroke($line, $shifted, 0xFF000000);
+    $painter->stroke($line, $shifted, 0xFF << 24);
     expect($painter->calls[0]['stroke'])->toBe($shifted);
 
     $painter->dash_support = DashSupport::NO_OFFSET;
-    $painter->stroke($line, $dashed, 0xFF000000);
-    $painter->stroke($line, $shifted, 0xFF000000);
-    $painter->stroke($line, $shifted, 0xFF000000);
+    $painter->stroke($line, $dashed, 0xFF << 24);
+    $painter->stroke($line, $shifted, 0xFF << 24);
+    $painter->stroke($line, $shifted, 0xFF << 24);
 
     expect($painter->calls[1]['stroke'])->toBe($dashed)
         ->and($painter->calls[2]['stroke']->dashes)->toBe([])
@@ -308,14 +308,14 @@ it('dashes the path for a painter whose library cannot dash, or cannot shift its
         ->and($painter->calls[3]['path'])->toBe($painter->calls[2]['path']);
 
     $painter->dash_support = DashSupport::NONE;
-    $painter->stroke($line, $dashed, 0xFF000000);
+    $painter->stroke($line, $dashed, 0xFF << 24);
 
     expect($painter->calls[4]['stroke']->dashes)->toBe([]);
 });
 
 it('records whether a buffer paints its whole clip, through nesting and transport', function () {
     $inner = new CommandBuffer();
-    $inner->paint(0xFFFF0000);
+    $inner->paint(0xFF << 24 | 0xFF0000);
     $inner->finish();
 
     $outer = new CommandBuffer();
@@ -323,7 +323,7 @@ it('records whether a buffer paints its whole clip, through nesting and transpor
     $outer->finish();
 
     $plain = new CommandBuffer();
-    $plain->fillRect(0.0, 0.0, 1.0, 1.0, 0xFF000000);
+    $plain->fillRect(0.0, 0.0, 1.0, 1.0, 0xFF << 24);
     $plain->finish();
 
     $exported = $outer->export();

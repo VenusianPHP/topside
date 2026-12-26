@@ -38,6 +38,13 @@ interface TKPrimitiveGroup extends TKPrimitive
     public function segmentedControl(string $name, array $segments = [], int $selected = 0): TKSegmentedControl;
 
     /**
+     * Labelled options with exactly one selected, one under the other or, horizontal, side by side.
+     *
+     * @param list<string> $options
+     */
+    public function radioGroup(string $name, array $options = [], int $selected = 0, bool $horizontal = false): TKRadioGroup;
+
+    /**
      * @param list<string> $options
      */
     public function dropdown(string $name, array $options = [], int $selected = 0): TKDropdown;
@@ -63,12 +70,19 @@ interface TKPrimitiveGroup extends TKPrimitive
 
     public function scrollView(string $name, bool $horizontal = false, bool $vertical = true): TKScrollView;
 
+    /**
+     * A scroll bar on its own, for something that scrolls what it draws itself. Its numbers are in the unit
+     * the view counts in; see TKScrollBar for what each means.
+     */
+    public function scrollBar(string $name, bool $horizontal = false, float $maximum = 0.0, float $page = 0.0, float $value = 0.0): TKScrollBar;
+
     public function splitView(string $name, bool $horizontal = true, float $position = 0.5): TKSplitView;
 
     /**
      * @param list<string> $titles
+     * @param bool $managed whether its tabs are opened, closed and moved, each with a Tab in place of an entry in $titles
      */
-    public function tabView(string $name, array $titles = [], int $selected = 0): TKTabView;
+    public function tabView(string $name, array $titles = [], int $selected = 0, bool $managed = false): TKTabView;
 
     public function grid(string $name, int $columns = 2, int $spacing = 0): TKGrid;
 

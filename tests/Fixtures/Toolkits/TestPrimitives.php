@@ -3,12 +3,21 @@
 namespace Venusian\Topside\Tests\Fixtures\Toolkits;
 
 use DateTimeImmutable;
+use Surface\Contracts\Toolkits\UI\ButtonRole;
+use Surface\Contracts\Toolkits\UI\ButtonStyle;
+use Surface\Contracts\Toolkits\UI\IconPosition;
+use Surface\Contracts\Toolkits\UI\ImageScaling;
+use Surface\Contracts\Toolkits\UI\Justify;
+use Surface\Contracts\Toolkits\UI\Tab;
+use Surface\Contracts\Toolkits\UI\TextMotion;
+use Surface\Contracts\Toolkits\UI\TextCommand;
 use Surface\Toolkits\UI\TKColumn;
 use Surface\Toolkits\UI\TKRow;
 use Surface\Toolkits\UI\TKFlow;
 use Surface\Toolkits\UI\TKGrid;
 use Surface\Toolkits\UI\TKFixed;
 use Surface\Toolkits\UI\TKOverlay;
+use Surface\Toolkits\UI\TKScrollBar;
 use Surface\Toolkits\UI\TKScrollView;
 use Surface\Toolkits\UI\TKSplitView;
 use Surface\Toolkits\UI\TKTabView;
@@ -21,6 +30,7 @@ use Surface\Toolkits\UI\TKCheckbox;
 use Surface\Toolkits\UI\TKToggle;
 use Surface\Toolkits\UI\TKToggleButton;
 use Surface\Toolkits\UI\TKSegmentedControl;
+use Surface\Toolkits\UI\TKRadioGroup;
 use Surface\Toolkits\UI\TKDropdown;
 use Surface\Toolkits\UI\TKComboBox;
 use Surface\Toolkits\UI\TKDatepicker;
@@ -41,6 +51,9 @@ use Surface\Toolkits\UI\TKSpacer;
 use Surface\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\Insets;
 use Surface\Drawing\ShaderSurface;
+use Surface\Contracts\Input\Key;
+use Surface\Contracts\Input\Modifiers;
+use Surface\Contracts\Input\PointerButton;
 use Surface\Contracts\Drawing\NativeHandle;
 use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\PixelMemory;
@@ -57,6 +70,7 @@ class TestColumn extends TKColumn
     public function native(): object { return $this->node; }
     protected function bootstrapNative(): void { $this->node = (object) ['kind' => 'column', 'name' => $this->name]; }
     protected function applySpacing(int $spacing): void { $this->node->spacing = $spacing; }
+    protected function applyJustify(Justify $justify): void { $this->node->justify = $justify; }
     protected function applyPadding(Insets $padding): void { $this->node->padding = $padding; }
     protected function applyVisible(bool $visible): void { $this->node->visible = $visible; }
     protected function applyEnabled(bool $enabled): void { $this->node->enabled = $enabled; }
@@ -73,6 +87,8 @@ class TestRow extends TKRow
     public function native(): object { return $this->node; }
     protected function bootstrapNative(): void { $this->node = (object) ['kind' => 'row', 'name' => $this->name]; }
     protected function applySpacing(int $spacing): void { $this->node->spacing = $spacing; }
+    protected function applyHomogeneous(bool $homogeneous): void { $this->node->homogeneous = $homogeneous; }
+    protected function applyJustify(Justify $justify): void { $this->node->justify = $justify; }
     protected function applyPadding(Insets $padding): void { $this->node->padding = $padding; }
     protected function applyVisible(bool $visible): void { $this->node->visible = $visible; }
     protected function applyEnabled(bool $enabled): void { $this->node->enabled = $enabled; }
@@ -151,7 +167,76 @@ class TestScrollView extends TKScrollView
     protected function detachChildNative(TKPrimitive $child): void {}
     protected function reorderChildNative(TKPrimitive $child, int $index): void {}
     protected function destroyNative(): void { $this->node->destroyed = true; }
+    protected function applySpacing(int $spacing): void { $this->node->spacing = $spacing; }
     public function simulateScroll(int $x, int $y, int $width, int $height): void { $this->scrolled($x, $y, $width, $height); }
+
+    /** Whether this library scrolls from code. */
+    public bool $takesOffset = true;
+
+    /** @var array{0: int, 1: int} the width and height of the content as laid out so far */
+    public array $extent = [0, 0];
+
+    /** @var array{0: int, 1: int}|null how much is seen once the layout is brought up to date; null for no change */
+    public ?array $shows = null;
+
+    /** @var list<array{0: int, 1: int}> each offset asked for */
+    public array $asked = [];
+
+    /** Goes as far as the content reaches, and reports the move as a library reports any. */
+    protected function applyOffset(int $x, int $y): ?array
+    {
+        if (!$this->takesOffset) {
+            return parent::applyOffset($x, $y);
+        }
+
+        $this->asked[] = [$x, $y];
+        [$width, $height] = $this->shows ?? $this->viewport;
+        $this->scrolled(
+            max(0, min($x, $this->extent[0] - $width)),
+            max(0, min($y, $this->extent[1] - $height)),
+            $width,
+            $height,
+        );
+
+        return $this->offset;
+    }
+}
+
+class TestScrollBar extends TKScrollBar
+{
+    public object $node;
+
+    /** Whether the library reports a change PHP makes as it does a person's. */
+    public bool $echoes = false;
+
+    /** @var list<array{0: string, 1: float, 2?: float}> each hook called, with what it was given */
+    public array $calls = [];
+
+    public function native(): object { return $this->node; }
+    protected function bootstrapNative(): void { $this->node = (object) ['kind' => 'scrollBar', 'active' => $this->scrolls()]; }
+    protected function applyValue(float $value): void
+    {
+        $this->calls[] = ['value', $value];
+
+        if ($this->echoes) {
+            $this->moved($value);
+        }
+    }
+    protected function applyRange(float $maximum, float $page): void
+    {
+        $this->calls[] = ['range', $maximum, $page];
+        $this->node->active = $this->isEnabled() && $this->scrolls();
+
+        if ($this->echoes) {
+            $this->moved($this->value);
+        }
+    }
+    protected function applyVisible(bool $visible): void { $this->node->visible = $visible; }
+    protected function applyEnabled(bool $enabled): void { $this->node->active = $enabled && $this->scrolls(); }
+    protected function destroyNative(): void { $this->node->destroyed = true; }
+    public function share(): float { return $this->proportion(); }
+    public function simulateMove(float $value): void { $this->moved($value); }
+    public function simulatePage(int $pages): void { $this->paged($pages); }
 }
 
 class TestSplitView extends TKSplitView
@@ -171,6 +256,39 @@ class TestSplitView extends TKSplitView
 class TestTabView extends TKTabView
 {
     public object $node;
+
+    /** Whether this library marks, closes and drags tabs. */
+    public static bool $managesTabs = true;
+
+    /** @var list<array{0: string, 1: Tab}> each page's name and tab, as it was shown */
+    public array $shownTabs = [];
+
+    /** @var list<array{0: string, 1: bool}> what it was told of closing and dragging */
+    public array $told = [];
+
+    protected function applyTab(TKPrimitive $page, Tab $tab): bool
+    {
+        if (self::$managesTabs) {
+            $this->shownTabs[] = [$page->name(), $tab];
+        }
+
+        return self::$managesTabs || parent::applyTab($page, $tab);
+    }
+    protected function applyClosable(bool $closable): bool
+    {
+        $this->told[] = ['closable', $closable];
+
+        return self::$managesTabs || parent::applyClosable($closable);
+    }
+    protected function applyReorderable(bool $reorderable): bool
+    {
+        $this->told[] = ['reorderable', $reorderable];
+
+        return self::$managesTabs || parent::applyReorderable($reorderable);
+    }
+    public function simulateSelect(int $index): void { $this->tabChanged($index); }
+    public function simulateClose(int $index): void { $this->closePressed($this->children()[$index]); }
+    public function simulateDrop(int $from, int $to): void { $this->tabDropped($this->children()[$from], $to); }
     public function native(): object { return $this->node; }
     protected function bootstrapNative(): void { $this->node = (object) ['kind' => 'tabView', 'name' => $this->name]; }
     protected function applyTitles(array $titles): void { $this->node->titles = $titles; }
@@ -189,6 +307,7 @@ class TestLabel extends TKLabel
     public function native(): object { return $this->node; }
     protected function bootstrapNative(): void { $this->node = (object) ['kind' => 'label', 'text' => $this->text]; }
     protected function applyText(string $text): void { $this->node->text = $text; }
+    protected function applyTruncated(bool $truncated): void { $this->node->truncated = $truncated; }
     protected function applyVisible(bool $visible): void { $this->node->visible = $visible; }
     protected function applyEnabled(bool $enabled): void { $this->node->enabled = $enabled; }
     protected function destroyNative(): void { $this->node->destroyed = true; }
@@ -200,6 +319,9 @@ class TestButton extends TKButton
     public function native(): object { return $this->node; }
     protected function bootstrapNative(): void { $this->node = (object) ['kind' => 'button', 'label' => $this->label]; }
     protected function applyLabel(string $label): void { $this->node->label = $label; }
+    protected function applyButtonStyle(ButtonStyle $style): void { $this->node->style = $style; }
+    protected function applyIcon(?string $symbol, ?string $file, IconPosition $position): void { $this->node->icon = [$symbol, $file, $position]; }
+    protected function applyRole(ButtonRole $role): void { $this->node->role = $role; }
     protected function applyVisible(bool $visible): void { $this->node->visible = $visible; }
     protected function applyEnabled(bool $enabled): void { $this->node->enabled = $enabled; }
     protected function destroyNative(): void { $this->node->destroyed = true; }
@@ -225,11 +347,15 @@ class TestTextInput extends TKTextInput
     protected function bootstrapNative(): void { $this->node = (object) ['kind' => 'textInput', 'value' => $this->value]; }
     protected function applyValue(string $value): void { $this->node->value = $value; }
     protected function applyPlaceholder(?string $placeholder): void { $this->node->placeholder = $placeholder; }
+    protected function applySecret(bool $secret): void { $this->node->secret = $secret; }
+    protected function applyBorderless(bool $borderless): void { $this->node->borderless = $borderless; }
+    protected function applySearch(bool $search): void { $this->node->search = $search; }
     protected function applyVisible(bool $visible): void { $this->node->visible = $visible; }
     protected function applyEnabled(bool $enabled): void { $this->node->enabled = $enabled; }
     protected function destroyNative(): void { $this->node->destroyed = true; }
     public function simulateChange(string $value): void { $this->changed($value); }
     public function simulateSubmit(string $value): void { $this->submitted($value); }
+    public function simulateFocus(bool $focused): void { $this->focusChanged($focused); }
 }
 
 class TestTextArea extends TKTextArea
@@ -292,6 +418,26 @@ class TestSegmentedControl extends TKSegmentedControl
     protected function destroyNative(): void { $this->node->destroyed = true; }
 }
 
+class TestRadioGroup extends TKRadioGroup
+{
+    public object $node;
+    public function native(): object { return $this->node; }
+    protected function bootstrapNative(): void { $this->node = (object) ['kind' => 'radioGroup', 'options' => $this->options, 'selected' => $this->selected]; }
+    protected function applyOptions(array $options): void { $this->node->options = $options; }
+    protected function applySelected(int $index): void { $this->node->selected = $index; }
+    protected function applyDisabledOptions(array $indexes): void { $this->node->disabledOptions = $indexes; }
+    protected function applyVisible(bool $visible): void { $this->node->visible = $visible; }
+    protected function applyEnabled(bool $enabled): void { $this->node->enabled = $enabled; }
+    protected function destroyNative(): void { $this->node->destroyed = true; }
+
+    /** The library shows the option as selected, then says so. */
+    public function simulateChoose(int $index): void
+    {
+        $this->node->selected = $index;
+        $this->chosen($index);
+    }
+}
+
 class TestDropdown extends TKDropdown
 {
     public object $node;
@@ -299,6 +445,7 @@ class TestDropdown extends TKDropdown
     protected function bootstrapNative(): void { $this->node = (object) ['kind' => 'dropdown']; }
     protected function applyOptions(array $options): void { $this->node->options = $options; }
     protected function applySelected(int $index): void { $this->node->selected = $index; }
+    protected function applyIcons(array $icons, bool $iconOnly): void { $this->node->icons = $icons; $this->node->iconOnly = $iconOnly; }
     protected function applyVisible(bool $visible): void { $this->node->visible = $visible; }
     protected function applyEnabled(bool $enabled): void { $this->node->enabled = $enabled; }
     protected function destroyNative(): void { $this->node->destroyed = true; }
@@ -377,6 +524,7 @@ class TestImage extends TKImage
     public function native(): object { return $this->node; }
     protected function bootstrapNative(): void { $this->node = (object) ['kind' => 'image']; }
     protected function applyFile(?string $file): void { $this->node->file = $file; }
+    protected function applyScaling(ImageScaling $scaling): void { $this->node->scaling = $scaling; }
     protected function applyVisible(bool $visible): void { $this->node->visible = $visible; }
     protected function applyEnabled(bool $enabled): void { $this->node->enabled = $enabled; }
     protected function destroyNative(): void { $this->node->destroyed = true; }
@@ -493,7 +641,8 @@ class TestSpacer extends TKSpacer
 /**
  * A canvas whose library is the test: it is in a window when told, has the size and scale it is
  * given, gives a shader surface a handle and a pixel surface neither, and has no creation switch for a
- * named graphics API but 'test'. It keeps the pixels its library is asked to show.
+ * named graphics API but 'test'. It keeps the pixels, the events to listen for and the areas its library
+ * is given, and reports a pointer's events when told.
  */
 class TestCanvas extends TKCanvas implements OutputsPixels
 {
@@ -507,6 +656,24 @@ class TestCanvas extends TKCanvas implements OutputsPixels
     public float $scale = 2.0;
     public bool $backs = true;
     public int $backed = 0;
+
+    /** @var list<list<\Surface\Contracts\Toolkits\UI\CanvasEvent>> each list of events its library was told to listen for */
+    public array $listened = [];
+
+    /** @var list<list<\Surface\Contracts\Toolkits\UI\CanvasCursor>> each list of cursor areas its library was given */
+    public array $appliedCursors = [];
+
+    /** @var list<list<\Surface\Contracts\Toolkits\UI\CanvasTooltip>> each list of tooltip areas its library was given */
+    public array $appliedTooltips = [];
+
+    /** @var list<bool> each time its library was told whether the canvas takes the focus */
+    public array $appliedFocusable = [];
+
+    /** @var list<bool> each time its library was asked to give the canvas the focus or take it back */
+    public array $focusAsked = [];
+
+    /** Whether its library gives the focus when asked. */
+    public bool $givesFocus = true;
 
     /** The format the widget states it shows pixels in; null for one that states none. */
     public ?PixelFormat $format = null;
@@ -545,6 +712,36 @@ class TestCanvas extends TKCanvas implements OutputsPixels
             default => new SurfaceBacking(),
         };
     }
+
+    protected function applyListening(array $events): void { $this->listened[] = $events; }
+    protected function applyCursors(array $cursors): void { $this->appliedCursors[] = $cursors; }
+    protected function applyTooltips(array $tooltips): void { $this->appliedTooltips[] = $tooltips; }
+
+    protected function applyFocusable(bool $focusable): void { $this->appliedFocusable[] = $focusable; }
+
+    protected function applyFocus(bool $focus): bool
+    {
+        $this->focusAsked[] = $focus;
+
+        if ($this->givesFocus) {
+            $this->focusChanged($focus);
+        }
+
+        return $this->givesFocus;
+    }
+
+    public function simulateFocus(bool $focused): void { $this->focusChanged($focused); }
+    public function simulateKeyPress(Key $key, Modifiers $modifiers = new Modifiers(), ?bool $repeat = null): bool { return $this->keyPressed($key, $modifiers, $repeat); }
+    public function simulateKeyRelease(Key $key, Modifiers $modifiers = new Modifiers()): bool { return $this->keyReleased($key, $modifiers); }
+    public function simulateText(string $text): bool { return $this->textCommitted($text); }
+    public function simulateCommand(TextCommand $command, ?TextMotion $motion = null): bool { return $this->textCommanded($command, $motion); }
+
+    public function simulatePress(PointerButton $button, float $x, float $y, int $clicks, Modifiers $modifiers): bool { return $this->pointerPressed($button, $x, $y, $clicks, $modifiers); }
+    public function simulateRelease(PointerButton $button, float $x, float $y, Modifiers $modifiers): bool { return $this->pointerReleased($button, $x, $y, $modifiers); }
+    public function simulateMove(float $x, float $y, Modifiers $modifiers): bool { return $this->pointerMoved($x, $y, $modifiers); }
+    public function simulateEnter(float $x, float $y, Modifiers $modifiers): bool { return $this->pointerEntered($x, $y, $modifiers); }
+    public function simulateLeave(float $x, float $y, Modifiers $modifiers): bool { return $this->pointerLeft($x, $y, $modifiers); }
+    public function simulateScroll(float $dx, float $dy, bool $precise, float $x, float $y, Modifiers $modifiers): bool { return $this->pointerScrolled($dx, $dy, $precise, $x, $y, $modifiers); }
 
     /** Puts the widget in a window at a size in pixels, as a layout pass would. */
     public function layOut(int $width, int $height): static

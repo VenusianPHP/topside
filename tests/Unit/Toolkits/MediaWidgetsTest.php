@@ -29,13 +29,14 @@ function mediaView(string $source): array
 <Column name="page">
     <Video name="film" :source="$source" controls autoplay loop :muted="$muted" volume="0.5"
            @playing="tell('playing')" @paused="tell('paused')" @failed="failed" />
-    <Audio name="talk" source="talk.m4a" controls @playing="tell('talk playing')" @ended="tell('talk ended')" />
+    <Audio name="talk" source="talk.m4a" controls :paused="$held" @playing="tell('talk playing')" @ended="tell('talk ended')" />
 </Column>
 @endtemplate
 
 @script
 public ?string $source = null;
 public bool $muted = true;
+public bool $held = false;
 public array $heard = [];
 
 public function tell(string $what): void { $this->heard[] = $what; }
@@ -108,4 +109,21 @@ it('tells the view why a source cannot be played', function () {
 
     expect($component->heard)->toBe(['there is no such file'])
         ->and($root->find('page.film')->isPlaying())->toBeFalse();
+});
+
+it('pauses and plays a media view as its paused option turns on and off', function () {
+    [$component, $view, $root, $deliver] = mediaView('launch.mp4');
+    /** @var TestAudio $talk */
+    $talk = $root->find('page.talk');
+    $talk->play();
+    $deliver();
+    expect($talk->isPlaying())->toBeTrue();
+
+    $component->held = true;
+    $view->render();
+    expect($talk->isPlaying())->toBeFalse();
+
+    $component->held = false;
+    $view->render();
+    expect($talk->isPlaying())->toBeTrue();
 });

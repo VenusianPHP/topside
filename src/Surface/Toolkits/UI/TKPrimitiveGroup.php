@@ -40,9 +40,11 @@ use Surface\Contracts\Toolkits\UI\TKListView as ListViewContract;
 use Surface\Contracts\Toolkits\UI\TKTextArea as TextAreaContract;
 use Surface\Contracts\Toolkits\UI\TKPrimitive as PrimitiveContract;
 use Surface\Contracts\Toolkits\UI\TKSeparator as SeparatorContract;
+use Surface\Contracts\Toolkits\UI\TKScrollBar as ScrollBarContract;
 use Surface\Contracts\Toolkits\UI\TKSplitView as SplitViewContract;
 use Surface\Contracts\Toolkits\UI\TKTextInput as TextInputContract;
 use Surface\Contracts\Toolkits\UI\TKDatepicker as DatepickerContract;
+use Surface\Contracts\Toolkits\UI\TKRadioGroup as RadioGroupContract;
 use Surface\Contracts\Toolkits\UI\TKScrollView as ScrollViewContract;
 use Surface\Contracts\Toolkits\UI\TKProgressBar as ProgressBarContract;
 use Surface\Contracts\Toolkits\UI\TKToggleButton as ToggleButtonContract;
@@ -218,6 +220,14 @@ abstract class TKPrimitiveGroup extends TKPrimitive implements GroupContract
     /**
      * @param list<string> $options
      */
+    public function radioGroup(string $name, array $options = [], int $selected = 0, bool $horizontal = false): RadioGroupContract
+    {
+        return $this->create(RadioGroupContract::class, $name, $options, $selected, $horizontal);
+    }
+
+    /**
+     * @param list<string> $options
+     */
     public function dropdown(string $name, array $options = [], int $selected = 0): DropdownContract
     {
         return $this->create(DropdownContract::class, $name, $options, $selected);
@@ -271,6 +281,11 @@ abstract class TKPrimitiveGroup extends TKPrimitive implements GroupContract
         return $this->create(ScrollViewContract::class, $name, $horizontal, $vertical);
     }
 
+    public function scrollBar(string $name, bool $horizontal = false, float $maximum = 0.0, float $page = 0.0, float $value = 0.0): ScrollBarContract
+    {
+        return $this->create(ScrollBarContract::class, $name, $horizontal, $maximum, $page, $value);
+    }
+
     public function splitView(string $name, bool $horizontal = true, float $position = 0.5): SplitViewContract
     {
         return $this->create(SplitViewContract::class, $name, $horizontal, $position);
@@ -279,9 +294,9 @@ abstract class TKPrimitiveGroup extends TKPrimitive implements GroupContract
     /**
      * @param list<string> $titles
      */
-    public function tabView(string $name, array $titles = [], int $selected = 0): TabViewContract
+    public function tabView(string $name, array $titles = [], int $selected = 0, bool $managed = false): TabViewContract
     {
-        return $this->create(TabViewContract::class, $name, $titles, $selected);
+        return $this->create(TabViewContract::class, $name, $titles, $selected, $managed);
     }
 
     public function grid(string $name, int $columns = 2, int $spacing = 0): GridContract

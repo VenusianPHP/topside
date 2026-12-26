@@ -17,7 +17,7 @@ it('paints on the spot, so submit() returns once the frame is painted', function
     $result = routeScenario('inline', 'timing');
 
     expect($result['answer']['ok'])->toBeTrue()
-        ->and($result['handed_over_ms'])->toBeGreaterThanOrEqual(300.0);
+        ->and($result['painted_at_return'])->toBeTrue();
 });
 
 it('keeps one frame waiting until the loop turns, and answers the one it replaced as dropped', function () {

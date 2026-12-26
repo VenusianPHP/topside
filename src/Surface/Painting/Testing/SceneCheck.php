@@ -280,9 +280,9 @@ final class SceneCheck
     {
         $size = $run->size();
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF102030);
-        $buffer->glyphs($run, 8.0, $size * 1.25, 0xFFFFCC00);
-        $buffer->glyphs($run, 8.5, ($size * 2.75) + 0.25, 0x80FFFFFF);
+        $buffer->paint(0xFF << 24 | 0x102030);
+        $buffer->glyphs($run, 8.0, $size * 1.25, 0xFF << 24 | 0xFFCC00);
+        $buffer->glyphs($run, 8.5, ($size * 2.75) + 0.25, 0x80 << 24 | 0xFFFFFF);
         $buffer->finish();
 
         return $buffer;
@@ -329,7 +329,7 @@ final class SceneCheck
         $first = null;
 
         foreach (str_split($expected, 4) as $index => $pixel) {
-            $ink += $pixel === pack('V', 0xFF102030) ? 0 : 1;
+            $ink += $pixel === pack('V', 0xFF << 24 | 0x102030) ? 0 : 1;
 
             for ($channel = 0; $channel < 4; $channel++) {
                 if (abs(ord($actual[($index * 4) + $channel]) - ord($pixel[$channel])) > 1) {

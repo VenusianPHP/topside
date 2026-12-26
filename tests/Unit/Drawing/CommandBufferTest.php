@@ -28,17 +28,17 @@ it('records and plays every command one by one with the exact same objects', fun
     $image = CommandBufferFixtures::image();
     $mask = CommandBufferFixtures::image(8, 8, 0x5000);
     $run = CommandBufferFixtures::glyphRun($path);
-    $gradient = new LinearGradient(0.0, 0.0, 10.0, 10.0, [new ColorStop(0.0, 0xFF000000)]);
+    $gradient = new LinearGradient(0.0, 0.0, 10.0, 10.0, [new ColorStop(0.0, 0xFF << 24)]);
     $child = new CommandBuffer();
-    $child->paint(0xFF000000);
+    $child->paint(0xFF << 24);
     $child->finish();
 
     $cases = [
-        [fn(CommandBuffer $b) => $b->paint(0xFF123456, BlendMode::MULTIPLY), ['paint', [0xFF123456, BlendMode::MULTIPLY]]],
+        [fn(CommandBuffer $b) => $b->paint(0xFF << 24 | 0x123456, BlendMode::MULTIPLY), ['paint', [0xFF << 24 | 0x123456, BlendMode::MULTIPLY]]],
         [fn(CommandBuffer $b) => $b->fillRect(1.0, 2.0, 3.0, 4.0, $gradient, BlendMode::SCREEN), ['fillRect', [1.0, 2.0, 3.0, 4.0, $gradient, BlendMode::SCREEN]]],
-        [fn(CommandBuffer $b) => $b->fill($path, 0xFFABCDEF, FillRule::EVEN_ODD, BlendMode::OVERLAY), ['fill', [$path, 0xFFABCDEF, FillRule::EVEN_ODD, BlendMode::OVERLAY]]],
+        [fn(CommandBuffer $b) => $b->fill($path, 0xFF << 24 | 0xABCDEF, FillRule::EVEN_ODD, BlendMode::OVERLAY), ['fill', [$path, 0xFF << 24 | 0xABCDEF, FillRule::EVEN_ODD, BlendMode::OVERLAY]]],
         [fn(CommandBuffer $b) => $b->stroke($path, $stroke, $gradient, BlendMode::DARKEN), ['stroke', [$path, $stroke, $gradient, BlendMode::DARKEN]]],
-        [fn(CommandBuffer $b) => $b->glyphs($run, 5.0, 6.0, 0xFF000000, BlendMode::LIGHTEN), ['glyphs', [$run, 5.0, 6.0, 0xFF000000, BlendMode::LIGHTEN]]],
+        [fn(CommandBuffer $b) => $b->glyphs($run, 5.0, 6.0, 0xFF << 24, BlendMode::LIGHTEN), ['glyphs', [$run, 5.0, 6.0, 0xFF << 24, BlendMode::LIGHTEN]]],
         [fn(CommandBuffer $b) => $b->drawImage($image, new Rect(1.0, 2.0, 3.0, 4.0), new Rect(5.0, 6.0, 7.0, 8.0), 0.5, ImageFilter::NEAREST, BlendMode::COLOR_DODGE), ['drawImage', [$image, new Rect(1.0, 2.0, 3.0, 4.0), new Rect(5.0, 6.0, 7.0, 8.0), 0.5, ImageFilter::NEAREST, BlendMode::COLOR_DODGE]]],
         [fn(CommandBuffer $b) => $b->mask($mask, 7.0, 8.0, $gradient, BlendMode::COLOR_BURN), ['mask', [$mask, 7.0, 8.0, $gradient, BlendMode::COLOR_BURN]]],
         [fn(CommandBuffer $b) => $b->drawBuffer($child), ['drawBuffer', [$child]]],
@@ -108,10 +108,10 @@ it('writes the exact number of list elements specified for every command', funct
     $child = (new CommandBuffer())->finish();
 
     $expected_elements = [
-        'FILL_RECT' => [fn(CommandBuffer $b) => $b->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF000000), 7],
-        'GLYPHS' => [fn(CommandBuffer $b) => $b->glyphs($run, 0.0, 0.0, 0xFF000000), 6],
-        'FILL' => [fn(CommandBuffer $b) => $b->fill($path, 0xFF000000), 5],
-        'STROKE' => [fn(CommandBuffer $b) => $b->stroke($path, $stroke, 0xFF000000), 5],
+        'FILL_RECT' => [fn(CommandBuffer $b) => $b->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24), 7],
+        'GLYPHS' => [fn(CommandBuffer $b) => $b->glyphs($run, 0.0, 0.0, 0xFF << 24), 6],
+        'FILL' => [fn(CommandBuffer $b) => $b->fill($path, 0xFF << 24), 5],
+        'STROKE' => [fn(CommandBuffer $b) => $b->stroke($path, $stroke, 0xFF << 24), 5],
         'DRAW_IMAGE' => [fn(CommandBuffer $b) => $b->drawImage($image, new Rect(0.0, 0.0, 1.0, 1.0), new Rect(0.0, 0.0, 1.0, 1.0)), 13],
         'SAVE_AND_RESTORE' => [function(CommandBuffer $b) {
             $b->save();
@@ -124,8 +124,8 @@ it('writes the exact number of list elements specified for every command', funct
             $b->beginLayer(0.5);
             $b->endLayer();
         }, 4],
-        'PAINT' => [fn(CommandBuffer $b) => $b->paint(0xFF000000), 3],
-        'MASK' => [fn(CommandBuffer $b) => $b->mask($image, 0.0, 0.0, 0xFF000000), 6],
+        'PAINT' => [fn(CommandBuffer $b) => $b->paint(0xFF << 24), 3],
+        'MASK' => [fn(CommandBuffer $b) => $b->mask($image, 0.0, 0.0, 0xFF << 24), 6],
         'DRAW_BUFFER' => [fn(CommandBuffer $b) => $b->drawBuffer($child), 2],
     ];
 
@@ -153,24 +153,24 @@ it('writes the exact number of list elements specified for every command', funct
         ->and(Command::DRAW_BUFFER->value)->toBe(14);
 
     $raw = new CommandBuffer();
-    $raw->fillRect(1.0, 2.0, 3.0, 4.0, 0xFF008080, BlendMode::MULTIPLY);
+    $raw->fillRect(1.0, 2.0, 3.0, 4.0, 0xFF << 24 | 0x008080, BlendMode::MULTIPLY);
     expect(readInternalProperty($raw, 'list'))->toBe([
         0,
         1.0,
         2.0,
         3.0,
         4.0,
-        0xFF008080,
+        0xFF << 24 | 0x008080,
         BlendMode::MULTIPLY->value,
     ]);
 });
 
 it('round-trips sources of 0, 0xFFFFFFFF, and a Source object without loss', function() {
-    $gradient = new LinearGradient(0.0, 0.0, 1.0, 1.0, [new ColorStop(0.0, 0xFF000000)]);
+    $gradient = new LinearGradient(0.0, 0.0, 1.0, 1.0, [new ColorStop(0.0, 0xFF << 24)]);
 
     $buffer = new CommandBuffer();
     $buffer->paint(0);
-    $buffer->paint(0xFFFFFFFF);
+    $buffer->paint(0xFF << 24 | 0xFFFFFF);
     $buffer->paint($gradient);
     $buffer->finish();
 
@@ -178,13 +178,13 @@ it('round-trips sources of 0, 0xFFFFFFFF, and a Source object without loss', fun
     $buffer->play($receiver);
 
     expect($receiver->calls[0][1][0])->toBe(0)
-        ->and($receiver->calls[1][1][0])->toBe(0xFFFFFFFF)
+        ->and($receiver->calls[1][1][0])->toBe(0xFF << 24 | 0xFFFFFF)
         ->and($receiver->calls[2][1][0])->toBe($gradient);
 });
 
 it('stores an object recorded twice as one entry in the table', function() {
     $path = (new PathBuilder())->rect(0.0, 0.0, 10.0, 10.0)->path();
-    $gradient = new LinearGradient(0.0, 0.0, 10.0, 0.0, [new ColorStop(0.0, 0xFF000000)]);
+    $gradient = new LinearGradient(0.0, 0.0, 10.0, 0.0, [new ColorStop(0.0, 0xFF << 24)]);
 
     $buffer = new CommandBuffer();
     $buffer->fill($path, $gradient);
@@ -200,7 +200,7 @@ it('closes open saves and layers in reverse order when finishing', function() {
     $buffer->save();
     $buffer->beginLayer(0.8);
     $buffer->save();
-    $buffer->paint(0xFF000000);
+    $buffer->paint(0xFF << 24);
     $buffer->finish();
 
     $receiver = CommandBufferFixtures::recorder();
@@ -218,16 +218,40 @@ it('closes open saves and layers in reverse order when finishing', function() {
         ]);
 });
 
+it('takes any 32 bits as a color, and refuses an int outside them where an int is wider', function() {
+    $buffer = new CommandBuffer();
+    $path = (new PathBuilder())->rect(0.0, 0.0, 5.0, 5.0)->path();
+
+    // Opaque white is the same 32 bits on both sizes of int: 0xFFFFFFFF where an int is 64 bits,
+    // and -1 where it is 32.
+    $buffer->fill($path, 0xFF << 24 | 0xFFFFFF);
+    expect($buffer->count())->toBe(1);
+
+    $table_before = count(readInternalProperty($buffer, 'table'));
+
+    if (PHP_INT_SIZE > 4) {
+        // Wider than 32 bits, an int can lie outside a color: it adds no command and interns nothing.
+        expect(fn() => $buffer->fill($path, -1))->toThrow(CommandBufferException::class);
+        expect(fn() => $buffer->fill($path, 0x100000000))->toThrow(CommandBufferException::class);
+        expect($buffer->count())->toBe(1)
+            ->and(readInternalProperty($buffer, 'table'))->toHaveCount($table_before);
+    } else {
+        // In 32 bits every int is a color, and -1 is the white recorded above.
+        $buffer->fill($path, -1);
+        expect($buffer->count())->toBe(2);
+    }
+});
+
 it('refuses invalid operations and leaves the buffer unchanged', function() {
     $recording = new CommandBuffer();
-    $recording->paint(0xFF000000);
+    $recording->paint(0xFF << 24);
 
     // play() while recording
     expect(fn() => $recording->play(CommandBufferFixtures::recorder()))->toThrow(CommandBufferException::class);
 
     // drawBuffer() of a recording buffer
     $parent = new CommandBuffer();
-    $parent->paint(0xFF111111);
+    $parent->paint(0xFF << 24 | 0x111111);
     expect(fn() => $parent->drawBuffer($recording))->toThrow(CommandBufferException::class);
     expect($parent->count())->toBe(1);
 
@@ -246,20 +270,10 @@ it('refuses invalid operations and leaves the buffer unchanged', function() {
     $parent->save();
     expect(fn() => $parent->endLayer())->toThrow(CommandBufferException::class);
 
-    // out-of-range colors must not add commands or intern objects
-    $path = (new PathBuilder())->rect(0.0, 0.0, 5.0, 5.0)->path();
-    $count_before = $parent->count();
-    $table_before = count(readInternalProperty($parent, 'table'));
-
-    expect(fn() => $parent->fill($path, -1))->toThrow(CommandBufferException::class);
-    expect(fn() => $parent->fill($path, 0x100000000))->toThrow(CommandBufferException::class);
-    expect($parent->count())->toBe($count_before)
-        ->and(readInternalProperty($parent, 'table'))->toHaveCount($table_before);
-
     $parent->finish();
 
     // drawing calls after finish()
-    expect(fn() => $parent->paint(0xFF000000))->toThrow(CommandBufferException::class);
+    expect(fn() => $parent->paint(0xFF << 24))->toThrow(CommandBufferException::class);
     expect(fn() => $parent->save())->toThrow(CommandBufferException::class);
     expect(fn() => $parent->clipRect(0.0, 0.0, 1.0, 1.0))->toThrow(CommandBufferException::class);
 
@@ -280,11 +294,11 @@ it('refuses invalid operations and leaves the buffer unchanged', function() {
 
 it('receives a nested child buffer as one drawBuffer call', function() {
     $child = new CommandBuffer();
-    $child->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF00FF00);
+    $child->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24 | 0x00FF00);
     $child->finish();
 
     $parent = new CommandBuffer();
-    $parent->paint(0xFFFFFFFF);
+    $parent->paint(0xFF << 24 | 0xFFFFFF);
     $parent->drawBuffer($child);
     $parent->finish();
 

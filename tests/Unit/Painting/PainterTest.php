@@ -31,7 +31,7 @@ it('tracks status transitions and logs refusals without corrupting state', funct
     // Refuses begin, end, and drawing calls while unprepared
     expect($painter->begin())->toBeFalse()
         ->and($painter->end())->toBeFalse();
-    $painter->paint(0xFFFF0000);
+    $painter->paint(0xFF << 24 | 0xFF0000);
     expect($painter->calls)->toBeEmpty();
 
     $bridge->bringOnline();
@@ -56,7 +56,7 @@ it('tracks status transitions and logs refusals without corrupting state', funct
 
     // Refuses end and drawing calls while READY
     expect($painter->end())->toBeFalse();
-    $painter->fillRect(0.0, 0.0, 10.0, 10.0, 0xFFFF0000);
+    $painter->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24 | 0xFF0000);
     expect($painter->calls)->toBeEmpty();
 
     // Begins frame, refuses nested begin() and prepare() while PAINTING
@@ -83,8 +83,8 @@ it('produces identical calls for render() and manual begin/play/end', function (
     $bridge->bringOnline();
 
     $buffer = new CommandBuffer();
-    $buffer->paint(0xFF000000);
-    $buffer->fillRect(10.0, 20.0, 30.0, 40.0, 0xFFFF0000);
+    $buffer->paint(0xFF << 24);
+    $buffer->fillRect(10.0, 20.0, 30.0, 40.0, 0xFF << 24 | 0xFF0000);
     $buffer->finish();
 
     /** @var TestPainter $manual */
@@ -131,9 +131,9 @@ it('walks a Path once however often it is drawn, and walks it again after releas
     $path = (new PathBuilder())->rect(0.0, 0.0, 20.0, 20.0)->path();
 
     $painter->begin();
-    $painter->fill($path, 0xFFFF0000);
-    $painter->fill($path, 0xFF00FF00);
-    $painter->fill($path, 0xFF0000FF);
+    $painter->fill($path, 0xFF << 24 | 0xFF0000);
+    $painter->fill($path, 0xFF << 24 | 0x00FF00);
+    $painter->fill($path, 0xFF << 24 | 0x0000FF);
     $painter->end();
 
     expect($painter->path_walks)->toBe(1);
@@ -142,7 +142,7 @@ it('walks a Path once however often it is drawn, and walks it again after releas
     $painter->prepare(new SurfaceGeometry(100, 100));
 
     $painter->begin();
-    $painter->fill($path, 0xFFFF0000);
+    $painter->fill($path, 0xFF << 24 | 0xFF0000);
     $painter->end();
 
     expect($painter->path_walks)->toBe(2);
@@ -159,9 +159,9 @@ it('falls back unsupported blend modes to NORMAL and logs each once', function (
     $painter->prepare(new SurfaceGeometry(64, 64));
 
     $painter->begin();
-    $painter->fillRect(0.0, 0.0, 10.0, 10.0, 0xFFFF0000, BlendMode::ADD);
-    $painter->fillRect(0.0, 0.0, 10.0, 10.0, 0xFFFF0000, BlendMode::ADD);
-    $painter->fillRect(0.0, 0.0, 10.0, 10.0, 0xFFFF0000, BlendMode::MULTIPLY);
+    $painter->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24 | 0xFF0000, BlendMode::ADD);
+    $painter->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24 | 0xFF0000, BlendMode::ADD);
+    $painter->fillRect(0.0, 0.0, 10.0, 10.0, 0xFF << 24 | 0xFF0000, BlendMode::MULTIPLY);
     $painter->end();
 
     expect($painter->calls[1]['blend'])->toBe(BlendMode::NORMAL)
@@ -199,7 +199,7 @@ it('handles partial repaints, same-buffer skip, and whole-target fallback in rep
     $bridge->bringOnline();
 
     $buffer = new CommandBuffer();
-    $buffer->paint(0xFFFF0000);
+    $buffer->paint(0xFF << 24 | 0xFF0000);
     $buffer->finish();
 
     /** @var TestPainter $painter */

@@ -25,6 +25,7 @@ final readonly class Style
         public ?Color $color = null,
         public ?TextAlign $textAlign = null,
         public ?bool $wrap = null,
+        public ?float $aspectRatio = null,
     ) {}
 
     public static function empty(): self
@@ -34,92 +35,101 @@ final readonly class Style
 
     public function withFill(?Fill $fill): self
     {
-        return new self($fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withAlign(?Alignment $align): self
     {
-        return new self($this->fill, $align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withMinSize(?Size $minSize): self
     {
-        return new self($this->fill, $this->align, $minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withMaxSize(?Size $maxSize): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withMargin(?Insets $margin): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withPadding(?Insets $padding): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withBackground(?Color $background): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withCornerRadius(?Corners $cornerRadius): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withBorder(?Border $border): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withClip(?bool $clip): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withCursor(?Cursor $cursor): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withTooltip(?string $tooltip): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withAppear(?Transition $appear): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withDisappear(?Transition $disappear): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $disappear, $this->font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withFont(?FontSpec $font): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $font, $this->color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $font, $this->color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withColor(?Color $color): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $color, $this->textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $color, $this->textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withTextAlign(?TextAlign $textAlign): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $textAlign, $this->wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $textAlign, $this->wrap, $this->aspectRatio);
     }
 
     public function withWrap(?bool $wrap): self
     {
-        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $wrap);
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $wrap, $this->aspectRatio);
+    }
+
+    /**
+     * The view's width over its height, kept by the toolkit's own layout as the view is sized:
+     * 16 / 9 is a wide picture, 1 a square. Least and most sizes win where they disagree with it.
+     */
+    public function withAspectRatio(?float $aspectRatio): self
+    {
+        return new self($this->fill, $this->align, $this->minSize, $this->maxSize, $this->margin, $this->padding, $this->background, $this->cornerRadius, $this->border, $this->clip, $this->cursor, $this->tooltip, $this->appear, $this->disappear, $this->font, $this->color, $this->textAlign, $this->wrap, $aspectRatio);
     }
 
     /**
@@ -146,6 +156,7 @@ final readonly class Style
             $override->color ?? $this->color,
             $override->textAlign ?? $this->textAlign,
             $override->wrap ?? $this->wrap,
+            $override->aspectRatio ?? $this->aspectRatio,
         );
     }
 
@@ -168,7 +179,8 @@ final readonly class Style
             && self::eq($this->font, $other->font)
             && self::eq($this->color, $other->color)
             && $this->textAlign === $other->textAlign
-            && $this->wrap === $other->wrap;
+            && $this->wrap === $other->wrap
+            && $this->aspectRatio === $other->aspectRatio;
     }
 
     private static function eq(?object $a, ?object $b): bool

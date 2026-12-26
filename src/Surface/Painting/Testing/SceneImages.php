@@ -52,10 +52,10 @@ final readonly class SceneImages
      */
     public static function build(Closure $allocate, Closure $write): self
     {
-        $green = pack('V', 0xFF00FF00);
-        $white = pack('V', 0xFFFFFFFF);
-        $tile_row = str_repeat(pack('V', 0xFFFF0000), 8).str_repeat(pack('V', 0xFF0000FF), 8);
-        $tall_tile = str_repeat(pack('V', 0xFFFF0000), 16 * 8).str_repeat(pack('V', 0xFF0000FF), 16 * 8);
+        $green = pack('V', 0xFF << 24 | 0x00FF00);
+        $white = pack('V', 0xFF << 24 | 0xFFFFFF);
+        $tile_row = str_repeat(pack('V', 0xFF << 24 | 0xFF0000), 8).str_repeat(pack('V', 0xFF << 24 | 0x0000FF), 8);
+        $tall_tile = str_repeat(pack('V', 0xFF << 24 | 0xFF0000), 16 * 8).str_repeat(pack('V', 0xFF << 24 | 0x0000FF), 16 * 8);
 
         $made = [];
         $make = function (int $width, int $height, string $pixels) use ($allocate, $write, &$made): MemoryImage {

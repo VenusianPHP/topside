@@ -17,6 +17,8 @@ abstract class MediaElement extends Element
 
     protected bool $muted = false;
 
+    protected bool $paused = false;
+
     protected bool $loop = false;
 
     protected float $volume = 1.0;
@@ -38,6 +40,17 @@ abstract class MediaElement extends Element
     public function autoplay(bool $autoplay = true): static
     {
         $this->autoplay = $autoplay;
+
+        return $this;
+    }
+
+    /**
+     * Holds the media still, or lets it run: the view pauses as this turns on and plays as it
+     * turns off. A page's own play and pause control sets it.
+     */
+    public function paused(bool $paused = true): static
+    {
+        $this->paused = $paused;
 
         return $this;
     }
@@ -120,9 +133,11 @@ abstract class MediaElement extends Element
             if (is_null($was) || $was->source !== $this->source) {
                 $primitive->setSource($this->source);
 
-                if ($this->autoplay) {
+                if ($this->autoplay && !$this->paused) {
                     $primitive->play();
                 }
+            } elseif (!is_null($was) && $was->paused !== $this->paused) {
+                $this->paused ? $primitive->pause() : $primitive->play();
             }
         }
     }

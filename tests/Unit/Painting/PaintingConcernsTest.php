@@ -65,7 +65,7 @@ it('PaintsThroughSecondTarget opens and composites layer and path-clip targets i
     $painter->beginLayer(0.5, BlendMode::SCREEN);
     $painter->save();
     $painter->clipPath($clip, FillRule::NON_ZERO);
-    $painter->fillRect(10.0, 10.0, 30.0, 30.0, 0xFFFF0000);
+    $painter->fillRect(10.0, 10.0, 30.0, 30.0, 0xFF << 24 | 0xFF0000);
     $painter->restore();
     $painter->endLayer();
     $painter->restore();

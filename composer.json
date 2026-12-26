@@ -9,7 +9,7 @@
         "framebuffer"
     ],
     "license": "MIT",
-    "version": "0.12.0",
+    "version": "0.12.1",
     "homepage": "https://venusian.projectsaturnstudios.com/ecosystem/venusian/topside/0.12.x",
     "support": {
         "issues": "https://github.com/VenusianPHP/topside/issues",
@@ -52,6 +52,7 @@
         "gpio/memory": "^0.12.0, for a mapped display: an adapter's memory drivers open it."
     },
     "require-dev": {
+        "ext-posi": "*",
         "gpio/memory": "^0.12.0",
         "pestphp/pest": "^5",
         "venusian/framework": "*"

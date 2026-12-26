@@ -823,7 +823,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
 
         $this->pushLayerTarget($this->trackedClipBounds(), 1.0, $blend);
         $this->drawFillRect($x, $y, $area->width, $area->height, $source, BlendMode::NORMAL);
-        $this->maskWith($program, $mask, $area, $transform, 0xFFFFFFFF, [BlendFactor::ZERO, BlendFactor::SRC_ALPHA, BlendFactor::ZERO, BlendFactor::SRC_ALPHA]);
+        $this->maskWith($program, $mask, $area, $transform, 0xFF << 24 | 0xFFFFFF, [BlendFactor::ZERO, BlendFactor::SRC_ALPHA, BlendFactor::ZERO, BlendFactor::SRC_ALPHA]);
         $this->popLayerTarget();
     }
 

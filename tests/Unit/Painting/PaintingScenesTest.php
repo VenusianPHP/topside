@@ -58,10 +58,10 @@ it('ships shared scenes covering all fifteen drawing commands and valid sample p
 });
 
 it('matches sample points within premultiplication tolerance and supports blend fallback', function () {
-    $point = new SamplePoint(10, 10, 0xFF804020, null, 0xFF66CC99);
+    $point = new SamplePoint(10, 10, 0xFF << 24 | 0x804020, null, 0xFF << 24 | 0x66CC99);
 
-    expect($point->matches(0xFF804020))->toBeTrue()
-        ->and($point->matches(0xFF813F21))->toBeTrue()
-        ->and($point->matches(0xFF824020))->toBeFalse()
-        ->and($point->matches(0xFF66CC99, true))->toBeTrue();
+    expect($point->matches(0xFF << 24 | 0x804020))->toBeTrue()
+        ->and($point->matches(0xFF << 24 | 0x813F21))->toBeTrue()
+        ->and($point->matches(0xFF << 24 | 0x824020))->toBeFalse()
+        ->and($point->matches(0xFF << 24 | 0x66CC99, true))->toBeTrue();
 });

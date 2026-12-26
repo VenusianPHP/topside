@@ -82,10 +82,13 @@ final class PaintBlock
     }
 
     /**
+     * The tint is opaque white unless one is given: 0xFFFFFFFF written as a shift, which is an int
+     * where an int is 32 bits too.
+     *
      * @param array{0: float, 1: float, 2: float, 3: float} $viewport
      * @param Matrix $paint takes coord to the point the image is read at, 0 to 1 across it
      */
-    public static function image(array $viewport, Matrix $paint, float $opacity, Spread $spread, bool $turned_over, int $tint = 0xFFFFFFFF): string
+    public static function image(array $viewport, Matrix $paint, float $opacity, Spread $spread, bool $turned_over, int $tint = 0xFF << 24 | 0xFFFFFF): string
     {
         return self::pack($viewport, $paint, self::premultiplied($tint), [0.0, 0.0, 0.0, 0.0], [0.0, 0.0, $opacity, (float) $spread->value], [], $turned_over);
     }

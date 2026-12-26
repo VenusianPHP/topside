@@ -82,7 +82,11 @@ it('parses Border, FontSpec, TextAlign, Cursor, and Transition and rejects inval
         ->and(FontSpec::parse('15 semibold'))->toEqual(new FontSpec(15.0, FontWeight::SEMIBOLD));
 
     expect(TextAlign::parse('right'))->toBe(TextAlign::RIGHT)
-        ->and(Cursor::parse('pointer'))->toBe(Cursor::POINTER);
+        ->and(Cursor::parse('pointer'))->toBe(Cursor::POINTER)
+        ->and(Cursor::parse('text'))->toBe(Cursor::TEXT)
+        ->and(Cursor::parse('resize-horizontal'))->toBe(Cursor::RESIZE_HORIZONTAL)
+        ->and(Cursor::parse('resize-vertical'))->toBe(Cursor::RESIZE_VERTICAL)
+        ->and(Cursor::parse('not-allowed'))->toBe(Cursor::NOT_ALLOWED);
 
     expect(Transition::parse('slide-down'))->toEqual(new Transition(TKTransition::SLIDE_DOWN, 0.25))
         ->and(Transition::parse('fade 0.5'))->toEqual(new Transition(TKTransition::FADE, 0.5))
@@ -91,7 +95,7 @@ it('parses Border, FontSpec, TextAlign, Cursor, and Transition and rejects inval
     expect(fn() => Border::parse('bad'))->toThrow(InvalidArgumentException::class);
     expect(fn() => FontSpec::parse('14 ultra'))->toThrow(InvalidArgumentException::class);
     expect(fn() => TextAlign::parse('justify'))->toThrow(InvalidArgumentException::class);
-    expect(fn() => Cursor::parse('crosshair'))->toThrow(InvalidArgumentException::class);
+    expect(fn() => Cursor::parse('crosshair'))->toThrow(InvalidArgumentException::class, 'expected default, pointer, text, resize-horizontal, resize-vertical or not-allowed');
     expect(fn() => Transition::parse('spin'))->toThrow(InvalidArgumentException::class);
 });
 

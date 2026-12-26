@@ -3,8 +3,8 @@
 namespace Surface\Contracts\Input;
 
 /**
- * The modifier keys held as a key went down or up; for a modifier key itself, its own modifier is on
- * as it goes down and off as it comes up. Meta is Command on macOS and the Super or Windows key
+ * The modifier keys held as an event of the keyboard or the pointer happened; for a modifier key itself,
+ * its own modifier is on as it goes down and off as it comes up. Meta is Command on macOS and the Super or Windows key
  * elsewhere.
  */
 final readonly class Modifiers

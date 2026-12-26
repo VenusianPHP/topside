@@ -147,6 +147,7 @@ final class Mounter
         $element->apply($node->primitive, $before);
         $node->element = $element;
         $this->reconcile($node, $element->children());
+        $element->completed($node->primitive, $before);
 
         return $node;
     }
@@ -174,11 +175,17 @@ final class Mounter
     {
         try {
             $this->reconcile($node, $described->children());
+            $described->completed($node->primitive, null);
         } catch (Throwable $e) {
             if (!$node->primitive->isRemoved()) {
                 $node->primitive->remove();
             }
             throw $e;
+        }
+
+        // The view is new and its content is built: one that is on show plays its appear.
+        if ($node->primitive->isVisible()) {
+            $node->primitive->playAppear();
         }
 
         return $node;
@@ -198,11 +205,17 @@ final class Mounter
             $node->children = [];
             $node->serial = 0;
             $node->primitive = $this->buildPrimitive($parent, $element, $root);
+            $rebuilt = true;
         }
 
         $node->element = $element;
         $node->rendered = $root;
         $this->reconcile($node, $root->children());
+        $root->completed($node->primitive, ($rebuilt ?? false) ? null : $before);
+
+        if (($rebuilt ?? false) && $node->primitive->isVisible()) {
+            $node->primitive->playAppear();
+        }
 
         return $node;
     }

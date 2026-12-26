@@ -79,7 +79,7 @@ function muxedPainter(SurfaceGeometry $geometry, PixelFormat $format = PixelForm
 function paintFrame(TestPainter $painter, Rect ...$changed): void
 {
     $buffer = new CommandBuffer();
-    $buffer->paint(0xFF336699);
+    $buffer->paint(0xFF << 24 | 0x336699);
     $buffer->finish();
     $painter->render($buffer, ...$changed);
 }

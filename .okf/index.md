@@ -4,11 +4,11 @@ okf_version: "0.2"
 
 # venusian/topside
 
-The Venusian visual output framework at 0.12.0: windowing, drawing surfaces, command buffers, painters and UI toolkits, with each library supplied by a `jovian/topside-*` package. Read this index first and open only the concepts a task needs. Every concept is `status: draft` until a person verifies it.
+The Venusian visual output framework at 0.12.1: windowing, drawing surfaces, command buffers, painters and UI toolkits, with each library supplied by a `jovian/topside-*` package. Read this index first and open only the concepts a task needs. Every concept is `status: draft` until a person verifies it.
 
 # Orientation
 
-* [venusian/topside](orientation/package.md) - The package at 0.12.0: split components, requirements, provider, config files, target outputs and the jovian packages.
+* [venusian/topside](orientation/package.md) - The package at 0.12.1: split components, requirements, provider, config files, target outputs and the jovian packages.
 
 # Core
 
@@ -53,9 +53,12 @@ The Venusian visual output framework at 0.12.0: windowing, drawing surfaces, com
 * [Kit and toolkit bridge](toolkits/kit.md) - The toolkit bridge, the per-window Kit, settle, the mailbox, primitives and style.
 * [Navigation](toolkits/navigation.md) - Routes, the app-level Navigator, a route opening to a controller, View::render().
 * [Views and Sharp](toolkits/views-and-sharp.md) - The .sharp.php language, components, the Mounter, events.
-* [Menus](toolkits/menus.md) - Menu bars in config or code, the four layers, macOS and Linux bars, menu mail.
+* [Menus](toolkits/menus.md) - Menu bars in config or code, the four layers, macOS and Linux bars, menu mail, context menus.
+* [Dialogs and the clipboard](toolkits/dialogs-and-clipboard.md) - The open dialog for files, folders or either, the save dialog and alerts, a dialog that holds a view, and text written to the clipboard and read as a paste is carried out.
 * [Toolkit mail](toolkits/mail.md) - Every piece of mail, how it reaches a view or the app, only what a person does.
-* [Canvas](toolkits/canvas.md) - TKCanvas as a surface host and what each toolkit gives each surface kind.
+* [Canvas](toolkits/canvas.md) - TKCanvas as a surface host, its pointer events, keyboard focus, text and commands, cursor and tooltip areas, and what each toolkit gives each surface kind.
+* [Scrolling](toolkits/scrolling.md) - A scroll bar on its own, with a value, a maximum and a page, and a scroll view that reports its offset and is scrolled from code.
+* [Tabs](toolkits/tabs.md) - A tab view with titles, and one whose tabs open, close when the view agrees, carry a mark and are dragged into another order.
 
 # Decisions
 

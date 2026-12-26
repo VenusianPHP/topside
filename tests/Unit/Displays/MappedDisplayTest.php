@@ -15,14 +15,9 @@ use Venusian\Topside\Tests\Fixtures\Painting\TestPainter;
 use Venusian\Topside\Tests\Fixtures\Painting\TestPaintingBridge;
 
 /*
- * No test in this file draws on a screen: TestScanout is memory of a display's size.
+ * No test in this file draws on a screen: TestScanout is memory of a display's size, held and read
+ * with ext-posi, which composer.json requires of the suite.
  */
-
-beforeEach(function () {
-    if (!function_exists('posi_mem_alloc')) {
-        $this->markTestSkipped('reads and writes memory with ext-posi');
-    }
-});
 
 /**
  * @return array{MappedDisplay, PixelSurface, TestScanout, TestMemoryDriver}
@@ -62,7 +57,7 @@ function paintedRows(PixelSurface $surface, ?PixelMemory $into = null): TestPain
 function paintOn(TestPainter $painter, Rect ...$changed): void
 {
     $buffer = new CommandBuffer();
-    $buffer->paint(0xFF336699);
+    $buffer->paint(0xFF << 24 | 0x336699);
     $buffer->finish();
     $painter->render($buffer, ...$changed);
 }

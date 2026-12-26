@@ -4,6 +4,7 @@ namespace Surface\Toolkits\UI;
 
 use Surface\Contracts\Toolkits\WindowKit;
 use Surface\Contracts\Toolkits\UI\Insets;
+use Surface\Contracts\Toolkits\UI\Justify;
 use Surface\Contracts\Toolkits\UI\TKColumn as ColumnContract;
 
 abstract class TKColumn extends TKPrimitiveGroup implements ColumnContract
@@ -11,6 +12,8 @@ abstract class TKColumn extends TKPrimitiveGroup implements ColumnContract
     protected int $spacing;
 
     protected Insets $padding;
+
+    protected Justify $justify = Justify::START;
 
     public function __construct(
         string $name,
@@ -29,6 +32,12 @@ abstract class TKColumn extends TKPrimitiveGroup implements ColumnContract
 
     abstract protected function applyPadding(Insets $padding): void;
 
+    /**
+     * Holds the children at the start, the middle or the end of the axis. A toolkit that packs
+     * its children one way leaves this as it is.
+     */
+    protected function applyJustify(Justify $justify): void {}
+
     public function spacing(): int
     {
         return $this->spacing;
@@ -42,6 +51,23 @@ abstract class TKColumn extends TKPrimitiveGroup implements ColumnContract
         if ($this->spacing !== $spacing) {
             $this->spacing = $spacing;
             $this->quietly(fn () => $this->applySpacing($spacing));
+        }
+
+        return $this;
+    }
+
+    public function justify(): Justify
+    {
+        return $this->justify;
+    }
+
+    public function setJustify(Justify $justify): static
+    {
+        $this->guardLive();
+
+        if ($this->justify !== $justify) {
+            $this->justify = $justify;
+            $this->quietly(fn () => $this->applyJustify($justify));
         }
 
         return $this;

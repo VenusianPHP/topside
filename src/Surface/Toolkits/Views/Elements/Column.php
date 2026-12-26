@@ -4,13 +4,14 @@ namespace Surface\Toolkits\Views\Elements;
 
 use Closure;
 use Surface\Contracts\Toolkits\UI\Insets;
+use Surface\Contracts\Toolkits\UI\Justify;
 use Surface\Contracts\Toolkits\UI\TKColumn;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
 
 final class Column extends Element
 {
-    private ?string $justify = null;
+    private Justify $justify = Justify::START;
 
     public function __construct(
         private int $spacing = 0,
@@ -33,14 +34,14 @@ final class Column extends Element
         return $this;
     }
 
-    public function justify(string $justify): self
+    public function justify(Justify|string|null $justify): self
     {
-        $this->justify = $justify;
+        $this->justify = Justify::parse($justify);
 
         return $this;
     }
 
-    public function justified(): ?string
+    public function justified(): Justify
     {
         return $this->justify;
     }
@@ -64,6 +65,9 @@ final class Column extends Element
         if ($primitive instanceof TKColumn) {
             if (!$before instanceof self || $before->spacing !== $this->spacing) {
                 $primitive->setSpacing($this->spacing);
+            }
+            if (!$before instanceof self || $before->justify !== $this->justify) {
+                $primitive->setJustify($this->justify);
             }
             $pad = $this->style()->padding ?? new Insets();
             $prevPad = $before instanceof self ? ($before->style()->padding ?? new Insets()) : null;

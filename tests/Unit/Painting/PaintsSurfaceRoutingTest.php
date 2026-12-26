@@ -79,7 +79,7 @@ it('prepares a routed painter on a surface with its geometry, handle and API nam
         ->and($painter->surface())->not->toBe($surface);
 
     $buffer = new CommandBuffer();
-    $buffer->paint(0xFFFF0000);
+    $buffer->paint(0xFF << 24 | 0xFF0000);
     $buffer->finish();
 
     expect($loop->await($routed->submit($buffer))->ok)->toBeTrue();
@@ -103,7 +103,7 @@ it('prepares the painter on its surface again before a frame when the surface ch
     /** @var TestSurfacePainter $painter */
     $painter = $bridge->painter('main');
     $first = new CommandBuffer();
-    $first->paint(0xFFFF0000);
+    $first->paint(0xFF << 24 | 0xFF0000);
     $first->finish();
     $loop->await($routed->submit($first));
 
@@ -112,7 +112,7 @@ it('prepares the painter on its surface again before a frame when the surface ch
     $window->measured = new SurfaceGeometry(640, 480, 2.0);
     $window->refresh();
     $second = new CommandBuffer();
-    $second->paint(0xFF00FF00);
+    $second->paint(0xFF << 24 | 0x00FF00);
     $second->finish();
 
     expect($loop->await($routed->submit($second))->ok)->toBeTrue()

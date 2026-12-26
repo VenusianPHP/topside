@@ -24,6 +24,11 @@ abstract class ToolkitLibraryConnectionBridge implements ToolkitBridge
 
     protected MenuCoordinator $menuCoordinator;
 
+    protected ?ToolkitClipboard $clipboard = null;
+
+    /** @var array<string, true> what logFailureOnce() has logged */
+    protected array $loggedOnce = [];
+
     public function __construct(
         protected FrameworkCore $app,
         ?ToolkitMailbox $mailbox = null,
@@ -53,6 +58,11 @@ abstract class ToolkitLibraryConnectionBridge implements ToolkitBridge
     public function menuCoordinator(): MenuCoordinator
     {
         return $this->menuCoordinator;
+    }
+
+    public function clipboard(): ToolkitClipboard
+    {
+        return $this->clipboard ??= new ToolkitClipboard($this);
     }
 
     /**
@@ -146,6 +156,17 @@ abstract class ToolkitLibraryConnectionBridge implements ToolkitBridge
     {
         if ($this->app->has('log')) {
             $this->app->make('log')->warning($message, $context);
+        }
+    }
+
+    /**
+     * Logs what the toolkit cannot do the first time it is asked: a person may ask as often as they like.
+     */
+    public function logFailureOnce(string $message): void
+    {
+        if (!isset($this->loggedOnce[$message])) {
+            $this->loggedOnce[$message] = true;
+            $this->logFailure($message);
         }
     }
 }

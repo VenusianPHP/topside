@@ -4,12 +4,14 @@ namespace Surface\Toolkits\Views\Elements;
 
 use Closure;
 use Surface\Contracts\Toolkits\UI\TKDropdown;
+use Surface\Contracts\Toolkits\UI\OptionIcon;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
 
 final class Dropdown extends Element
 {
     /** @var list<array{symbol?: ?string, file?: ?string}> */
+    /** @var list<OptionIcon|null> */
     private array $icons = [];
 
     private bool $iconOnly = false;
@@ -40,9 +42,15 @@ final class Dropdown extends Element
     /**
      * @param list<array{symbol?: ?string, file?: ?string}> $icons
      */
+    /**
+     * The icon beside each option, by the option's index: an OptionIcon, a symbol's name, or an
+     * array with a symbol and a file; null where an option has none.
+     *
+     * @param list<OptionIcon|string|array{symbol?: ?string, file?: ?string}|null> $icons
+     */
     public function icons(array $icons): self
     {
-        $this->icons = $icons;
+        $this->icons = array_map(static fn (OptionIcon|string|array|null $icon): ?OptionIcon => OptionIcon::parse($icon), array_values($icons));
 
         return $this;
     }
@@ -76,6 +84,12 @@ final class Dropdown extends Element
             }
             if (!$before instanceof self || $before->selected !== $this->selected) {
                 $primitive->setSelected($this->selected);
+            }
+            if (!$before instanceof self || $before->icons != $this->icons) {
+                $primitive->setIcons($this->icons);
+            }
+            if (!$before instanceof self || $before->iconOnly !== $this->iconOnly) {
+                $primitive->setIconOnly($this->iconOnly);
             }
         }
 

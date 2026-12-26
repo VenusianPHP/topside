@@ -35,9 +35,9 @@ final class ImageFixtures
     public static function files(): array
     {
         return [
-            'opaque.png' => ['colours' => [0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFFFF], 'tolerance' => 0],
-            'alpha.png' => ['colours' => [0xFFFF0000, 0x80008000, 0x80000080, 0x00000000], 'tolerance' => 1],
-            'opaque.jpg' => ['colours' => [0xFFFF0000, 0xFF00FF00, 0xFF0000FF, 0xFFFFFFFF], 'tolerance' => 2],
+            'opaque.png' => ['colours' => [0xFF << 24 | 0xFF0000, 0xFF << 24 | 0x00FF00, 0xFF << 24 | 0x0000FF, 0xFF << 24 | 0xFFFFFF], 'tolerance' => 0],
+            'alpha.png' => ['colours' => [0xFF << 24 | 0xFF0000, 0x80 << 24 | 0x008000, 0x80 << 24 | 0x000080, 0x00000000], 'tolerance' => 1],
+            'opaque.jpg' => ['colours' => [0xFF << 24 | 0xFF0000, 0xFF << 24 | 0x00FF00, 0xFF << 24 | 0x0000FF, 0xFF << 24 | 0xFFFFFF], 'tolerance' => 2],
         ];
     }
 

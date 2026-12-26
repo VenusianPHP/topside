@@ -24,8 +24,8 @@ it('returns from submit() before the frame is painted', function () {
     $result = routeScenario('thread', 'timing');
 
     expect($result['answer']['ok'])->toBeTrue()
-        ->and($result['handed_over_ms'])->toBeLessThan(50.0)
-        ->and($result['finished_ms'])->toBeGreaterThanOrEqual(300.0);
+        ->and($result['painted_at_return'])->toBeFalse()
+        ->and($result['painted_at_answer'])->toBeTrue();
 });
 
 it('keeps one frame waiting and answers the one it replaced as dropped', function () {

@@ -37,6 +37,29 @@ final class Compiler
         ?Closure $resolveComponent = null,
         ?string $templateName = null,
     ): array {
+        // Resolving a component tag compiles that component's template with this same compiler, part way
+        // through this one. Each compile keeps its own count of child lists, its own template name and
+        // its own resolver, and hands the outer compile's back when it is done.
+        $outer = [$this->listSerial, $this->currentTemplate, $this->resolveComponent];
+
+        try {
+            return $this->compileTemplate($source, $className, $namespace, $resolveComponent, $templateName);
+        } finally {
+            [$this->listSerial, $this->currentTemplate, $this->resolveComponent] = $outer;
+        }
+    }
+
+    /**
+     * @param (Closure(string, string): string)|null $resolveComponent
+     * @return array{namespace: string, shortName: string, fqcn: string, code: string}
+     */
+    private function compileTemplate(
+        string $source,
+        string $className,
+        string $namespace,
+        ?Closure $resolveComponent,
+        ?string $templateName,
+    ): array {
         $this->listSerial = 0;
         $this->currentTemplate = $templateName ?? $className;
         $this->resolveComponent = $resolveComponent;
@@ -94,9 +117,11 @@ use Surface\Toolkits\Views\Elements\Slider;
 use Surface\Toolkits\Views\Elements\Toggle;
 use Surface\Toolkits\Views\Elements\Overlay;
 use Surface\Toolkits\Views\Elements\Spinner;
+use Surface\Toolkits\Views\Elements\Tab;
 use Surface\Toolkits\Views\Elements\TabView;
 use Surface\Toolkits\Views\Elements\WebView;
 use Surface\Toolkits\Views\Elements\Checkbox;
+use Surface\Toolkits\Views\Elements\ScrollBar;
 use Surface\Toolkits\Views\Elements\ComboBox;
 use Surface\Toolkits\Views\Elements\Dropdown;
 use Surface\Toolkits\Views\Elements\ListView;
@@ -105,6 +130,7 @@ use Surface\Toolkits\Views\Elements\Separator;
 use Surface\Toolkits\Views\Elements\SplitView;
 use Surface\Toolkits\Views\Elements\TextInput;
 use Surface\Toolkits\Views\Elements\Datepicker;
+use Surface\Toolkits\Views\Elements\RadioGroup;
 use Surface\Toolkits\Views\Elements\ScrollView;
 use Surface\Toolkits\Views\Elements\ProgressBar;
 use Surface\Toolkits\Views\Elements\ToggleButton;

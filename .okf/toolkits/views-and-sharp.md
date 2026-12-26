@@ -49,19 +49,47 @@ The built-in tags are the keys of `ElementEmitter::$elementAttributes`; [the edi
 | `Button`, `Link`, `Column`, `Row`, `Overlay` | `click` | nothing |
 | `TextInput`, `TextArea`, `ComboBox` | `change` (and `submit` on `TextInput`) | the text |
 | `Checkbox`, `Toggle`, `ToggleButton` | `change` | the state |
-| `Slider`; `Dropdown`, `SegmentedControl`, `TabView`; `Datepicker`; `SplitView` | `change` | value; index; date; position |
+| `Slider`; `Dropdown`, `SegmentedControl`, `RadioGroup`, `TabView`; `Datepicker`; `SplitView` | `change` | value; index; date; position |
+| `TabView` around [`<Tab>`](/toolkits/tabs.md) | `change`, `close`, `reorder` | index and key; key; every key in order |
 | `Table`, `ListView`, `Tree`, `CollectionView` | `select` (and `activate`) | row index or item id |
 | `WebView` | `loaded`, `failed` | address or reason |
 | `Video`, `Audio` | `playing`, `paused`, `ended`, `failed` | nothing; `failed` the reason |
+| `ScrollView` | `scroll` | distance across and down, width, height, in points |
 | `ScrollView` | `resized` | width, height in points |
+| `ScrollBar` | `change` | value |
 | `LazyColumn` | `window`, `nearEnd` | first and last row wanted |
 | `Canvas` | `attached`, `resized` | width, height in pixels, scale |
+| `Canvas` | `press`, `release` | x, y in points, `PointerButton`, click count, `Modifiers` |
+| `Canvas` | `move` | x, y, the list of buttons held, `Modifiers` |
+| `Canvas` | `enter`, `leave` | x, y, `Modifiers` |
+| `Canvas` | `scroll` | distance across, distance down, whether in points, x, y, `Modifiers` |
+| `Canvas` | `focus`, `blur` | nothing |
+| `Canvas` | `keyPress` | `Key`, `Modifiers`, whether a repeat |
+| `Canvas` | `keyRelease` | `Key`, `Modifiers` |
+| `Canvas` | `text` | the text entered |
+| `Canvas` | `command` | `TextCommand`, `TextMotion` or null |
+| every element | `drop` | the paths, x, y in points |
+| every element | `dragEnter`, `dragMove` | x, y in points, how many files or null |
+| every element | `dragLeave` | nothing |
+
+An element accepts [files dropped on it](/toolkits/mail.md) while it has a `@drop` handler, so one of the three drag events without it is a compile error. A render that leaves `@drop` out, with the same `:key`, stops it.
 
 After a handler returns, `MountedView::dispatch()` renders the view again.[^design]
 
+# A radio group
+
+`<RadioGroup :options="['Size', 'Date']" :selected="$way" :disabledOptions="[1]" horizontal @change="choose" />`, or `radioGroup($name, $options, $selected, $horizontal)` on a group.
+
+- Exactly one option is selected, -1 only while there is none. An index out of range is the nearest there is, and fewer options keep the last selected.
+- `enabled` is for the whole group, `disabledOptions` for single options, by index. A person cannot choose a disabled one; the view can.
+- One under the other, or side by side with `horizontal`. A group turned the other way is another group.
+- Two groups never clear each other, wherever they are.
+
+A person's choice is `SelectionChanged`. `RadioGroupTest` holds this on fakes. AppKit has one.
+
 # Components and mounting
 
-A view is a `Component` subclass with `render(): Element`, `mounted()`, `refresh()`, `kit()`, `navigator()`, `alert()`, `saveFile()` and `menu()`. `Mounter::reconcile()` matches the new elements to the live primitives by `:key` or position and patches only what changed; an element of a different shape is rebuilt. Keys are expected on every `@foreach` child.[^mounter]
+A view is a `Component` subclass with `render(): Element`, `mounted()`, `refresh()`, `kit()`, `navigator()`, [`alert()`, `openFile()`, `saveFile()`, `presentDialog()`, `clipboard()`](/toolkits/dialogs-and-clipboard.md), `menu()` for the window's bar and [`contextMenu()`](/toolkits/menus.md) for a menu at a point of a primitive. `Mounter::reconcile()` matches the new elements to the live primitives by `:key` or position and patches only what changed; an element of a different shape is rebuilt. An element's `apply()` runs before its children are matched, and `completed()` once they are there. Keys are expected on every `@foreach` child.[^mounter]
 
 # Examples
 

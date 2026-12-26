@@ -3,7 +3,12 @@
 namespace Surface\Toolkits;
 
 use Closure;
+use Surface\Toolkits\Menus\Menu;
+use Surface\Contracts\Toolkits\Clipboard;
 use Surface\Contracts\Toolkits\Dialogs\Alert;
+use Surface\Contracts\Toolkits\Dialogs\NativeDialog;
+use Surface\Contracts\Toolkits\Dialogs\OpenKind;
+use Surface\Contracts\Toolkits\Dialogs\OpenRequest;
 use Surface\Contracts\Toolkits\Dialogs\SaveRequest;
 use Surface\Contracts\Toolkits\ToolkitLibrary;
 use Surface\Contracts\Toolkits\UI\Style;
@@ -27,12 +32,49 @@ abstract class ToolkitAPI implements ToolkitLibrary
 
     public function watchClicks(TKPrimitiveGroup $group, bool $watching): void {}
 
+    /**
+     * Has the library report files dragged over a primitive and dropped on it, or no longer: called as
+     * the primitive starts or stops accepting them, and before one that does is destroyed. A toolkit whose
+     * library takes drops overrides it, finds the innermost primitive that takesFiles() under the pointer,
+     * and hands it what happens through filesEntered(), filesMoved(), filesLeft() and filesDropped().
+     */
+    public function watchFileDrops(TKPrimitive $primitive, bool $watching): void {}
+
     public function openLink(string $url): bool
     {
         return false;
     }
 
+    /**
+     * The library's clipboard, or null for a toolkit that has none. Handing it over reads nothing from it.
+     */
+    public function clipboard(): ?Clipboard
+    {
+        return null;
+    }
+
     public function showSaveDialog(MixedFunctionWindow $window, SaveRequest $request, Closure $answered): void
+    {
+        $answered(null);
+    }
+
+    /**
+     * Whether the toolkit's open dialog can ask for what the request does. One file is what every toolkit's
+     * can. One whose library can also ask for folders, or for several, overrides this.
+     */
+    public function canOpen(OpenRequest $request): bool
+    {
+        return $request->choose === OpenKind::FILES && !$request->several;
+    }
+
+    /**
+     * Shows the open dialog for a request the toolkit canOpen(). A toolkit with no open dialog answers as if
+     * it were cancelled.
+     *
+     * @param Closure(string|list<string>|null): void $answered called once: with the path picked, with all of
+     *                                                          them when there can be several, or with null
+     */
+    public function showOpenDialog(MixedFunctionWindow $window, OpenRequest $request, Closure $answered): void
     {
         $answered(null);
     }
@@ -41,6 +83,39 @@ abstract class ToolkitAPI implements ToolkitLibrary
     {
         $answered($alert->cancel >= 0 ? $alert->cancel : $alert->default);
     }
+
+    /**
+     * Makes the library's dialog around a column a view is mounted in next, over a window. It is not on
+     * screen until it is told to show(). While it is open, the dialogs above are shown over it.
+     *
+     * @return NativeDialog|null null for a toolkit that has none that holds a view
+     */
+    public function makeDialog(MixedFunctionWindow $window, TKColumn $content): ?NativeDialog
+    {
+        return null;
+    }
+
+    /**
+     * Opens a menu with its upper-left corner at a point of a primitive, in points from the primitive's own.
+     * A toolkit that has context menus overrides this and answers true. It then calls $answered once, when
+     * the menu has closed: with the id of the item chosen, and a Choice's option, or with null.
+     *
+     * One menu is open at a time. This may be called while the one before is still closing, after
+     * closeContextMenu(). A shortcut is shown beside its item, and does nothing while the menu is closed.
+     *
+     * @param Closure(?string, ?string): void $answered
+     * @return bool false when the toolkit has no context menu, and then $answered is not called
+     */
+    public function showContextMenu(TKPrimitive $on, Menu $menu, float $x, float $y, Closure $answered): bool
+    {
+        return false;
+    }
+
+    /**
+     * Closes the menu showContextMenu() opened, or keeps it from opening if it has not yet. What it answers
+     * from here on is not heard.
+     */
+    public function closeContextMenu(): void {}
 
     public function showAboutPanel(MixedFunctionWindow $window, string $name, string $version): void {}
 }

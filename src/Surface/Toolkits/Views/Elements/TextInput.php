@@ -13,6 +13,8 @@ final class TextInput extends Element
 
     private bool $borderless = false;
 
+    private bool $search = false;
+
     public function __construct(
         private string $value = '',
         private ?string $placeholder = null,
@@ -44,9 +46,30 @@ final class TextInput extends Element
         return $this;
     }
 
+    public function search(bool $search = true): self
+    {
+        $this->search = $search;
+
+        return $this;
+    }
+
     public function onChange(Closure $handler): self
     {
         $this->handlers['change'] = $handler;
+
+        return $this;
+    }
+
+    public function onFocus(Closure $handler): self
+    {
+        $this->handlers['focus'] = $handler;
+
+        return $this;
+    }
+
+    public function onBlur(Closure $handler): self
+    {
+        $this->handlers['blur'] = $handler;
 
         return $this;
     }
@@ -73,6 +96,15 @@ final class TextInput extends Element
             }
             if (!$before instanceof self || $before->placeholder !== $this->placeholder) {
                 $primitive->setPlaceholder($this->placeholder);
+            }
+            if (!$before instanceof self || $before->secret !== $this->secret) {
+                $primitive->setSecret($this->secret);
+            }
+            if (!$before instanceof self || $before->borderless !== $this->borderless) {
+                $primitive->setBorderless($this->borderless);
+            }
+            if (!$before instanceof self || $before->search !== $this->search) {
+                $primitive->setSearch($this->search);
             }
         }
 

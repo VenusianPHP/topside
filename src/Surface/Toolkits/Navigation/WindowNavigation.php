@@ -8,11 +8,10 @@ use Voyager\Contracts\Core\FrameworkCore;
 use Surface\Toolkits\Kit;
 use Surface\Toolkits\Menus\MenuBar;
 use Surface\Toolkits\Views\Mount;
-use Surface\Toolkits\Views\Sharp;
 use Surface\Toolkits\Views\Component;
+use Surface\Toolkits\Views\ViewFinder;
 use Surface\Toolkits\Views\MountedView;
 use Surface\Contracts\Toolkits\UI\TKColumn;
-use Surface\Contracts\Toolkits\Exceptions\ViewException;
 use Surface\Toolkits\Navigation\ToolkitPageRoute as Route;
 
 /**
@@ -182,25 +181,6 @@ class WindowNavigation
      */
     protected function resolveComponent(string|Component $view, array $props): Component
     {
-        if ($view instanceof Component) {
-            return $props === [] ? $view : $view->assign($props);
-        }
-
-        if (class_exists($view) && is_subclass_of($view, Component::class)) {
-            /** @var Component $instance */
-            $instance = $this->app->make($view);
-
-            return $props === [] ? $instance : $instance->assign($props);
-        }
-
-        if ($this->app->has(Sharp::class)) {
-            $class = $this->app->make(Sharp::class)->view($view);
-            /** @var Component $instance */
-            $instance = $this->app->make($class);
-
-            return $props === [] ? $instance : $instance->assign($props);
-        }
-
-        throw new ViewException("Could not resolve view [{$view}]: not a Component class and Sharp is not bound.");
+        return new ViewFinder($this->app)->component($view, $props);
     }
 }

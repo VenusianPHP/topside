@@ -4,13 +4,14 @@ namespace Surface\Toolkits\Views\Elements;
 
 use Closure;
 use Surface\Contracts\Toolkits\UI\Insets;
+use Surface\Contracts\Toolkits\UI\Justify;
 use Surface\Contracts\Toolkits\UI\TKRow;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
 
 final class Row extends Element
 {
-    private ?string $justify = null;
+    private Justify $justify = Justify::START;
 
     private bool $homogeneous = false;
 
@@ -35,14 +36,14 @@ final class Row extends Element
         return $this;
     }
 
-    public function justify(string $justify): self
+    public function justify(Justify|string|null $justify): self
     {
-        $this->justify = $justify;
+        $this->justify = Justify::parse($justify);
 
         return $this;
     }
 
-    public function justified(): ?string
+    public function justified(): Justify
     {
         return $this->justify;
     }
@@ -78,6 +79,12 @@ final class Row extends Element
         if ($primitive instanceof TKRow) {
             if (!$before instanceof self || $before->spacing !== $this->spacing) {
                 $primitive->setSpacing($this->spacing);
+            }
+            if (!$before instanceof self || $before->justify !== $this->justify) {
+                $primitive->setJustify($this->justify);
+            }
+            if (!$before instanceof self || $before->homogeneous !== $this->homogeneous) {
+                $primitive->setHomogeneous($this->homogeneous);
             }
             $pad = $this->style()->padding ?? new Insets();
             $prevPad = $before instanceof self ? ($before->style()->padding ?? new Insets()) : null;

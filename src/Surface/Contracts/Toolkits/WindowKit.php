@@ -4,8 +4,11 @@ namespace Surface\Contracts\Toolkits;
 
 use Closure;
 use Surface\Contracts\Toolkits\Dialogs\Alert;
+use Surface\Contracts\Toolkits\Dialogs\OpenRequest;
 use Surface\Contracts\Toolkits\Dialogs\SaveRequest;
 use Surface\Contracts\Toolkits\Menus\MenuDefinition;
+use Surface\Contracts\Toolkits\Menus\MenuNode;
+use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Windowing\MixedFunctionWindow;
 
 interface WindowKit
@@ -46,6 +49,19 @@ interface WindowKit
      */
     public function forgetSettle(Closure $callback): void;
 
+    /**
+     * Registers a callback that runs each time the window loses the keyboard, before the mail that says so.
+     *
+     * @param Closure(): void $callback
+     */
+    public function onFocusLost(Closure $callback): void;
+
+    /**
+     * Removes a callback registered with onFocusLost(), for a primitive that is removed while its window
+     * stays open.
+     */
+    public function forgetFocusLost(Closure $callback): void;
+
     public function settle(): void;
 
     public function setTitle(string $title): static;
@@ -56,5 +72,40 @@ interface WindowKit
 
     public function saveFile(SaveRequest $request, Closure $answered): void;
 
+    /**
+     * Asks the user to pick a file to open, or the files, folders or either the request asks for. A toolkit
+     * whose dialog cannot ask for them opens none, and answers as if it were cancelled.
+     *
+     * @param Closure(\Surface\Contracts\Toolkits\Mail\Windows\OpenAnswered): void $answered
+     */
+    public function openFile(OpenRequest $request, Closure $answered): void;
+
+    /**
+     * The person's clipboard, the same one for every window. A toolkit with none copies nothing and reads
+     * nothing, and says so in the log once.
+     */
+    public function clipboard(): Clipboard;
+
     public function alert(Alert $alert, Closure $answered): void;
+
+    /**
+     * Presents a view as a dialog over the window, which takes no input until the dialog is answered. The
+     * dialog closes, unanswered, when the window's own view is replaced or the window closes. One is open at
+     * a time: a second, and any on a toolkit that has none, is logged and answered as cancelled.
+     *
+     * @param string|object $view a view's class, its Sharp name, or the view itself
+     * @param array<string, mixed> $props
+     * @param (Closure(\Surface\Contracts\Toolkits\Mail\Windows\DialogAnswered): void)|null $answered called once, with the dialog closed
+     * @param object|null $navigator the navigation the dialog's view is given
+     */
+    public function presentDialog(string|object $view, array $props = [], ?Closure $answered = null, ?object $navigator = null): void;
+
+    /**
+     * Opens a menu at a point of a primitive of this window, in points from its upper-left corner. The item
+     * chosen posts the mail it posts in a menu bar. The menu closes, unanswered, when the primitive is
+     * removed, and is answered with nothing chosen when another is opened.
+     *
+     * @param (Closure(\Surface\Contracts\Toolkits\Mail\Menus\ContextMenuClosed): void)|null $answered called once the menu has closed
+     */
+    public function contextMenu(TKPrimitive $on, MenuNode $menu, float $x, float $y, ?Closure $answered = null): void;
 }

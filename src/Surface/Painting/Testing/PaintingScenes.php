@@ -88,7 +88,7 @@ class PaintingScenes
     public static function paintSolid(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF112233);
+        $buffer->paint(0xFF << 24 | 0x112233);
         $buffer->finish();
 
         return new PaintingScene(
@@ -97,8 +97,8 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(16, 16, 0xFF112233),
-                new SamplePoint(48, 48, 0xFF112233),
+                new SamplePoint(16, 16, 0xFF << 24 | 0x112233),
+                new SamplePoint(48, 48, 0xFF << 24 | 0x112233),
             ],
         );
     }
@@ -106,12 +106,12 @@ class PaintingScenes
     public static function fillRectAndTransform(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->save();
         $buffer->transform(new Matrix(1.0, 0.0, 0.0, 1.0, 20.0, 10.0));
-        $buffer->fillRect(0.0, 0.0, 20.0, 20.0, 0xFFFF0000);
+        $buffer->fillRect(0.0, 0.0, 20.0, 20.0, 0xFF << 24 | 0xFF0000);
         $buffer->restore();
-        $buffer->fillRect(0.0, 40.0, 20.0, 20.0, 0xFF0000FF);
+        $buffer->fillRect(0.0, 40.0, 20.0, 20.0, 0xFF << 24 | 0x0000FF);
         $buffer->finish();
 
         return new PaintingScene(
@@ -120,9 +120,9 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(30, 20, 0xFFFF0000),
-                new SamplePoint(10, 50, 0xFF0000FF),
-                new SamplePoint(10, 10, 0xFF000000),
+                new SamplePoint(30, 20, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(10, 50, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(10, 10, 0xFF << 24),
             ],
         );
     }
@@ -136,11 +136,11 @@ class PaintingScenes
             ->path();
 
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
-        $buffer->fill($concentric, 0xFF00FF00, FillRule::NON_ZERO);
+        $buffer->paint(0xFF << 24);
+        $buffer->fill($concentric, 0xFF << 24 | 0x00FF00, FillRule::NON_ZERO);
         $buffer->save();
         $buffer->transform(new Matrix(1.0, 0.0, 0.0, 1.0, 60.0, 0.0));
-        $buffer->fill($concentric, 0xFF0000FF, FillRule::EVEN_ODD);
+        $buffer->fill($concentric, 0xFF << 24 | 0x0000FF, FillRule::EVEN_ODD);
         $buffer->restore();
         $buffer->finish();
 
@@ -150,10 +150,10 @@ class PaintingScenes
             height: 60,
             buffer: $buffer,
             points: [
-                new SamplePoint(15, 30, 0xFF00FF00),
-                new SamplePoint(30, 30, 0xFF00FF00),
-                new SamplePoint(75, 30, 0xFF0000FF),
-                new SamplePoint(90, 30, 0xFF000000),
+                new SamplePoint(15, 30, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(30, 30, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(75, 30, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(90, 30, 0xFF << 24),
             ],
         );
     }
@@ -166,8 +166,8 @@ class PaintingScenes
             ->path();
 
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
-        $buffer->stroke($line, new Stroke(width: 12.0), 0xFFFFFF00);
+        $buffer->paint(0xFF << 24);
+        $buffer->stroke($line, new Stroke(width: 12.0), 0xFF << 24 | 0xFFFF00);
         $buffer->finish();
 
         return new PaintingScene(
@@ -176,8 +176,8 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(32, 32, 0xFFFFFF00),
-                new SamplePoint(32, 10, 0xFF000000),
+                new SamplePoint(32, 32, 0xFF << 24 | 0xFFFF00),
+                new SamplePoint(32, 10, 0xFF << 24),
             ],
         );
     }
@@ -189,13 +189,13 @@ class PaintingScenes
             ->path();
 
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->save();
         $buffer->clipRect(10.0, 10.0, 40.0, 40.0);
         $buffer->save();
         $buffer->clipPath($clip_path, FillRule::NON_ZERO);
         // Intersection of [10,50]x[10,50] and [20,60]x[20,60] is [20,50]x[20,50].
-        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFFFF00FF);
+        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFF << 24 | 0xFF00FF);
         $buffer->restore();
         $buffer->restore();
         $buffer->finish();
@@ -206,9 +206,9 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(35, 35, 0xFFFF00FF),
-                new SamplePoint(15, 15, 0xFF000000),
-                new SamplePoint(55, 55, 0xFF000000),
+                new SamplePoint(35, 35, 0xFF << 24 | 0xFF00FF),
+                new SamplePoint(15, 15, 0xFF << 24),
+                new SamplePoint(55, 55, 0xFF << 24),
             ],
         );
     }
@@ -216,11 +216,11 @@ class PaintingScenes
     public static function layerOverContent(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF0000FF);
+        $buffer->paint(0xFF << 24 | 0x0000FF);
         $buffer->save();
         $buffer->clipRect(10.0, 10.0, 44.0, 44.0);
         $buffer->beginLayer(0.5, BlendMode::NORMAL);
-        $buffer->fillRect(10.0, 10.0, 44.0, 44.0, 0xFFFF0000);
+        $buffer->fillRect(10.0, 10.0, 44.0, 44.0, 0xFF << 24 | 0xFF0000);
         $buffer->endLayer();
         $buffer->restore();
         $buffer->finish();
@@ -231,8 +231,8 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(32, 32, 0xFF800080),
-                new SamplePoint(4, 4, 0xFF0000FF),
+                new SamplePoint(32, 32, 0xFF << 24 | 0x800080),
+                new SamplePoint(4, 4, 0xFF << 24 | 0x0000FF),
             ],
         );
     }
@@ -245,10 +245,10 @@ class PaintingScenes
             x1: 100.0,
             y1: 0.0,
             stops: [
-                new ColorStop(0.0, 0xFFFF0000),
-                new ColorStop(0.4, 0xFFFF0000),
-                new ColorStop(0.6, 0xFF0000FF),
-                new ColorStop(1.0, 0xFF0000FF),
+                new ColorStop(0.0, 0xFF << 24 | 0xFF0000),
+                new ColorStop(0.4, 0xFF << 24 | 0xFF0000),
+                new ColorStop(0.6, 0xFF << 24 | 0x0000FF),
+                new ColorStop(1.0, 0xFF << 24 | 0x0000FF),
             ],
         );
 
@@ -262,8 +262,8 @@ class PaintingScenes
             height: 40,
             buffer: $buffer,
             points: [
-                new SamplePoint(15, 20, 0xFFFF0000),
-                new SamplePoint(85, 20, 0xFF0000FF),
+                new SamplePoint(15, 20, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(85, 20, 0xFF << 24 | 0x0000FF),
             ],
         );
     }
@@ -278,10 +278,10 @@ class PaintingScenes
             fy: 50.0,
             focal_radius: 0.0,
             stops: [
-                new ColorStop(0.0, 0xFF00FF00),
-                new ColorStop(0.4, 0xFF00FF00),
-                new ColorStop(0.6, 0xFF0000FF),
-                new ColorStop(1.0, 0xFF0000FF),
+                new ColorStop(0.0, 0xFF << 24 | 0x00FF00),
+                new ColorStop(0.4, 0xFF << 24 | 0x00FF00),
+                new ColorStop(0.6, 0xFF << 24 | 0x0000FF),
+                new ColorStop(1.0, 0xFF << 24 | 0x0000FF),
             ],
         );
 
@@ -295,8 +295,8 @@ class PaintingScenes
             height: 100,
             buffer: $buffer,
             points: [
-                new SamplePoint(50, 50, 0xFF00FF00),
-                new SamplePoint(85, 50, 0xFF0000FF),
+                new SamplePoint(50, 50, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(85, 50, 0xFF << 24 | 0x0000FF),
             ],
         );
     }
@@ -309,7 +309,7 @@ class PaintingScenes
         );
 
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->drawImage(
             $image,
             new Rect(0.0, 0.0, 16.0, 16.0),
@@ -326,9 +326,9 @@ class PaintingScenes
             height: 40,
             buffer: $buffer,
             points: [
-                new SamplePoint(20, 20, 0xFF00FF00),
-                new SamplePoint(52, 20, 0xFF00FF00),
-                new SamplePoint(2, 2, 0xFF000000),
+                new SamplePoint(20, 20, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(52, 20, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(2, 2, 0xFF << 24),
             ],
         );
     }
@@ -336,8 +336,8 @@ class PaintingScenes
     public static function maskOverBackground(Image $mask): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
-        $buffer->mask($mask, 16.0, 16.0, 0xFF00FFFF);
+        $buffer->paint(0xFF << 24);
+        $buffer->mask($mask, 16.0, 16.0, 0xFF << 24 | 0x00FFFF);
         $buffer->finish();
 
         return new PaintingScene(
@@ -346,8 +346,8 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(32, 32, 0xFF00FFFF),
-                new SamplePoint(4, 4, 0xFF000000),
+                new SamplePoint(32, 32, 0xFF << 24 | 0x00FFFF),
+                new SamplePoint(4, 4, 0xFF << 24),
             ],
         );
     }
@@ -356,14 +356,14 @@ class PaintingScenes
     {
         $child = new CommandBuffer();
         $child->transform(new Matrix(1.0, 0.0, 0.0, 1.0, 20.0, 20.0));
-        $child->fillRect(0.0, 0.0, 24.0, 24.0, 0xFF00FF00);
+        $child->fillRect(0.0, 0.0, 24.0, 24.0, 0xFF << 24 | 0x00FF00);
         $child->finish();
 
         $parent = new CommandBuffer();
-        $parent->paint(0xFF000000);
+        $parent->paint(0xFF << 24);
         $parent->drawBuffer($child);
         // Child's transform must not leak out of drawBuffer().
-        $parent->fillRect(0.0, 0.0, 16.0, 16.0, 0xFFFF0000);
+        $parent->fillRect(0.0, 0.0, 16.0, 16.0, 0xFF << 24 | 0xFF0000);
         $parent->finish();
 
         return new PaintingScene(
@@ -372,9 +372,9 @@ class PaintingScenes
             height: 64,
             buffer: $parent,
             points: [
-                new SamplePoint(32, 32, 0xFF00FF00),
-                new SamplePoint(8, 8, 0xFFFF0000),
-                new SamplePoint(56, 56, 0xFF000000),
+                new SamplePoint(32, 32, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(8, 8, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(56, 56, 0xFF << 24),
             ],
         );
     }
@@ -382,23 +382,23 @@ class PaintingScenes
     public static function blendModes(): PaintingScene
     {
         // Backdrop D = (0.8, 0.4, 0.2) = 0xFFCC6633; Source S = (0.4, 0.8, 0.6) = 0xFF66CC99.
-        $backdrop = 0xFFCC6633;
-        $source = 0xFF66CC99;
+        $backdrop = 0xFF << 24 | 0xCC6633;
+        $source = 0xFF << 24 | 0x66CC99;
 
         $expected = [
-            [BlendMode::NORMAL, 0xFF66CC99],
-            [BlendMode::MULTIPLY, 0xFF52521F],
-            [BlendMode::SCREEN, 0xFFE0E0AD],
-            [BlendMode::OVERLAY, 0xFFC2A33D],
-            [BlendMode::DARKEN, 0xFF666633],
-            [BlendMode::LIGHTEN, 0xFFCCCC99],
-            [BlendMode::COLOR_DODGE, 0xFFFFFF80],
-            [BlendMode::COLOR_BURN, 0xFF804000],
-            [BlendMode::HARD_LIGHT, 0xFFA3C25C],
-            [BlendMode::SOFT_LIGHT, 0xFFC48A40],
-            [BlendMode::DIFFERENCE, 0xFF666666],
-            [BlendMode::EXCLUSION, 0xFF8F8F8F],
-            [BlendMode::ADD, 0xFFFFFFCC],
+            [BlendMode::NORMAL, 0xFF << 24 | 0x66CC99],
+            [BlendMode::MULTIPLY, 0xFF << 24 | 0x52521F],
+            [BlendMode::SCREEN, 0xFF << 24 | 0xE0E0AD],
+            [BlendMode::OVERLAY, 0xFF << 24 | 0xC2A33D],
+            [BlendMode::DARKEN, 0xFF << 24 | 0x666633],
+            [BlendMode::LIGHTEN, 0xFF << 24 | 0xCCCC99],
+            [BlendMode::COLOR_DODGE, 0xFF << 24 | 0xFFFF80],
+            [BlendMode::COLOR_BURN, 0xFF << 24 | 0x804000],
+            [BlendMode::HARD_LIGHT, 0xFF << 24 | 0xA3C25C],
+            [BlendMode::SOFT_LIGHT, 0xFF << 24 | 0xC48A40],
+            [BlendMode::DIFFERENCE, 0xFF << 24 | 0x666666],
+            [BlendMode::EXCLUSION, 0xFF << 24 | 0x8F8F8F],
+            [BlendMode::ADD, 0xFF << 24 | 0xFFFFCC],
         ];
 
         $tile = 20;
@@ -439,8 +439,8 @@ class PaintingScenes
         $run = new OutlineGlyphRun($outline);
 
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
-        $buffer->glyphs($run, 20.0, 20.0, 0xFFFFFFFF);
+        $buffer->paint(0xFF << 24);
+        $buffer->glyphs($run, 20.0, 20.0, 0xFF << 24 | 0xFFFFFF);
         $buffer->finish();
 
         return new PaintingScene(
@@ -449,8 +449,8 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(32, 32, 0xFFFFFFFF),
-                new SamplePoint(8, 8, 0xFF000000),
+                new SamplePoint(32, 32, 0xFF << 24 | 0xFFFFFF),
+                new SamplePoint(8, 8, 0xFF << 24),
             ],
         );
     }
@@ -458,11 +458,11 @@ class PaintingScenes
     public static function partialRepaint(): PaintingScene
     {
         $first = new CommandBuffer();
-        $first->paint(0xFFFF0000);
+        $first->paint(0xFF << 24 | 0xFF0000);
         $first->finish();
 
         $second = new CommandBuffer();
-        $second->paint(0xFF0000FF);
+        $second->paint(0xFF << 24 | 0x0000FF);
         $second->finish();
 
         return new PaintingScene(
@@ -471,8 +471,8 @@ class PaintingScenes
             height: 64,
             buffer: $first,
             points: [
-                new SamplePoint(32, 32, 0xFF0000FF),
-                new SamplePoint(8, 8, 0xFFFF0000),
+                new SamplePoint(32, 32, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(8, 8, 0xFF << 24 | 0xFF0000),
             ],
             second_buffer: $second,
             changed: [new Rect(20.0, 20.0, 24.0, 24.0)],
@@ -485,10 +485,10 @@ class PaintingScenes
     public static function blendInsideClip(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFFCC6633);
+        $buffer->paint(0xFF << 24 | 0xCC6633);
         $buffer->save();
         $buffer->clipRect(10.0, 10.0, 20.0, 20.0);
-        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFF66CC99, BlendMode::MULTIPLY);
+        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFF << 24 | 0x66CC99, BlendMode::MULTIPLY);
         $buffer->restore();
         $buffer->finish();
 
@@ -498,9 +498,9 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(20, 20, 0xFF52521F, BlendMode::MULTIPLY, 0xFF66CC99),
-                new SamplePoint(5, 5, 0xFFCC6633),
-                new SamplePoint(40, 40, 0xFFCC6633),
+                new SamplePoint(20, 20, 0xFF << 24 | 0x52521F, BlendMode::MULTIPLY, 0xFF << 24 | 0x66CC99),
+                new SamplePoint(5, 5, 0xFF << 24 | 0xCC6633),
+                new SamplePoint(40, 40, 0xFF << 24 | 0xCC6633),
             ],
         );
     }
@@ -511,11 +511,11 @@ class PaintingScenes
     public static function clipRectTranslated(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->save();
         $buffer->transform(new Matrix(1.0, 0.0, 0.0, 1.0, 16.0, 16.0));
         $buffer->clipRect(0.0, 0.0, 16.0, 16.0);
-        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFFFF0000);
+        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFF << 24 | 0xFF0000);
         $buffer->restore();
         $buffer->finish();
 
@@ -525,9 +525,9 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(24, 24, 0xFFFF0000),
-                new SamplePoint(8, 8, 0xFF000000),
-                new SamplePoint(40, 40, 0xFF000000),
+                new SamplePoint(24, 24, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(8, 8, 0xFF << 24),
+                new SamplePoint(40, 40, 0xFF << 24),
             ],
         );
     }
@@ -538,11 +538,11 @@ class PaintingScenes
     public static function rotatedClipRect(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->save();
         $buffer->transform(self::rotationAbout(45.0, 32.0, 32.0));
         $buffer->clipRect(16.0, 16.0, 32.0, 32.0);
-        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFF00FF00);
+        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFF << 24 | 0x00FF00);
         $buffer->restore();
         $buffer->finish();
 
@@ -553,11 +553,11 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(32, 32, 0xFF00FF00),
-                new SamplePoint(32, 13, 0xFF00FF00),
-                new SamplePoint(50, 32, 0xFF00FF00),
-                new SamplePoint(13, 13, 0xFF000000),
-                new SamplePoint(50, 50, 0xFF000000),
+                new SamplePoint(32, 32, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(32, 13, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(50, 32, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(13, 13, 0xFF << 24),
+                new SamplePoint(50, 50, 0xFF << 24),
             ],
         );
     }
@@ -568,11 +568,11 @@ class PaintingScenes
     public static function disjointClipRects(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->save();
         $buffer->clipRect(0.0, 0.0, 20.0, 20.0);
         $buffer->clipRect(40.0, 40.0, 20.0, 20.0);
-        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFFFF0000);
+        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFF << 24 | 0xFF0000);
         $buffer->restore();
         $buffer->finish();
 
@@ -582,9 +582,9 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(10, 10, 0xFF000000),
-                new SamplePoint(50, 50, 0xFF000000),
-                new SamplePoint(30, 30, 0xFF000000),
+                new SamplePoint(10, 10, 0xFF << 24),
+                new SamplePoint(50, 50, 0xFF << 24),
+                new SamplePoint(30, 30, 0xFF << 24),
             ],
         );
     }
@@ -595,11 +595,11 @@ class PaintingScenes
     public static function twoClipPaths(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->save();
         $buffer->clipPath((new PathBuilder())->ellipse(20.0, 20.0, 24.0, 24.0)->path());
         $buffer->clipPath((new PathBuilder())->ellipse(44.0, 44.0, 24.0, 24.0)->path());
-        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFFFF0000);
+        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFF << 24 | 0xFF0000);
         $buffer->restore();
         $buffer->finish();
 
@@ -609,9 +609,9 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(32, 32, 0xFFFF0000),
-                new SamplePoint(10, 10, 0xFF000000),
-                new SamplePoint(54, 54, 0xFF000000),
+                new SamplePoint(32, 32, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(10, 10, 0xFF << 24),
+                new SamplePoint(54, 54, 0xFF << 24),
             ],
         );
     }
@@ -622,12 +622,12 @@ class PaintingScenes
     public static function clipPathUnderTransform(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->save();
         $buffer->transform(new Matrix(1.0, 0.0, 0.0, 1.0, 20.0, 20.0));
         $buffer->clipPath((new PathBuilder())->ellipse(10.0, 10.0, 12.0, 12.0)->path());
         $buffer->transform(new Matrix(1.0, 0.0, 0.0, 1.0, -20.0, -20.0));
-        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFFFF0000);
+        $buffer->fillRect(0.0, 0.0, 64.0, 64.0, 0xFF << 24 | 0xFF0000);
         $buffer->restore();
         $buffer->finish();
 
@@ -637,9 +637,9 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(30, 30, 0xFFFF0000),
-                new SamplePoint(10, 10, 0xFF000000),
-                new SamplePoint(50, 50, 0xFF000000),
+                new SamplePoint(30, 30, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(10, 10, 0xFF << 24),
+                new SamplePoint(50, 50, 0xFF << 24),
             ],
         );
     }
@@ -650,11 +650,11 @@ class PaintingScenes
     public static function clipPathAroundNestedBuffer(): PaintingScene
     {
         $child = new CommandBuffer();
-        $child->fillRect(0.0, 0.0, 64.0, 64.0, 0xFF00FF00);
+        $child->fillRect(0.0, 0.0, 64.0, 64.0, 0xFF << 24 | 0x00FF00);
         $child->finish();
 
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->save();
         $buffer->clipPath((new PathBuilder())->ellipse(32.0, 32.0, 16.0, 16.0)->path());
         $buffer->drawBuffer($child);
@@ -667,9 +667,9 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(32, 32, 0xFF00FF00),
-                new SamplePoint(8, 8, 0xFF000000),
-                new SamplePoint(56, 56, 0xFF000000),
+                new SamplePoint(32, 32, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(8, 8, 0xFF << 24),
+                new SamplePoint(56, 56, 0xFF << 24),
             ],
         );
     }
@@ -680,10 +680,10 @@ class PaintingScenes
     public static function paintUnderTransform(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->save();
         $buffer->transform(new Matrix(0.5, 0.0, 0.0, 0.5, 10.0, 10.0));
-        $buffer->paint(0xFFFF0000);
+        $buffer->paint(0xFF << 24 | 0xFF0000);
         $buffer->restore();
         $buffer->finish();
 
@@ -693,9 +693,9 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(2, 2, 0xFFFF0000),
-                new SamplePoint(32, 32, 0xFFFF0000),
-                new SamplePoint(60, 60, 0xFFFF0000),
+                new SamplePoint(2, 2, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(32, 32, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(60, 60, 0xFF << 24 | 0xFF0000),
             ],
         );
     }
@@ -706,11 +706,11 @@ class PaintingScenes
     public static function paintInNestedBuffer(): PaintingScene
     {
         $child = new CommandBuffer();
-        $child->paint(0xFF00FF00);
+        $child->paint(0xFF << 24 | 0x00FF00);
         $child->finish();
 
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->save();
         $buffer->transform(new Matrix(1.0, 0.0, 0.0, 1.0, 20.0, 20.0));
         $buffer->drawBuffer($child);
@@ -723,9 +723,9 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(4, 4, 0xFF00FF00),
-                new SamplePoint(32, 32, 0xFF00FF00),
-                new SamplePoint(60, 60, 0xFF00FF00),
+                new SamplePoint(4, 4, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(32, 32, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(60, 60, 0xFF << 24 | 0x00FF00),
             ],
         );
     }
@@ -748,7 +748,7 @@ class PaintingScenes
         $child->finish();
 
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->save();
         $buffer->clipRect(0.0, 0.0, 8.0, 16.0);
         $buffer->drawBuffer($child);
@@ -765,12 +765,12 @@ class PaintingScenes
             height: 32,
             buffer: $buffer,
             points: [
-                new SamplePoint(4, 4, 0xFFFF0000),
-                new SamplePoint(12, 4, 0xFF000000),
-                new SamplePoint(4, 20, 0xFFFF0000),
-                new SamplePoint(12, 20, 0xFF0000FF),
-                new SamplePoint(20, 20, 0xFFFF0000),
-                new SamplePoint(28, 20, 0xFF0000FF),
+                new SamplePoint(4, 4, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(12, 4, 0xFF << 24),
+                new SamplePoint(4, 20, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(12, 20, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(20, 20, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(28, 20, 0xFF << 24 | 0x0000FF),
             ],
         );
     }
@@ -781,10 +781,10 @@ class PaintingScenes
     public static function nestedLayers(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF0000FF);
+        $buffer->paint(0xFF << 24 | 0x0000FF);
         $buffer->beginLayer(0.5);
         $buffer->beginLayer(1.0);
-        $buffer->fillRect(16.0, 16.0, 32.0, 32.0, 0xFFFF0000);
+        $buffer->fillRect(16.0, 16.0, 32.0, 32.0, 0xFF << 24 | 0xFF0000);
         $buffer->endLayer();
         $buffer->endLayer();
         $buffer->finish();
@@ -795,8 +795,8 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(32, 32, 0xFF800080),
-                new SamplePoint(4, 4, 0xFF0000FF),
+                new SamplePoint(32, 32, 0xFF << 24 | 0x800080),
+                new SamplePoint(4, 4, 0xFF << 24 | 0x0000FF),
             ],
         );
     }
@@ -807,11 +807,11 @@ class PaintingScenes
     public static function dashes(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->stroke(
             (new PathBuilder())->moveTo(4.0, 16.0)->lineTo(60.0, 16.0)->path(),
             new Stroke(width: 8.0, dashes: [8.0, 8.0]),
-            0xFFFFFFFF,
+            0xFF << 24 | 0xFFFFFF,
         );
         $buffer->finish();
 
@@ -821,12 +821,12 @@ class PaintingScenes
             height: 32,
             buffer: $buffer,
             points: [
-                new SamplePoint(8, 16, 0xFFFFFFFF),
-                new SamplePoint(16, 16, 0xFF000000),
-                new SamplePoint(24, 16, 0xFFFFFFFF),
-                new SamplePoint(32, 16, 0xFF000000),
-                new SamplePoint(56, 16, 0xFFFFFFFF),
-                new SamplePoint(8, 26, 0xFF000000),
+                new SamplePoint(8, 16, 0xFF << 24 | 0xFFFFFF),
+                new SamplePoint(16, 16, 0xFF << 24),
+                new SamplePoint(24, 16, 0xFF << 24 | 0xFFFFFF),
+                new SamplePoint(32, 16, 0xFF << 24),
+                new SamplePoint(56, 16, 0xFF << 24 | 0xFFFFFF),
+                new SamplePoint(8, 26, 0xFF << 24),
             ],
         );
     }
@@ -837,11 +837,11 @@ class PaintingScenes
     public static function dashOffset(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->stroke(
             (new PathBuilder())->moveTo(4.0, 16.0)->lineTo(60.0, 16.0)->path(),
             new Stroke(width: 8.0, dashes: [8.0, 8.0], dash_offset: 4.0),
-            0xFFFFFFFF,
+            0xFF << 24 | 0xFFFFFF,
         );
         $buffer->finish();
 
@@ -851,12 +851,12 @@ class PaintingScenes
             height: 32,
             buffer: $buffer,
             points: [
-                new SamplePoint(5, 16, 0xFFFFFFFF),
-                new SamplePoint(12, 16, 0xFF000000),
-                new SamplePoint(20, 16, 0xFFFFFFFF),
-                new SamplePoint(28, 16, 0xFF000000),
-                new SamplePoint(36, 16, 0xFFFFFFFF),
-                new SamplePoint(44, 16, 0xFF000000),
+                new SamplePoint(5, 16, 0xFF << 24 | 0xFFFFFF),
+                new SamplePoint(12, 16, 0xFF << 24),
+                new SamplePoint(20, 16, 0xFF << 24 | 0xFFFFFF),
+                new SamplePoint(28, 16, 0xFF << 24),
+                new SamplePoint(36, 16, 0xFF << 24 | 0xFFFFFF),
+                new SamplePoint(44, 16, 0xFF << 24),
             ],
         );
     }
@@ -876,11 +876,11 @@ class PaintingScenes
             height: 20,
             buffer: $buffer,
             points: [
-                new SamplePoint(4, 10, 0xFFFF0000),
-                new SamplePoint(16, 10, 0xFF0000FF),
-                new SamplePoint(24, 10, 0xFFFF0000),
-                new SamplePoint(36, 10, 0xFF0000FF),
-                new SamplePoint(84, 10, 0xFFFF0000),
+                new SamplePoint(4, 10, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(16, 10, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(24, 10, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(36, 10, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(84, 10, 0xFF << 24 | 0xFF0000),
             ],
         );
     }
@@ -900,11 +900,11 @@ class PaintingScenes
             height: 20,
             buffer: $buffer,
             points: [
-                new SamplePoint(4, 10, 0xFFFF0000),
-                new SamplePoint(16, 10, 0xFF0000FF),
-                new SamplePoint(24, 10, 0xFF0000FF),
-                new SamplePoint(36, 10, 0xFFFF0000),
-                new SamplePoint(44, 10, 0xFFFF0000),
+                new SamplePoint(4, 10, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(16, 10, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(24, 10, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(36, 10, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(44, 10, 0xFF << 24 | 0xFF0000),
             ],
         );
     }
@@ -915,10 +915,10 @@ class PaintingScenes
     public static function radialGradientRepeat(): PaintingScene
     {
         $gradient = new RadialGradient(50.0, 50.0, 20.0, 50.0, 50.0, 0.0, [
-            new ColorStop(0.0, 0xFF00FF00),
-            new ColorStop(0.4, 0xFF00FF00),
-            new ColorStop(0.6, 0xFF0000FF),
-            new ColorStop(1.0, 0xFF0000FF),
+            new ColorStop(0.0, 0xFF << 24 | 0x00FF00),
+            new ColorStop(0.4, 0xFF << 24 | 0x00FF00),
+            new ColorStop(0.6, 0xFF << 24 | 0x0000FF),
+            new ColorStop(1.0, 0xFF << 24 | 0x0000FF),
         ], Spread::REPEAT);
 
         $buffer = new CommandBuffer();
@@ -931,10 +931,10 @@ class PaintingScenes
             height: 100,
             buffer: $buffer,
             points: [
-                new SamplePoint(54, 50, 0xFF00FF00),
-                new SamplePoint(66, 50, 0xFF0000FF),
-                new SamplePoint(74, 50, 0xFF00FF00),
-                new SamplePoint(86, 50, 0xFF0000FF),
+                new SamplePoint(54, 50, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(66, 50, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(74, 50, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(86, 50, 0xFF << 24 | 0x0000FF),
             ],
         );
     }
@@ -947,10 +947,10 @@ class PaintingScenes
     public static function radialGradientFocal(): PaintingScene
     {
         $gradient = new RadialGradient(50.0, 50.0, 40.0, 30.0, 50.0, 0.0, [
-            new ColorStop(0.0, 0xFF00FF00),
-            new ColorStop(0.45, 0xFF00FF00),
-            new ColorStop(0.5, 0xFF0000FF),
-            new ColorStop(1.0, 0xFF0000FF),
+            new ColorStop(0.0, 0xFF << 24 | 0x00FF00),
+            new ColorStop(0.45, 0xFF << 24 | 0x00FF00),
+            new ColorStop(0.5, 0xFF << 24 | 0x0000FF),
+            new ColorStop(1.0, 0xFF << 24 | 0x0000FF),
         ]);
 
         $buffer = new CommandBuffer();
@@ -963,8 +963,8 @@ class PaintingScenes
             height: 100,
             buffer: $buffer,
             points: [
-                new SamplePoint(40, 50, 0xFF00FF00),
-                new SamplePoint(64, 50, 0xFF0000FF, fallback_argb: 0xFF00FF00),
+                new SamplePoint(40, 50, 0xFF << 24 | 0x00FF00),
+                new SamplePoint(64, 50, 0xFF << 24 | 0x0000FF, fallback_argb: 0xFF << 24 | 0x00FF00),
             ],
         );
     }
@@ -975,7 +975,7 @@ class PaintingScenes
     public static function strokeGradient(): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->stroke(
             (new PathBuilder())->moveTo(4.0, 16.0)->lineTo(60.0, 16.0)->path(),
             new Stroke(width: 8.0),
@@ -989,9 +989,9 @@ class PaintingScenes
             height: 32,
             buffer: $buffer,
             points: [
-                new SamplePoint(10, 16, 0xFFFF0000),
-                new SamplePoint(54, 16, 0xFF0000FF),
-                new SamplePoint(32, 4, 0xFF000000),
+                new SamplePoint(10, 16, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(54, 16, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(32, 4, 0xFF << 24),
             ],
         );
     }
@@ -1002,7 +1002,7 @@ class PaintingScenes
     public static function strokePattern(Image $tile): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->stroke(
             (new PathBuilder())->moveTo(0.0, 16.0)->lineTo(64.0, 16.0)->path(),
             new Stroke(width: 8.0),
@@ -1016,11 +1016,11 @@ class PaintingScenes
             height: 32,
             buffer: $buffer,
             points: [
-                new SamplePoint(4, 16, 0xFFFF0000),
-                new SamplePoint(12, 16, 0xFF0000FF),
-                new SamplePoint(20, 16, 0xFFFF0000),
-                new SamplePoint(44, 16, 0xFF0000FF),
-                new SamplePoint(4, 4, 0xFF000000),
+                new SamplePoint(4, 16, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(12, 16, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(20, 16, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(44, 16, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(4, 4, 0xFF << 24),
             ],
         );
     }
@@ -1043,10 +1043,10 @@ class PaintingScenes
             height: 32,
             buffer: $buffer,
             points: [
-                new SamplePoint(1, 4, 0xFFFF0000),
-                new SamplePoint(6, 4, 0xFF0000FF),
-                new SamplePoint(49, 4, 0xFFFF0000),
-                new SamplePoint(62, 28, 0xFF0000FF),
+                new SamplePoint(1, 4, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(6, 4, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(49, 4, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(62, 28, 0xFF << 24 | 0x0000FF),
             ],
         );
     }
@@ -1068,10 +1068,10 @@ class PaintingScenes
             height: 32,
             buffer: $buffer,
             points: [
-                new SamplePoint(2, 4, 0xFF0000FF),
-                new SamplePoint(6, 4, 0xFFFF0000),
-                new SamplePoint(14, 4, 0xFF0000FF),
-                new SamplePoint(22, 4, 0xFFFF0000),
+                new SamplePoint(2, 4, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(6, 4, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(14, 4, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(22, 4, 0xFF << 24 | 0xFF0000),
             ],
         );
     }
@@ -1092,11 +1092,11 @@ class PaintingScenes
             height: 32,
             buffer: $buffer,
             points: [
-                new SamplePoint(4, 4, 0xFFFF0000),
-                new SamplePoint(12, 4, 0xFF0000FF),
-                new SamplePoint(36, 4, 0xFF0000FF),
-                new SamplePoint(4, 24, 0xFFFF0000),
-                new SamplePoint(52, 24, 0xFF0000FF),
+                new SamplePoint(4, 4, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(12, 4, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(36, 4, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(4, 24, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(52, 24, 0xFF << 24 | 0x0000FF),
             ],
         );
     }
@@ -1116,10 +1116,10 @@ class PaintingScenes
             height: 32,
             buffer: $buffer,
             points: [
-                new SamplePoint(4, 4, 0xFFFF0000),
-                new SamplePoint(20, 4, 0xFF0000FF),
-                new SamplePoint(28, 4, 0xFFFF0000),
-                new SamplePoint(36, 4, 0xFFFF0000),
+                new SamplePoint(4, 4, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(20, 4, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(28, 4, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(36, 4, 0xFF << 24 | 0xFF0000),
             ],
         );
     }
@@ -1139,10 +1139,10 @@ class PaintingScenes
             height: 32,
             buffer: $buffer,
             points: [
-                new SamplePoint(4, 4, 0xFFFF0000),
-                new SamplePoint(4, 12, 0xFF0000FF),
-                new SamplePoint(20, 20, 0xFFFF0000),
-                new SamplePoint(20, 28, 0xFF0000FF),
+                new SamplePoint(4, 4, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(4, 12, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(20, 20, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(20, 28, 0xFF << 24 | 0x0000FF),
             ],
         );
     }
@@ -1153,7 +1153,7 @@ class PaintingScenes
     public static function imageOrientation(Image $tall_tile): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->drawImage($tall_tile, new Rect(0.0, 0.0, 16.0, 16.0), new Rect(8.0, 8.0, 32.0, 32.0), 1.0, ImageFilter::NEAREST);
         $buffer->finish();
 
@@ -1163,10 +1163,10 @@ class PaintingScenes
             height: 48,
             buffer: $buffer,
             points: [
-                new SamplePoint(16, 12, 0xFFFF0000),
-                new SamplePoint(16, 36, 0xFF0000FF),
-                new SamplePoint(4, 4, 0xFF000000),
-                new SamplePoint(44, 44, 0xFF000000),
+                new SamplePoint(16, 12, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(16, 36, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(4, 4, 0xFF << 24),
+                new SamplePoint(44, 44, 0xFF << 24),
             ],
         );
     }
@@ -1177,8 +1177,8 @@ class PaintingScenes
     public static function nonSquareMask(Image $wide_mask): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
-        $buffer->mask($wide_mask, 16.0, 16.0, 0xFF00FFFF);
+        $buffer->paint(0xFF << 24);
+        $buffer->mask($wide_mask, 16.0, 16.0, 0xFF << 24 | 0x00FFFF);
         $buffer->finish();
 
         return new PaintingScene(
@@ -1187,10 +1187,10 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(20, 20, 0xFF00FFFF),
-                new SamplePoint(44, 20, 0xFF00FFFF),
-                new SamplePoint(20, 28, 0xFF000000),
-                new SamplePoint(4, 4, 0xFF000000),
+                new SamplePoint(20, 20, 0xFF << 24 | 0x00FFFF),
+                new SamplePoint(44, 20, 0xFF << 24 | 0x00FFFF),
+                new SamplePoint(20, 28, 0xFF << 24),
+                new SamplePoint(4, 4, 0xFF << 24),
             ],
         );
     }
@@ -1201,10 +1201,10 @@ class PaintingScenes
     public static function maskInClip(Image $mask): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->save();
         $buffer->clipRect(0.0, 0.0, 32.0, 64.0);
-        $buffer->mask($mask, 16.0, 16.0, 0xFF00FFFF);
+        $buffer->mask($mask, 16.0, 16.0, 0xFF << 24 | 0x00FFFF);
         $buffer->restore();
         $buffer->finish();
 
@@ -1214,9 +1214,9 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(24, 24, 0xFF00FFFF),
-                new SamplePoint(40, 24, 0xFF000000),
-                new SamplePoint(8, 8, 0xFF000000),
+                new SamplePoint(24, 24, 0xFF << 24 | 0x00FFFF),
+                new SamplePoint(40, 24, 0xFF << 24),
+                new SamplePoint(8, 8, 0xFF << 24),
             ],
         );
     }
@@ -1227,10 +1227,10 @@ class PaintingScenes
     public static function maskUnderTransform(Image $mask): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->save();
         $buffer->transform(new Matrix(0.5, 0.0, 0.0, 0.5, 20.0, 4.0));
-        $buffer->mask($mask, 0.0, 0.0, 0xFF00FFFF);
+        $buffer->mask($mask, 0.0, 0.0, 0xFF << 24 | 0x00FFFF);
         $buffer->restore();
         $buffer->finish();
 
@@ -1240,10 +1240,10 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(28, 12, 0xFF00FFFF),
-                new SamplePoint(40, 12, 0xFF000000),
-                new SamplePoint(28, 24, 0xFF000000),
-                new SamplePoint(10, 10, 0xFF000000),
+                new SamplePoint(28, 12, 0xFF << 24 | 0x00FFFF),
+                new SamplePoint(40, 12, 0xFF << 24),
+                new SamplePoint(28, 24, 0xFF << 24),
+                new SamplePoint(10, 10, 0xFF << 24),
             ],
         );
     }
@@ -1254,7 +1254,7 @@ class PaintingScenes
     public static function maskGradientSource(Image $mask): PaintingScene
     {
         $buffer = new CommandBuffer();
-        $buffer->paint(0xFF000000);
+        $buffer->paint(0xFF << 24);
         $buffer->mask($mask, 16.0, 16.0, new LinearGradient(16.0, 0.0, 48.0, 0.0, self::redToBlue()));
         $buffer->finish();
 
@@ -1264,9 +1264,9 @@ class PaintingScenes
             height: 64,
             buffer: $buffer,
             points: [
-                new SamplePoint(20, 32, 0xFFFF0000),
-                new SamplePoint(44, 32, 0xFF0000FF),
-                new SamplePoint(4, 4, 0xFF000000),
+                new SamplePoint(20, 32, 0xFF << 24 | 0xFF0000),
+                new SamplePoint(44, 32, 0xFF << 24 | 0x0000FF),
+                new SamplePoint(4, 4, 0xFF << 24),
             ],
         );
     }
@@ -1279,10 +1279,10 @@ class PaintingScenes
     private static function redToBlue(): array
     {
         return [
-            new ColorStop(0.0, 0xFFFF0000),
-            new ColorStop(0.4, 0xFFFF0000),
-            new ColorStop(0.6, 0xFF0000FF),
-            new ColorStop(1.0, 0xFF0000FF),
+            new ColorStop(0.0, 0xFF << 24 | 0xFF0000),
+            new ColorStop(0.4, 0xFF << 24 | 0xFF0000),
+            new ColorStop(0.6, 0xFF << 24 | 0x0000FF),
+            new ColorStop(1.0, 0xFF << 24 | 0x0000FF),
         ];
     }
 

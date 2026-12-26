@@ -19,14 +19,11 @@ use Venusian\Topside\Tests\Fixtures\Displays\TestScanout;
 use Venusian\Topside\Tests\Fixtures\Displays\TestMemoryDriver;
 
 /*
- * No test in this file draws on a screen: TestScanout is memory of a display's size.
+ * No test in this file draws on a screen: TestScanout is memory of a display's size, held and read
+ * with ext-posi, which composer.json requires of the suite.
  */
 
 beforeEach(function () {
-    if (!function_exists('posi_mem_alloc')) {
-        $this->markTestSkipped('reads and writes memory with ext-posi');
-    }
-
     $app = test()->app;
     $app->registerInstance('event-loop', testLoop());
     $app->registerInstance('signals', new SignalDispatcher($app));

@@ -48,10 +48,10 @@ $loop = new EventLoop($registry, new LoopWaiter($registry, new StreamSelectWaite
 $router = new PaintingRouter($app, $loop, $autoload);
 $bridge = new RoutingProbeBridge($app);
 
-$frame = function (int $color = 0xFF336699): CommandBuffer {
+$frame = function (int $color = 0xFF << 24 | 0x336699): CommandBuffer {
     $buffer = new CommandBuffer();
     $buffer->fillRect(4.0, 4.0, 24.0, 24.0, $color);
-    $buffer->fill((new PathBuilder())->rect(8.0, 8.0, 8.0, 8.0)->path(), 0xFF00FF00);
+    $buffer->fill((new PathBuilder())->rect(8.0, 8.0, 8.0, 8.0)->path(), 0xFF << 24 | 0x00FF00);
     $buffer->finish();
 
     return $buffer;
@@ -90,23 +90,35 @@ $result = match ($scenario) {
     })(),
 
     'timing' => (function () use ($router, $bridge, $loop, $route, $frame, $summary): array {
+        // The slow painter leaves a mark once it has painted. Off this process it first waits for
+        // the gate, which opens only after submit() has returned: what had happened by then is
+        // read, never timed.
+        $mark = sys_get_temp_dir().'/topside-route-'.bin2hex(random_bytes(6));
+        putenv("TOPSIDE_ROUTE_MARK={$mark}.painted");
+        if ($route !== PaintingRoute::INLINE) {
+            putenv("TOPSIDE_ROUTE_GATE={$mark}.gate");
+        }
+
         $painter = $router->painter('slow', $bridge, $route);
         $painter->prepare(new SurfaceGeometry(32, 32));
 
-        $start = hrtime(true);
         $promise = $painter->submit($frame());
-        $handed_over = (hrtime(true) - $start) / 1e6;
+        $painted_at_return = file_exists("{$mark}.painted");
+        touch("{$mark}.gate");
         $answer = $loop->await($promise);
-        $finished = (hrtime(true) - $start) / 1e6;
+        $painted_at_answer = file_exists("{$mark}.painted");
 
-        return ['handed_over_ms' => $handed_over, 'finished_ms' => $finished, 'answer' => $summary($answer)];
+        @unlink("{$mark}.painted");
+        @unlink("{$mark}.gate");
+
+        return ['painted_at_return' => $painted_at_return, 'painted_at_answer' => $painted_at_answer, 'answer' => $summary($answer)];
     })(),
 
     'drops' => (function () use ($router, $bridge, $loop, $route, $frame, $summary): array {
         $painter = $router->painter('slow', $bridge, $route);
         $painter->prepare(new SurfaceGeometry(32, 32));
 
-        $promises = [$painter->submit($frame(0xFF000001)), $painter->submit($frame(0xFF000002)), $painter->submit($frame(0xFF000003))];
+        $promises = [$painter->submit($frame(0xFF << 24 | 0x000001)), $painter->submit($frame(0xFF << 24 | 0x000002)), $painter->submit($frame(0xFF << 24 | 0x000003))];
         $waiting = $painter->hasPendingFrame();
 
         return [
@@ -122,7 +134,7 @@ $result = match ($scenario) {
         $failed = 0;
 
         for ($i = 0; $i < 2000; $i++) {
-            if (!$loop->await($painter->submit($frame(0xFF000000 | $i)))->ok) {
+            if (!$loop->await($painter->submit($frame((0xFF << 24) | $i)))->ok) {
                 $failed++;
             }
         }

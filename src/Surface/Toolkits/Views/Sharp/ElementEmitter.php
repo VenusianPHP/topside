@@ -10,7 +10,7 @@ final class ElementEmitter
     /** @var list<string> */
     private array $commonAttributes = [
         'key', 'name', 'visible', 'enabled',
-        'fill', 'align', 'minSize', 'maxSize', 'margin', 'padding',
+        'fill', 'align', 'minSize', 'maxSize', 'aspectRatio', 'margin', 'padding',
         'background', 'cornerRadius', 'border', 'clip', 'cursor',
         'tooltip', 'appear', 'disappear',
     ];
@@ -26,18 +26,21 @@ final class ElementEmitter
         'Grid' => ['columns', 'spacing'],
         'Fixed' => [],
         'Overlay' => [],
-        'ScrollView' => ['horizontal', 'vertical', 'spacing'],
+        'ScrollView' => ['horizontal', 'vertical', 'spacing', 'position'],
+        'ScrollBar' => ['horizontal', 'maximum', 'page', 'value'],
         'SplitView' => ['horizontal', 'position'],
         'TabView' => ['titles', 'selected'],
+        'Tab' => ['title', 'changed', 'closable', 'spacing'],
         'Label' => ['text', 'font', 'color', 'textAlign', 'wrap', 'truncate'],
-        'Button' => ['label', 'font', 'color', 'textAlign', 'style', 'symbol', 'icon', 'iconPosition'],
+        'Button' => ['label', 'font', 'color', 'textAlign', 'style', 'role', 'symbol', 'icon', 'iconPosition'],
         'Link' => ['text', 'url', 'font', 'color'],
-        'TextInput' => ['value', 'placeholder', 'font', 'color', 'secret', 'borderless'],
+        'TextInput' => ['value', 'placeholder', 'font', 'color', 'secret', 'borderless', 'search'],
         'TextArea' => ['value', 'readOnly', 'font', 'color', 'wrap'],
         'Checkbox' => ['label', 'checked'],
         'Toggle' => ['on'],
         'ToggleButton' => ['label', 'pressed'],
         'SegmentedControl' => ['options', 'selected'],
+        'RadioGroup' => ['options', 'selected', 'disabledOptions', 'horizontal'],
         'Dropdown' => ['options', 'selected', 'icons', 'iconOnly'],
         'ComboBox' => ['value', 'options', 'completions'],
         'Datepicker' => ['date'],
@@ -51,9 +54,9 @@ final class ElementEmitter
         'Table' => ['columns', 'rows'],
         'Tree' => ['nodes'],
         'WebView' => ['url', 'html', 'baseUrl'],
-        'Video' => ['source', 'controls', 'autoplay', 'muted', 'loop', 'volume'],
-        'Audio' => ['source', 'controls', 'autoplay', 'muted', 'loop', 'volume'],
-        'Canvas' => ['surface'],
+        'Video' => ['source', 'controls', 'autoplay', 'paused', 'muted', 'loop', 'volume'],
+        'Audio' => ['source', 'controls', 'autoplay', 'paused', 'muted', 'loop', 'volume'],
+        'Canvas' => ['surface', 'cursors', 'tooltips', 'focusable', 'takesTab', 'focus'],
     ];
 
     /** @var array<string, array<string, string>> */
@@ -63,7 +66,7 @@ final class ElementEmitter
         'Column' => ['click' => 'onClick'],
         'Row' => ['click' => 'onClick'],
         'Overlay' => ['click' => 'onClick'],
-        'TextInput' => ['change' => 'onChange', 'submit' => 'onSubmit'],
+        'TextInput' => ['change' => 'onChange', 'submit' => 'onSubmit', 'focus' => 'onFocus', 'blur' => 'onBlur'],
         'TextArea' => ['change' => 'onChange'],
         'ComboBox' => ['change' => 'onChange', 'submit' => 'onSubmit'],
         'Checkbox' => ['change' => 'onChange'],
@@ -72,7 +75,8 @@ final class ElementEmitter
         'Slider' => ['change' => 'onChange'],
         'Dropdown' => ['change' => 'onChange'],
         'SegmentedControl' => ['change' => 'onChange'],
-        'TabView' => ['change' => 'onChange'],
+        'RadioGroup' => ['change' => 'onChange'],
+        'TabView' => ['change' => 'onChange', 'close' => 'onClose', 'reorder' => 'onReorder'],
         'Datepicker' => ['change' => 'onChange'],
         'SplitView' => ['change' => 'onChange'],
         'Table' => ['select' => 'onSelect'],
@@ -82,9 +86,21 @@ final class ElementEmitter
         'WebView' => ['loaded' => 'onLoaded', 'failed' => 'onFailed'],
         'Video' => ['playing' => 'onPlaying', 'paused' => 'onPaused', 'ended' => 'onEnded', 'failed' => 'onFailed'],
         'Audio' => ['playing' => 'onPlaying', 'paused' => 'onPaused', 'ended' => 'onEnded', 'failed' => 'onFailed'],
-        'ScrollView' => ['resized' => 'onResized'],
-        'Canvas' => ['attached' => 'onAttached', 'resized' => 'onResized'],
-        'LazyColumn' => ['window' => 'onWindow', 'nearEnd' => 'onNearEnd'],
+        'ScrollView' => ['scroll' => 'onScroll', 'resized' => 'onResized'],
+        'ScrollBar' => ['change' => 'onChange'],
+        'Canvas' => [
+            'attached' => 'onAttached', 'resized' => 'onResized',
+            'press' => 'onPress', 'release' => 'onRelease', 'move' => 'onMove',
+            'enter' => 'onEnter', 'leave' => 'onLeave', 'scroll' => 'onScroll',
+            'focus' => 'onFocus', 'blur' => 'onBlur', 'keyPress' => 'onKeyPress', 'keyRelease' => 'onKeyRelease',
+            'text' => 'onText', 'command' => 'onCommand',
+        ],
+        'LazyColumn' => ['window' => 'onWindow', 'nearEnd' => 'onNearEnd', 'resized' => 'onResized'],
+    ];
+
+    /** @var array<string, string> what every element but <Children> hears: files dropped on it, and the drag before their drop */
+    private array $commonEvents = [
+        'drop' => 'onDrop', 'dragEnter' => 'onDragEnter', 'dragMove' => 'onDragMove', 'dragLeave' => 'onDragLeave',
     ];
 
     public function isBuiltIn(string $tag): bool
@@ -101,7 +117,7 @@ final class ElementEmitter
     {
         return in_array($tag, [
             'Column', 'Row', 'Flow', 'Grid', 'Fixed', 'Overlay',
-            'ScrollView', 'SplitView', 'TabView', 'LazyColumn',
+            'ScrollView', 'SplitView', 'TabView', 'Tab', 'LazyColumn',
         ], true);
     }
 
@@ -138,6 +154,7 @@ final class ElementEmitter
             'Toggle' => 'Toggle::make('.$this->boolExpr($bound['on'] ?? null, $attrs['on'] ?? 'false').')',
             'ToggleButton' => 'ToggleButton::make('.$this->textExpr($bound['label'] ?? null, $this->strAttr($attrs, 'label', $text)).', '.$this->boolExpr($bound['pressed'] ?? null, $attrs['pressed'] ?? 'false').')',
             'SegmentedControl' => 'SegmentedControl::make('.($bound['options'] ?? '[]').', '.$this->intExpr($bound['selected'] ?? null, $attrs['selected'] ?? '0').')',
+            'RadioGroup' => $this->buildRadioGroup($attrs, $bound),
             'ComboBox' => 'ComboBox::make('.$this->textExpr($bound['value'] ?? null, $this->strAttr($attrs, 'value', '')).', '.($bound['completions'] ?? $bound['options'] ?? '[]').')',
             'Datepicker' => 'Datepicker::make('.($bound['date'] ?? 'null').')',
             'Spinner' => 'Spinner::make('.$this->boolExpr($bound['spinning'] ?? null, $attrs['spinning'] ?? 'true').')',
@@ -147,9 +164,11 @@ final class ElementEmitter
             'Dropdown' => $this->buildDropdown($attrs, $bound),
             'Link' => 'Link::make('.$this->textExpr($bound['text'] ?? null, $this->strAttr($attrs, 'text', $text)).', '.$this->textExpr($bound['url'] ?? null, $this->strAttr($attrs, 'url', '')).')',
             'Image' => $this->buildImage($attrs, $bound),
-            'ScrollView' => $this->buildScrollView($attrs, $bound),
+            'ScrollView' => $this->buildScrollView($attrs, $bound, $template, $line),
+            'ScrollBar' => 'ScrollBar::make('.$this->boolExpr($bound['horizontal'] ?? null, $attrs['horizontal'] ?? 'false').', '.$this->floatExpr($bound['maximum'] ?? null, $attrs['maximum'] ?? '0.0').', '.$this->floatExpr($bound['page'] ?? null, $attrs['page'] ?? '0.0').', '.$this->floatExpr($bound['value'] ?? null, $attrs['value'] ?? '0.0').')',
             'SplitView' => 'SplitView::make('.$this->boolExpr($bound['horizontal'] ?? null, $attrs['horizontal'] ?? 'true').', '.$this->floatExpr($bound['position'] ?? null, $attrs['position'] ?? '0.5').')',
             'TabView' => 'TabView::make('.($bound['titles'] ?? '[]').', '.$this->intExpr($bound['selected'] ?? null, $attrs['selected'] ?? '0').')',
+            'Tab' => $this->buildTab($attrs, $bound),
             'Grid' => 'Grid::make('.$this->intExpr($bound['columns'] ?? null, $attrs['columns'] ?? '2').', '.$this->intExpr($bound['spacing'] ?? null, $attrs['spacing'] ?? '0').')',
             'Flow' => 'Flow::make('.$this->intExpr($bound['spacing'] ?? null, $attrs['spacing'] ?? '0').')',
             'Fixed' => 'Fixed::make()',
@@ -160,14 +179,14 @@ final class ElementEmitter
             'Tree' => 'Tree::make('.($bound['nodes'] ?? '[]').')',
             'WebView' => $this->buildWebView($attrs, $bound),
             'Video', 'Audio' => $this->buildMedia($tag, $attrs, $bound),
-            'Canvas' => $this->buildCanvas($bound, $template, $line),
+            'Canvas' => $this->buildCanvas($attrs, $bound, $template, $line),
             default => throw new SharpCompileError("Unknown Sharp tag [<{$tag}>] in [{$template}] on line {$line}."),
         };
 
         $expr = $this->applyTextExtras($expr, $attrs, $bound);
         $expr = $this->applyCommon($expr, $attrs, $bound);
 
-        $allowedEvents = $this->elementEvents[$tag] ?? [];
+        $allowedEvents = $this->eventsOf($tag);
         foreach ($events as $event => $handler) {
             $expr .= '->'.$allowedEvents[$event].'('.$this->compileHandler($handler).')';
         }
@@ -211,7 +230,7 @@ final class ElementEmitter
             $expr .= $attrs['fill'] === true ? '->fill()' : '->fill('.var_export((string) $attrs['fill'], true).')';
         }
 
-        foreach (['align', 'minSize', 'maxSize', 'margin', 'padding', 'background', 'cornerRadius', 'border', 'cursor', 'tooltip', 'appear', 'disappear'] as $attr) {
+        foreach (['align', 'minSize', 'maxSize', 'aspectRatio', 'margin', 'padding', 'background', 'cornerRadius', 'border', 'cursor', 'tooltip', 'appear', 'disappear'] as $attr) {
             if (isset($bound[$attr])) {
                 $expr .= "->{$attr}({$bound[$attr]})";
             } elseif (isset($attrs[$attr])) {
@@ -265,16 +284,31 @@ final class ElementEmitter
     }
 
     /**
+     * @return array<string, string> each event the element has and the method that takes its handler
+     */
+    private function eventsOf(string $tag): array
+    {
+        return [...($this->elementEvents[$tag] ?? []), ...$this->commonEvents];
+    }
+
+    /**
+     * An element accepts files while it has a handler for their drop, so one that hears only the drag
+     * would never hear it.
+     *
      * @param array<string, string> $events
      */
     private function validateEvents(string $tag, array $events, string $template, int $line): void
     {
-        $allowed = $this->elementEvents[$tag] ?? [];
+        $allowed = $this->eventsOf($tag);
 
         foreach (array_keys($events) as $event) {
             if (!isset($allowed[$event])) {
-                $known = $allowed === [] ? 'none' : implode(', ', array_keys($allowed));
+                $known = implode(', ', array_keys($allowed));
                 throw new SharpCompileError("Unknown event [@{$event}] on <{$tag}> in [{$template}] on line {$line}; allowed: {$known}.");
+            }
+
+            if (isset($this->commonEvents[$event]) && !isset($events['drop'])) {
+                throw new SharpCompileError("<{$tag}> hears [@{$event}] and has no [@drop] in [{$template}] on line {$line}: it accepts files only with one.");
             }
         }
     }
@@ -416,10 +450,24 @@ final class ElementEmitter
         } elseif (isset($attrs['style'])) {
             $expr .= '->buttonStyle('.var_export((string) $attrs['style'], true).')';
         }
+        $expr = $this->chainString($expr, 'role', $attrs, $bound);
         $expr = $this->chainString($expr, 'symbol', $attrs, $bound);
         $expr = $this->chainString($expr, 'icon', $attrs, $bound);
 
         return $this->chainString($expr, 'iconPosition', $attrs, $bound);
+    }
+
+    /**
+     * @param array<string, string|true> $attrs
+     * @param array<string, string> $bound
+     */
+    private function buildRadioGroup(array $attrs, array $bound): string
+    {
+        $expr = 'RadioGroup::make('.($bound['options'] ?? '[]').', '
+            .$this->intExpr($bound['selected'] ?? null, $attrs['selected'] ?? '0').', '
+            .$this->boolExpr($bound['horizontal'] ?? null, $attrs['horizontal'] ?? 'false').')';
+
+        return isset($bound['disabledOptions']) ? "{$expr}->disabledOptions({$bound['disabledOptions']})" : $expr;
     }
 
     /**
@@ -435,7 +483,9 @@ final class ElementEmitter
         $expr = "TextInput::make({$val}, {$ph})";
         $expr = $this->chainBool($expr, 'secret', $attrs, $bound);
 
-        return $this->chainBool($expr, 'borderless', $attrs, $bound);
+        $expr = $this->chainBool($expr, 'borderless', $attrs, $bound);
+
+        return $this->chainBool($expr, 'search', $attrs, $bound);
     }
 
     /**
@@ -470,19 +520,43 @@ final class ElementEmitter
     }
 
     /**
+     * Its position is a handle the view keeps, so it can only be bound.
+     *
      * @param array<string, string|true> $attrs
      * @param array<string, string> $bound
      */
-    private function buildScrollView(array $attrs, array $bound): string
+    private function buildScrollView(array $attrs, array $bound, string $template, int $line): string
     {
+        if (isset($attrs['position'])) {
+            throw new SharpCompileError("<ScrollView> takes [position] only bound, as [:position], in [{$template}] on line {$line}.");
+        }
+
         $expr = 'ScrollView::make('.$this->boolExpr($bound['horizontal'] ?? null, $attrs['horizontal'] ?? 'false').', '.$this->boolExpr($bound['vertical'] ?? null, $attrs['vertical'] ?? 'true').')';
         if (isset($bound['spacing'])) {
             $expr .= "->spacing((int) ({$bound['spacing']}))";
         } elseif (isset($attrs['spacing'])) {
             $expr .= '->spacing('.((int) $attrs['spacing']).')';
         }
+        if (isset($bound['position'])) {
+            $expr .= "->position({$bound['position']})";
+        }
 
         return $expr;
+    }
+
+    /**
+     * @param array<string, string|true> $attrs
+     * @param array<string, string> $bound
+     */
+    private function buildTab(array $attrs, array $bound): string
+    {
+        $expr = 'Tab::make('.$this->textExpr($bound['title'] ?? null, $this->strAttr($attrs, 'title', '')).')';
+        $expr = $this->chainBool($expr, 'changed', $attrs, $bound);
+        $expr = $this->chainBool($expr, 'closable', $attrs, $bound);
+
+        return (isset($bound['spacing']) || isset($attrs['spacing']))
+            ? "{$expr}->spacing(".$this->intExpr($bound['spacing'] ?? null, $attrs['spacing'] ?? '0').')'
+            : $expr;
     }
 
     /**
@@ -512,7 +586,7 @@ final class ElementEmitter
         $source = isset($bound['source']) ? "({$bound['source']})" : (isset($attrs['source']) ? var_export((string) $attrs['source'], true) : 'null');
 
         $expr = "{$class}::make({$source})";
-        foreach (['controls', 'autoplay', 'muted', 'loop'] as $prop) {
+        foreach (['controls', 'autoplay', 'paused', 'muted', 'loop'] as $prop) {
             $expr = $this->chainBool($expr, $prop, $attrs, $bound);
         }
 
@@ -525,16 +599,32 @@ final class ElementEmitter
 
     /**
      * A surface is an object, so it can only be bound: surface="..." names nothing a canvas can host.
+     * Its cursor and tooltip areas are lists of objects, and its focus handle is one, so they are only bound too.
      *
+     * @param array<string, string|true> $attrs
      * @param array<string, string> $bound
      */
-    private function buildCanvas(array $bound, string $template, int $line): string
+    private function buildCanvas(array $attrs, array $bound, string $template, int $line): string
     {
         if (!isset($bound['surface'])) {
             throw new SharpCompileError("<Canvas> requires a bound [:surface] in [{$template}] on line {$line}.");
         }
 
-        return "Canvas::make({$bound['surface']})";
+        $expr = "Canvas::make({$bound['surface']})";
+
+        foreach (['cursors', 'tooltips', 'focus'] as $given) {
+            if (isset($attrs[$given])) {
+                throw new SharpCompileError("<Canvas> takes [{$given}] only bound, as [:{$given}], in [{$template}] on line {$line}.");
+            }
+
+            if (isset($bound[$given])) {
+                $expr .= "->{$given}({$bound[$given]})";
+            }
+        }
+
+        $expr = $this->chainBool($expr, 'focusable', $attrs, $bound);
+
+        return $this->chainBool($expr, 'takesTab', $attrs, $bound);
     }
 
     /**

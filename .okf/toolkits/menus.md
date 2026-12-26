@@ -1,7 +1,7 @@
 ---
 type: Module
 title: Menus
-description: Menu bars written in config or code, the default bar, aliases, the four layers that pick a window's bar, macOS and Linux bar handling, and the mail a chosen item posts.
+description: Menu bars written in config or code, the default bar, aliases, the four layers that pick a window's bar, macOS and Linux bar handling, the mail a chosen item posts, and a context menu opened at a point of a primitive.
 resource: src/Surface/Toolkits/Menus/MenuCoordinator.php
 tags: [toolkits, menus, config, mail]
 status: draft
@@ -54,6 +54,35 @@ A menu in config holds no closures, since a closure cannot be cached. `Primary` 
 | `Choice` | `MenuOptionChosen(window, id, value)` |
 
 A disabled item posts nothing.[^coordinator]
+
+# A context menu
+
+A view opens a menu at a point of one of its primitives, in points from the primitive's upper-left corner:
+
+```php
+public function pressed(float $x, float $y, PointerButton $button, int $clicks, Modifiers $modifiers): void
+{
+    if ($button === PointerButton::RIGHT) {
+        $this->contextMenu(
+            Menu::make('Row', Item::make('Open', 'row.open'), MenuToggle::make('Marked', 'row.marked', $this->marked)),
+            'stage', $x, $y,
+            fn (ContextMenuClosed $closed) => $this->answered($closed),
+        );
+    }
+}
+```
+
+- The name is the primitive's, or the end of its path when others in the window share it: `left.stage`. One that finds none, or several, throws `ViewException`. Code with a Kit and a primitive calls `$kit->contextMenu($primitive, $menu, $x, $y, $answered)`.
+- The `Menu`'s own title is not shown. In a Sharp view, import `Toggle` and `Separator` of `Menus` under another name, since the elements of those names are imported already.
+- **A chosen item posts the mail in the table above.** `ContextMenuClosed` (window, path, uuid, id, value) follows, as mail and to the closure, which is optional. Its id is null when nothing was chosen. Its value is a toggle's new state or the option chosen. It is not `MenuMail`. As with a dialog's, a view that changes in the closure calls `refresh()`.
+- **State is the view's.** The menu is not kept: the next one is built from what the view knows.
+- **One is open at a time**, over all windows of a toolkit. Asking for another closes the first, which is answered with nothing chosen.
+- **The primitive removed, or its window closed,** closes the menu, and nothing is posted or called.
+- **A shortcut is only shown.** Its key does nothing while the menu is closed; the menu bar is what answers keys.
+- A menu with nothing to show, and a toolkit with no context menu, are logged once and answered with nothing chosen.
+- A library follows the pointer while its menu is open, so the release of the press that opened it may never reach a [canvas](/toolkits/canvas.md). The canvas lets go of the button, with its mail, before the menu is answered.
+
+A package takes it up with `ToolkitAPI::showContextMenu()` and `closeContextMenu()`. AppKit has.
 
 [^coordinator]: MenuCoordinator
 [^config]: ui-toolkits config

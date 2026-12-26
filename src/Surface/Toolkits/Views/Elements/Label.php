@@ -57,6 +57,9 @@ final class Label extends Element
         parent::apply($primitive, $before);
 
         if ($primitive instanceof TKLabel) {
+            if (!$before instanceof self || $before->truncate !== $this->truncate) {
+                $primitive->setTruncated($this->truncate);
+            }
             if ($this->runs !== []) {
                 if (!$before instanceof self || $before->runs != $this->runs) {
                     $primitive->setRuns($this->runs);

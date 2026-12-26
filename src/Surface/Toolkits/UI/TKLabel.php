@@ -13,6 +13,8 @@ abstract class TKLabel extends TKPrimitive implements LabelContract
     /** @var list<TextRun> */
     protected array $runs = [];
 
+    protected bool $truncated = false;
+
     public function __construct(
         string $name,
         WindowKit $kit,
@@ -27,12 +29,35 @@ abstract class TKLabel extends TKPrimitive implements LabelContract
     abstract protected function applyText(string $text): void;
 
     /**
+     * Cuts text too long for the label to one line ending in an ellipsis, or lets it run as its
+     * style says. A toolkit whose label cannot be cut leaves this as it is.
+     */
+    protected function applyTruncated(bool $truncated): void {}
+
+    /**
      * @param list<TextRun> $runs
      */
     protected function applyRuns(array $runs): void
     {
         $plain = implode('', array_map(static fn(TextRun $run): string => $run->text, $runs));
         $this->quietly(fn () => $this->applyText($plain));
+    }
+
+    public function truncated(): bool
+    {
+        return $this->truncated;
+    }
+
+    public function setTruncated(bool $truncated): static
+    {
+        $this->guardLive();
+
+        if ($this->truncated !== $truncated) {
+            $this->truncated = $truncated;
+            $this->quietly(fn () => $this->applyTruncated($truncated));
+        }
+
+        return $this;
     }
 
     public function text(): string

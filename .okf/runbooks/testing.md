@@ -53,6 +53,23 @@ zhp vendor/bin/pest -c ../../venusian/topside/phpunit.xml --test-directory=../..
 
 On the Mac a hook allows one test file per command and at least 10 seconds between runs.[^agents]
 
+# CI
+
+`.github/workflows/tests.yml` runs one job per system, with every PHP of that system inside it. Nothing is compiled: a job installs PHP and the suite's extensions, lets Composer resolve, and runs Pest.
+
+| Jobs | Where | PHPs |
+|---|---|---|
+| Sequoia | the runner `RUNNER_MACOS_15` names, else GitHub's `macos-15` | 8.4, 8.5, 8.6, each NTS and ZTS |
+| Tahoe, Golden Gate | `RUNNER_MACOS_26`, `RUNNER_MACOS_27`; Golden Gate runs only where its variable names a runner | one ZTS PHP each |
+| Trixie, Noble, Resolute, each on x86, Arm64 and 32 | GitHub's Linux runners, in the release's own container | the ZTS PHPs of the php-io-extensions apt repository, and the release's own or packages.sury.org's |
+
+- The job scripts are `.github/scripts/cells.sh` (macOS) and `linux-cells.sh`. `bash .github/scripts/cells.sh "8.4:nts 8.4:zts"` runs the same thing by hand; it works in a copy, so no `vendor/` or `composer.lock` is left here.
+- **ext-posi** is required of the suite (`require-dev`): it holds and reads the memory a display, a painter and a muxer are given. It comes from the tap or the apt repository. Without it 35 tests cannot run.
+- **ext-parallel** goes on every ZTS PHP, and a ZTS cell that cannot run a thread fails before the suite starts. The seven tests of the thread route skip on an NTS PHP, which has no threads.
+- **The PHP floor** in `composer.json` is enforced by Composer itself, which resolves once per PHP series.
+- **A commit is tested once.** A push to `main` reuses the development branch's successful run for the same commit. A `v*` tag runs `split.yml`, which calls `tests.yml`; that call reuses the commit's successful run on the development branch or `main`, and runs the suite when there is none. The `Result` job is the one verdict `split.yml` waits for.
+- A self-hosted runner serves one GitHub organization, so the runners and the three variables are this organization's own.
+
 # Window tests in the jovian packages
 
 A package's feature test opens **at most one real window in the whole file**: one test opens it and asserts everything on it; refusals that open no window are separate tests. On the Mac, more than that needs the owner's go-ahead each time. Run only the feature's own file, once. A run installs through a throwaway `composer.run.json` with path repositories for topside and the framework, removed afterwards with its lock and `vendor/`.[^completion]

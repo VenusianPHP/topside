@@ -3,6 +3,7 @@
 namespace Venusian\Topside\Tests\Fixtures\Toolkits;
 
 use Surface\Toolkits\ToolkitAPI;
+use Surface\Toolkits\Menus\Menu;
 use Surface\Contracts\Toolkits\UI\Style;
 use Surface\Contracts\Toolkits\UI\TKColumn;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
@@ -27,6 +28,15 @@ class TestToolkitAPI extends ToolkitAPI
     /** @var array<string, bool> */
     public array $watchedClicks = [];
 
+    /** @var list<array{0: string, 1: bool}> each primitive's path, and whether files dropped on it are watched for */
+    public array $watchedFileDrops = [];
+
+    /** @var (\Closure(TKPrimitive): mixed)|null asked at each change of what is watched, while it is being made */
+    public ?\Closure $onWatchFileDrops = null;
+
+    /** @var list<mixed> what it answered */
+    public array $heardFileDrops = [];
+
     /** @var list<string> */
     public array $openedLinks = [];
 
@@ -41,7 +51,36 @@ class TestToolkitAPI extends ToolkitAPI
 
     public ?string $nextSaveAnswer = '/tmp/saved.txt';
 
+    /** @var list<array{window: string, request: \Surface\Contracts\Toolkits\Dialogs\OpenRequest}> */
+    public array $openRequests = [];
+
+    /** @var string|list<string>|null */
+    public string|array|null $nextOpenAnswer = '/tmp/opened.txt';
+
+    /** Whether its open dialog asks for folders and for several, or for one file as every toolkit's does. */
+    public bool $opensFolders = true;
+
+    /** What it hands over as the library's clipboard; null for a toolkit that has none. */
+    public ?TestClipboard $clipboard = null;
+
     public int $nextAlertAnswer = 0;
+
+    public bool $hasContextMenus = true;
+
+    /** @var list<array{on: TKPrimitive, menu: Menu, x: float, y: float, answered: \Closure}> each menu it was told to open */
+    public array $contextMenus = [];
+
+    public int $closedContextMenus = 0;
+
+    public bool $hasDialogs = true;
+
+    /** @var list<TestNativeDialog> each dialog it made */
+    public array $dialogs = [];
+
+    public function makeDialog(MixedFunctionWindow $window, TKColumn $content): ?TestNativeDialog
+    {
+        return $this->hasDialogs ? $this->dialogs[] = new TestNativeDialog($window->name(), $content) : null;
+    }
 
     public function mountRootContent(MixedFunctionWindow $window, TKColumn $content): void
     {
@@ -84,11 +123,36 @@ class TestToolkitAPI extends ToolkitAPI
         $this->watchedClicks[$group->path()] = $watching;
     }
 
+    public function watchFileDrops(TKPrimitive $primitive, bool $watching): void
+    {
+        $this->watchedFileDrops[] = [$primitive->path(), $watching];
+
+        if ($this->onWatchFileDrops) {
+            $this->heardFileDrops[] = ($this->onWatchFileDrops)($primitive);
+        }
+    }
+
     public function openLink(string $url): bool
     {
         $this->openedLinks[] = $url;
 
         return true;
+    }
+
+    public function clipboard(): ?TestClipboard
+    {
+        return $this->clipboard;
+    }
+
+    public function canOpen(\Surface\Contracts\Toolkits\Dialogs\OpenRequest $request): bool
+    {
+        return $this->opensFolders || parent::canOpen($request);
+    }
+
+    public function showOpenDialog(MixedFunctionWindow $window, \Surface\Contracts\Toolkits\Dialogs\OpenRequest $request, \Closure $answered): void
+    {
+        $this->openRequests[] = ['window' => $window->name(), 'request' => $request];
+        $answered($this->nextOpenAnswer);
     }
 
     public function showSaveDialog(MixedFunctionWindow $window, \Surface\Contracts\Toolkits\Dialogs\SaveRequest $request, \Closure $answered): void
@@ -101,6 +165,26 @@ class TestToolkitAPI extends ToolkitAPI
     {
         $this->alertRequests[] = ['window' => $window->name(), 'alert' => $alert];
         $answered($this->nextAlertAnswer);
+    }
+
+    public function showContextMenu(TKPrimitive $on, Menu $menu, float $x, float $y, \Closure $answered): bool
+    {
+        if ($this->hasContextMenus) {
+            $this->contextMenus[] = ['on' => $on, 'menu' => $menu, 'x' => $x, 'y' => $y, 'answered' => $answered];
+        }
+
+        return $this->hasContextMenus;
+    }
+
+    public function closeContextMenu(): void
+    {
+        $this->closedContextMenus++;
+    }
+
+    /** The last menu closes, as a library says it did: with the item chosen, or nothing. */
+    public function answerContextMenu(?string $id, ?string $option = null): void
+    {
+        ($this->contextMenus[array_key_last($this->contextMenus)]['answered'])($id, $option);
     }
 
     public function showAboutPanel(MixedFunctionWindow $window, string $name, string $version): void

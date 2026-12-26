@@ -69,7 +69,7 @@ it('hands a painter\'s memory and the rectangles it repainted to the window that
     $painter = painterFor($surface->geometry());
 
     $buffer = new CommandBuffer();
-    $buffer->paint(0xFF336699);
+    $buffer->paint(0xFF << 24 | 0x336699);
     $buffer->finish();
     $painter->render($buffer, new Rect(10.0, 20.0, 30.0, 40.0));
 
@@ -94,7 +94,7 @@ it('hands the same to the canvas that hosts the surface', function () {
     $painter = painterFor($surface->geometry());
 
     $buffer = new CommandBuffer();
-    $buffer->paint(0xFF000000);
+    $buffer->paint(0xFF << 24);
     $buffer->finish();
     $painter->render($buffer);
 
@@ -187,7 +187,7 @@ it('presents a routed painter from onPainted(), which runs before the frame\'s p
     });
 
     $buffer = new CommandBuffer();
-    $buffer->paint(0xFF112233);
+    $buffer->paint(0xFF << 24 | 0x112233);
     $buffer->finish();
 
     $result = $loop->await($routed->submit($buffer)->then(function (PaintingFrameResult $frame) use (&$order) {

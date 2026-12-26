@@ -11,11 +11,11 @@ it('matches the design document dump format and indentation', function() {
     $path = (new PathBuilder())->rect(0.0, 0.0, 10.0, 10.0)->path();
 
     $buffer = new CommandBuffer();
-    $buffer->paint(0xFFFFFFFF);
+    $buffer->paint(0xFF << 24 | 0xFFFFFF);
     $buffer->save();
     $buffer->transform(new Matrix(1.0, 0.0, 0.0, 1.0, 160.0, 35.0));
     $buffer->clipPath($path, FillRule::NON_ZERO);
-    $buffer->fillRect(-20.0, -20.0, 40.0, 20.0, 0xFF008080);
+    $buffer->fillRect(-20.0, -20.0, 40.0, 20.0, 0xFF << 24 | 0x008080);
     $buffer->restore();
     $buffer->finish();
 

@@ -33,8 +33,8 @@ it('packs and unpacks CommandBuffers while sending each object only once', funct
     $path = (new PathBuilder())->rect(0.0, 0.0, 20.0, 20.0)->path();
     $stroke = new Stroke(4.0);
     $gradient = new LinearGradient(0.0, 0.0, 20.0, 0.0, [
-        new ColorStop(0.0, 0xFFFF0000),
-        new ColorStop(1.0, 0xFF0000FF),
+        new ColorStop(0.0, 0xFF << 24 | 0xFF0000),
+        new ColorStop(1.0, 0xFF << 24 | 0x0000FF),
     ]);
 
     $child = new CommandBuffer();
@@ -42,7 +42,7 @@ it('packs and unpacks CommandBuffers while sending each object only once', funct
     $child->finish();
 
     $parent = new CommandBuffer();
-    $parent->stroke($path, $stroke, 0xFF00FF00);
+    $parent->stroke($path, $stroke, 0xFF << 24 | 0x00FF00);
     $parent->drawBuffer($child);
     $parent->finish();
 
@@ -77,7 +77,7 @@ it('routes painters inline, manages bridge online/offline lifecycle, and answers
         ->and($routed->memory())->not->toBeNull();
 
     $buffer = new CommandBuffer();
-    $buffer->paint(0xFFFF0000);
+    $buffer->paint(0xFF << 24 | 0xFF0000);
     $buffer->finish();
 
     $result = $loop->await($routed->submit($buffer));
@@ -131,7 +131,7 @@ it('carries every shared scene across intact, by address and by shared copy', fu
 
 it('copies an image into shared memory for a worker process, once, and sends its address to a thread', function () {
     $address = posi_mem_alloc(16 * 16 * 4);
-    posi_mem_write($address, str_repeat(pack('V', 0xFF00FF00), 16 * 16));
+    posi_mem_write($address, str_repeat(pack('V', 0xFF << 24 | 0x00FF00), 16 * 16));
     $image = new MemoryImage(16, 16, PixelFormat::ARGB8888, new PixelMemory($address, 64));
 
     $buffer = new CommandBuffer();
@@ -164,8 +164,8 @@ it('carries a paragraph\'s text, font, width, alignment and measures to the pain
     $font = new FontSource('/fonts/sans.ttf', 1, ['wght' => 500.0], 4);
     $paragraph = new TestSetParagraph('Hamburgefonstiv', $font, 16.0, 6.0, TextAlign::RIGHT);
     $buffer = new CommandBuffer();
-    $buffer->glyphs($paragraph, 0.0, 0.0, 0xFF000000);
-    $buffer->glyphs(new TestSetLine('Hamburgefonstiv', $font, 16.0), 0.0, 40.0, 0xFF000000);
+    $buffer->glyphs($paragraph, 0.0, 0.0, 0xFF << 24);
+    $buffer->glyphs(new TestSetLine('Hamburgefonstiv', $font, 16.0), 0.0, 40.0, 0xFF << 24);
     $buffer->finish();
 
     $received = (new CommandBufferPacker())->unpack((new CommandBufferPacker($shares_memory))->pack($buffer));
@@ -197,7 +197,7 @@ it('copies the ids and positions of a glyph run into one shared object for a wor
 
     $run = new OutlineGlyphRun((new PathBuilder())->rect(0.0, 0.0, 4.0, 4.0)->path(), 16.0, 3, $ids, $positions);
     $buffer = new CommandBuffer();
-    $buffer->glyphs($run, 0.0, 0.0, 0xFF000000);
+    $buffer->glyphs($run, 0.0, 0.0, 0xFF << 24);
     $buffer->finish();
 
     $copier = new CommandBufferPacker(false);
@@ -217,13 +217,13 @@ it('tells the receiver to forget what the caller dropped, and keeps what it stil
     $sender = new CommandBufferPacker();
     $receiver = new CommandBufferPacker();
     $kept = new CommandBuffer();
-    $kept->fill((new PathBuilder())->rect(0.0, 0.0, 4.0, 4.0)->path(), 0xFF000000);
+    $kept->fill((new PathBuilder())->rect(0.0, 0.0, 4.0, 4.0)->path(), 0xFF << 24);
     $kept->finish();
     $receiver->unpack($sender->pack($kept));
 
     for ($i = 0; $i < 2000; $i++) {
         $buffer = new CommandBuffer();
-        $buffer->fill((new PathBuilder())->rect(0.0, 0.0, (float) $i, 4.0)->path(), 0xFF000000 | $i);
+        $buffer->fill((new PathBuilder())->rect(0.0, 0.0, (float) $i, 4.0)->path(), (0xFF << 24) | $i);
         $buffer->finish();
         $receiver->unpack($sender->pack($buffer));
     }

@@ -252,19 +252,19 @@ class CommandBufferFixtures
         $mask = self::image(16, 16, 0x4000);
         $run = self::glyphRun($path);
         $gradient = new LinearGradient(0.0, 0.0, 100.0, 0.0, [
-            new ColorStop(0.0, 0xFF000000),
-            new ColorStop(1.0, 0xFFFFFFFF),
+            new ColorStop(0.0, 0xFF << 24),
+            new ColorStop(1.0, 0xFF << 24 | 0xFFFFFF),
         ], Spread::REFLECT);
         $radial = new RadialGradient(10.0, 10.0, 20.0, 8.0, 8.0, 2.0, [
-            new ColorStop(0.0, 0xFFFF0000),
+            new ColorStop(0.0, 0xFF << 24 | 0xFF0000),
             new ColorStop(1.0, 0x000000FF),
         ], Spread::REPEAT);
         $pattern = new ImagePattern($image, Matrix::identity(), Spread::REPEAT, ImageFilter::NEAREST);
         $child = new CommandBuffer();
-        $child->fillRect(1.0, 2.0, 3.0, 4.0, 0xFF112233);
+        $child->fillRect(1.0, 2.0, 3.0, 4.0, 0xFF << 24 | 0x112233);
         $child->finish();
 
-        $buffer->paint(0xFFFFFFFF, BlendMode::NORMAL);
+        $buffer->paint(0xFF << 24 | 0xFFFFFF, BlendMode::NORMAL);
         $buffer->save();
         $buffer->transform(new Matrix(1.0, 0.0, 0.0, 1.0, 10.0, 20.0));
         $buffer->clipRect(0.0, 0.0, 200.0, 100.0);
@@ -272,9 +272,9 @@ class CommandBufferFixtures
         $buffer->fillRect(5.0, 6.0, 30.0, 40.0, $gradient, BlendMode::MULTIPLY);
         $buffer->fill($path, $radial, FillRule::EVEN_ODD, BlendMode::SCREEN);
         $buffer->stroke($path, $stroke, $pattern, BlendMode::OVERLAY);
-        $buffer->glyphs($run, 12.0, 24.0, 0xFF334455, BlendMode::DARKEN);
+        $buffer->glyphs($run, 12.0, 24.0, 0xFF << 24 | 0x334455, BlendMode::DARKEN);
         $buffer->drawImage($image, new Rect(0.0, 0.0, 32.0, 16.0), new Rect(10.0, 10.0, 64.0, 32.0), 0.75, ImageFilter::NEAREST, BlendMode::LIGHTEN);
-        $buffer->mask($mask, 3.0, 4.0, 0xFF00FF00, BlendMode::ADD);
+        $buffer->mask($mask, 3.0, 4.0, 0xFF << 24 | 0x00FF00, BlendMode::ADD);
         $buffer->beginLayer(0.5, BlendMode::DIFFERENCE);
         $buffer->drawBuffer($child);
         $buffer->endLayer();

@@ -9,7 +9,13 @@ permissions:
   contents: read
 
 jobs:
+  # This tag's commit is tested before anything is split: tests.yml reuses the commit's own
+  # successful run on its branch, or runs the suite. A called workflow gets no more than its
+  # caller grants, and its Plan job reads the runs of this repository.
   tests:
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/tests.yml
 
   split:

@@ -79,6 +79,17 @@ final class LazyColumn extends Element
         return $this;
     }
 
+    /**
+     * Run with the width and height of what is seen of the list, in points, as it is laid out and
+     * whenever it scrolls. A page that fits its rows to the list's width reads it here.
+     */
+    public function onResized(Closure $handler): self
+    {
+        $this->handlers['resized'] = $handler;
+
+        return $this;
+    }
+
     public function kind(): string
     {
         return 'lazyColumn';

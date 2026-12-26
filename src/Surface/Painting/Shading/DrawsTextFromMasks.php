@@ -103,7 +103,7 @@ trait DrawsTextFromMasks
 
         $this->pushLayerTarget($this->trackedClipBounds(), 1.0, $blend);
         $this->fillPolygons([$corners], $this->trackedTransform(), $source, FillRule::NON_ZERO, BlendMode::NORMAL);
-        $this->maskWith($program, $texture, $box, Matrix::identity(), 0xFFFFFFFF, [BlendFactor::ZERO, BlendFactor::SRC_ALPHA, BlendFactor::ZERO, BlendFactor::SRC_ALPHA], ImageFilter::NEAREST);
+        $this->maskWith($program, $texture, $box, Matrix::identity(), 0xFF << 24 | 0xFFFFFF, [BlendFactor::ZERO, BlendFactor::SRC_ALPHA, BlendFactor::ZERO, BlendFactor::SRC_ALPHA], ImageFilter::NEAREST);
         $this->popLayerTarget();
     }
 
@@ -149,7 +149,7 @@ trait DrawsTextFromMasks
         if (!is_null($painter) && $painter->prepare(new SurfaceGeometry($width, $height))) {
             $drawn = new CommandBuffer();
             $drawn->transform($placed);
-            $drawn->glyphs($run, 0.0, 0.0, 0xFFFFFFFF);
+            $drawn->glyphs($run, 0.0, 0.0, 0xFF << 24 | 0xFFFFFF);
             $drawn->finish();
             $memory = $painter->render($drawn) ? $painter->memory() : null;
             $texture = is_null($memory) ? null : $this->makeTexture(new MaskImage($width, $height, $memory));
