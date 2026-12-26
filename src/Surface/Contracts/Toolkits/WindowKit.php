@@ -9,6 +9,7 @@ use Surface\Contracts\Toolkits\Dialogs\SaveRequest;
 use Surface\Contracts\Toolkits\Menus\MenuDefinition;
 use Surface\Contracts\Toolkits\Menus\MenuNode;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
+use Surface\Contracts\Windowing\Appearance;
 use Surface\Contracts\Windowing\MixedFunctionWindow;
 
 interface WindowKit
@@ -65,6 +66,17 @@ interface WindowKit
     public function settle(): void;
 
     public function setTitle(string $title): static;
+
+    /**
+     * The appearance the window has: SYSTEM until it is given another.
+     */
+    public function appearance(): Appearance;
+
+    /**
+     * Draws the window light, dark, or as the system is, at any time while it is open. A toolkit that cannot
+     * do it for one window leaves it as it is, and says so in the log once.
+     */
+    public function setAppearance(Appearance $appearance): static;
 
     public function confirmClose(bool $confirm = true): static;
 

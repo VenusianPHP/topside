@@ -47,7 +47,7 @@ A shell implements Voyager's `ApplicationShell` through `Surface\NutsAndBolts\To
 # ToolkitShell
 
 - `bridgeOnline()` refuses a bridge that is not a `ToolkitWindowFactory`, and `primaryWindowProvisioned()` a window that is not a `MixedFunctionWindow`.
-- `primaryWindowProvisioned()` opens `main` with `WindowOptions` from `ui-toolkits.window` (title, width and height in points, bordered, resizable; 1024 × 768 when unset), attaches the toolkit mailbox to the event loop, makes the window's `Kit` (which takes `ui-toolkits.menus.default`) and attaches the Kit to the `Navigator`.
+- `primaryWindowProvisioned()` opens `main` with `WindowOptions` from `ui-toolkits.window` (title, width and height in points, bordered, resizable; 1024 × 768 when unset), attaches the toolkit mailbox to the event loop, makes the window's `Kit` (which takes `ui-toolkits.menus.default`), gives it `ui-toolkits.window.appearance` (`system`, `light` or `dark`, or the `Appearance` case; any other name throws a `ToolkitException` before the window opens) and attaches the Kit to the `Navigator`.
 - `primaryWindowReleased()` detaches the mailbox from the loop.[^toolkit]
 
 `ToolkitShell` is a container singleton registered by `TopsideServiceProvider`, not by `ToolkitsServiceProvider`: the toolkits component is split, and a split component imports nothing from `Core/`.

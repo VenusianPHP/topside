@@ -9,6 +9,7 @@ use Surface\Contracts\Windowing\MixedFunctionWindow;
 use Surface\Contracts\Windowing\NativeWindow;
 use Surface\Contracts\Toolkits\ToolkitWindowFactory;
 use Surface\Contracts\Toolkits\Exceptions\ToolkitException;
+use Surface\Contracts\Windowing\Appearance;
 use Surface\Contracts\Windowing\WindowOptions;
 use Surface\Toolkits\Navigation\Navigator;
 use Surface\Toolkits\ToolkitBridgeRepository;
@@ -47,6 +48,8 @@ class ToolkitShell extends WindowedShell
             bordered: (bool) ($configured['bordered'] ?? true),
             resizable: (bool) ($configured['resizable'] ?? true),
         );
+        $appearance = $this->appearance($configured['appearance'] ?? Appearance::SYSTEM);
+
         if($window->open($options))
         {
             /** @var ToolkitBridgeRepository $bridge_repo */
@@ -60,6 +63,7 @@ class ToolkitShell extends WindowedShell
 
                 // inject the $window into thr $bridge->kit($method) to enable routing in the window
                 $kit = $tk_bridge->kit($window);
+                $kit->setAppearance($appearance);
                 // The Kit takes the default menu bar at config.ui-toolkits.menus.default as it is made.
                 $this->app->make(Navigator::class)->attach($kit);
                 // Keys and the pointer are seen beside the widgets, which still get every one.
@@ -75,6 +79,22 @@ class ToolkitShell extends WindowedShell
         {
             throw new WindowingException("Window could not be opened.");
         }
+    }
+
+    /**
+     * An appearance as config gives it: by its name, or the case itself.
+     */
+    private function appearance(Appearance|string $configured): Appearance
+    {
+        $results = ($configured instanceof Appearance) ? $configured : Appearance::tryFrom($configured);
+
+        if(is_null($results))
+        {
+            $names = implode(', ', array_column(Appearance::cases(), 'value'));
+            throw new ToolkitException("config.ui-toolkits.window.appearance is [{$configured}]; it is one of {$names}.");
+        }
+
+        return $results;
     }
 
     protected function primaryWindowReleased(NativeWindow $window): void

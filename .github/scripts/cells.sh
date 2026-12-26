@@ -74,6 +74,9 @@ for cell in $CELLS; do
     echo "::group::PHP $series $ts"
     if [[ ! -x "$bin/php" ]]; then
         if [[ "$ts" == zts ]]; then
+            # The newest series is an alias in this tap (php@8.6-zts is php-zts), and Homebrew
+            # installs no alias from a tap it does not trust.
+            { brew tap shivammathur/php && brew trust --tap shivammathur/php; } || true
             brew install --quiet "shivammathur/php/$keg" || true
         else
             brew install --quiet "$keg" || true

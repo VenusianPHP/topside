@@ -29,6 +29,7 @@ use Surface\Contracts\Toolkits\Mail\Windows\WindowCloseRequested;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowFocused;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowFocusLost;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowResized;
+use Surface\Contracts\Windowing\Appearance;
 use Surface\Contracts\Windowing\MixedFunctionWindow;
 use Surface\Windowing\WindowingLibraryConnectionBridge;
 
@@ -47,6 +48,9 @@ class Kit implements WindowKit
     protected bool $attached = true;
 
     protected bool $confirmClose = false;
+
+    /** What the toolkit last gave the window; a window opens as the system is. */
+    protected Appearance $appearance = Appearance::SYSTEM;
 
     /** @var list<Closure> */
     protected array $settleCallbacks = [];
@@ -162,6 +166,24 @@ class Kit implements WindowKit
     {
         if ($this->attached) {
             $this->window->setTitle($title);
+        }
+
+        return $this;
+    }
+
+    public function appearance(): Appearance
+    {
+        return $this->appearance;
+    }
+
+    public function setAppearance(Appearance $appearance): static
+    {
+        if ($this->attached && $appearance !== $this->appearance) {
+            if ($this->api()->applyAppearance($this->window, $appearance)) {
+                $this->appearance = $appearance;
+            } else {
+                $this->bridge->logFailureOnce("Toolkit [{$this->bridge->toolkit()}] left a window's appearance as it is: it cannot give one window its own.");
+            }
         }
 
         return $this;

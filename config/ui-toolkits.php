@@ -40,6 +40,10 @@ return [
     | not pixels. 'bordered' is the titlebar, its buttons and the frame;
     | 'resizable' is whether the window's edges can be dragged.
     |
+    | 'appearance' is 'light', 'dark' or 'system', which follows what the
+    | person has set. It covers this window and the dialogs over it. A view
+    | changes it at any time with $this->window()->setAppearance().
+    |
     | 'quit_on_close' ends the application when this window closes. Turn
     | it off for an application that lives on without its window; it then
     | ends on Quit alone. Either way the window's closing is posted as
@@ -52,6 +56,7 @@ return [
         'height' => (int) env('UI_TOOLKITS_WINDOW_HEIGHT', 768),
         'bordered' => true,
         'resizable' => true,
+        'appearance' => 'system',
         'quit_on_close' => true,
     ],
 

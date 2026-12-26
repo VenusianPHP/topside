@@ -16,6 +16,7 @@ use Surface\Contracts\Toolkits\UI\TKColumn;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
 use Surface\Contracts\Toolkits\UI\Transition;
+use Surface\Contracts\Windowing\Appearance;
 use Surface\Contracts\Windowing\MixedFunctionWindow;
 
 abstract class ToolkitAPI implements ToolkitLibrary
@@ -39,6 +40,18 @@ abstract class ToolkitAPI implements ToolkitLibrary
      * and hands it what happens through filesEntered(), filesMoved(), filesLeft() and filesDropped().
      */
     public function watchFileDrops(TKPrimitive $primitive, bool $watching): void {}
+
+    /**
+     * Draws a window light, dark or as the system is, whatever the application's other windows are. It
+     * covers the window's frame, the widgets in it, and the dialogs shown over it. A toolkit that can give
+     * one window an appearance of its own overrides this and answers true.
+     *
+     * @return bool whether the window has it now
+     */
+    public function applyAppearance(MixedFunctionWindow $window, Appearance $appearance): bool
+    {
+        return false;
+    }
 
     public function openLink(string $url): bool
     {

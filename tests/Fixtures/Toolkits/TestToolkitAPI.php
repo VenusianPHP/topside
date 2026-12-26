@@ -9,6 +9,7 @@ use Surface\Contracts\Toolkits\UI\TKColumn;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitiveGroup;
 use Surface\Contracts\Toolkits\UI\Transition;
+use Surface\Contracts\Windowing\Appearance;
 use Surface\Contracts\Windowing\MixedFunctionWindow;
 
 class TestToolkitAPI extends ToolkitAPI
@@ -76,6 +77,19 @@ class TestToolkitAPI extends ToolkitAPI
 
     /** @var list<TestNativeDialog> each dialog it made */
     public array $dialogs = [];
+
+    /** Whether it gives one window an appearance of its own. */
+    public bool $hasAppearances = true;
+
+    /** @var list<array{0: string, 1: Appearance}> each window it was told to draw so, by name */
+    public array $appearances = [];
+
+    public function applyAppearance(MixedFunctionWindow $window, Appearance $appearance): bool
+    {
+        $this->appearances[] = [$window->name(), $appearance];
+
+        return $this->hasAppearances;
+    }
 
     public function makeDialog(MixedFunctionWindow $window, TKColumn $content): ?TestNativeDialog
     {

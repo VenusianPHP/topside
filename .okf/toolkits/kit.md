@@ -51,6 +51,8 @@ One per open window. Made, it hooks the window:[^kit]
 
 It also offers `setMenu()`, `setTitle()`, `browse($url)`, [`openFile()`, `saveFile()`, `alert()`, `presentDialog()` and `clipboard()`](/toolkits/dialogs-and-clipboard.md), [`contextMenu()`](/toolkits/menus.md), `column()` for the root content, `onSettle()`/`forgetSettle()`, `onFocusLost()`/`forgetFocusLost()` (a canvas releases the keys held on it), and transition scheduling.
 
+**`setAppearance(Appearance)`** draws the window, its widgets and the dialogs over it light, dark, or as the system is, while the application's other windows stay as they are. A view reaches it as `$this->window()->setAppearance()`; the primary window starts with [`ui-toolkits.window.appearance`](/core/shells.md). `appearance()` answers what the window has: `SYSTEM` until it is given another. The toolkit does it in `ToolkitAPI::applyAppearance()`, which answers false by default: that is logged once and the window stays as it was. What a canvas draws is the program's own.
+
 **`settle()`** finishes due transitions, runs each settle callback (a canvas refreshes here), then `mailbox->flush()`.
 
 # The mailbox
