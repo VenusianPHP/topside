@@ -5,7 +5,10 @@
 #
 # Topside is PHP, so nothing is compiled here. A cell is <major.minor>:<nts|zts>. Each PHP is the
 # Homebrew keg a user installs: php@<series> from Homebrew, php@<series>-zts from shivammathur/php.
-# A keg or formula that is already there is used as it is; a missing one is installed.
+# A keg or formula that is already there is used as it is; a missing one is installed. An install
+# is judged by what it left, never by Homebrew's exit code: on a runner that already has another
+# PHP linked, Homebrew installs the keg, cannot link it, and reports that as a failure, while this
+# script runs each PHP from its own keg and needs no link.
 #
 # The extensions the suite needs are the ext-* entries under require-dev in composer.json, each
 # installed from php-io-extensions/tap as a user gets it. A thread-safe PHP also gets ext-parallel,
@@ -39,8 +42,8 @@ rm -rf "$SUITE"
 mkdir -p "$SUITE"
 rsync -a --exclude .git --exclude vendor --exclude composer.lock "$ROOT/" "$SUITE/"
 
-command -v composer > /dev/null || brew install --quiet composer
-COMPOSER="$(command -v composer)"
+command -v composer > /dev/null || brew install --quiet composer || true
+COMPOSER="$(command -v composer)" || { echo "Composer is not on this runner and Homebrew did not install it" >&2; exit 1; }
 
 printf '| PHP | Version | Suite | Tests | Result |\n|---|---|---|---|---|\n' >> "$SUMMARY"
 
@@ -49,7 +52,7 @@ module() {
     local formula="$1" name="$2"
     local file="$PREFIX/opt/$formula/$name.so"
     if [[ ! -f "$file" ]]; then
-        brew install --quiet "php-io-extensions/tap/$formula" < /dev/null >&2
+        brew install --quiet "php-io-extensions/tap/$formula" < /dev/null >&2 || true
     fi
     [[ -f "$file" ]] || { echo "$formula installed no $name.so at $file" >&2; return 1; }
     echo "$file"
@@ -71,10 +74,11 @@ for cell in $CELLS; do
     echo "::group::PHP $series $ts"
     if [[ ! -x "$bin/php" ]]; then
         if [[ "$ts" == zts ]]; then
-            brew install --quiet "shivammathur/php/$keg"
+            brew install --quiet "shivammathur/php/$keg" || true
         else
-            brew install --quiet "$keg"
+            brew install --quiet "$keg" || true
         fi
+        [[ -x "$bin/php" ]] || { echo "Homebrew installed no PHP at $bin/php for $keg" >&2; exit 1; }
     fi
 
     # A cell that got another PHP would pass while testing nothing it claims to.
