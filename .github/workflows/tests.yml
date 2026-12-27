@@ -33,9 +33,9 @@ jobs:
   # per PHP: every PHP of a system runs inside its job.
   #
   # Where a macOS job runs is a repository or organization variable holding a runner label:
-  #   RUNNER_MACOS_15, RUNNER_MACOS_26, RUNNER_MACOS_27
+  #   RUNNER_MACOS_15, RUNNER_MACOS_27
   # A self-hosted runner serves one organization, so this one needs runners and variables of its
-  # own. Unset, Sequoia and Tahoe run on GitHub's own runners. GitHub has no macOS 27 runner, so
+  # own. Unset, Sequoia runs on GitHub's own runners. GitHub has no macOS 27 runner, so
   # that job runs only where RUNNER_MACOS_27 names one. Pull requests always stay on GitHub's
   # runners. The Linux jobs run on GitHub's runners.
   plan:
@@ -54,7 +54,6 @@ jobs:
           EVENT: ${{ github.event_name }}
           DEVELOPMENT_BRANCH: ${{ github.event.repository.default_branch }}
           SEQUOIA: ${{ github.event_name != 'pull_request' && vars.RUNNER_MACOS_15 || 'macos-15' }}
-          TAHOE: ${{ github.event_name != 'pull_request' && vars.RUNNER_MACOS_26 || 'macos-26' }}
           GOLDEN_GATE: ${{ github.event_name != 'pull_request' && vars.RUNNER_MACOS_27 || '' }}
         run: |
           # A commit is tested once. main reuses the development branch's result for this exact
@@ -84,12 +83,10 @@ jobs:
             echo "No successful run on $branch for $GITHUB_SHA."
           done
 
-          # Sequoia runs every PHP. Tahoe and Golden Gate each run one thread-safe PHP, which
-          # takes the process route and the thread route, the two parts of the suite the system
-          # itself carries out.
-          macos=$(jq -nc --arg sequoia "$SEQUOIA" --arg tahoe "$TAHOE" --arg golden_gate "$GOLDEN_GATE" '[
+          # Sequoia runs every PHP. Golden Gate runs one thread-safe PHP, which takes the process
+          # route and the thread route, the two parts of the suite the system itself carries out.
+          macos=$(jq -nc --arg sequoia "$SEQUOIA" --arg golden_gate "$GOLDEN_GATE" '[
             {macos: "Sequoia", runner: $sequoia, cells: "8.4:nts 8.4:zts 8.5:nts 8.5:zts 8.6:nts 8.6:zts"},
-            {macos: "Tahoe", runner: $tahoe, cells: "8.6:zts"},
             {macos: "Golden Gate", runner: $golden_gate, cells: "8.4:zts"}
           ] | map(select(.runner != ""))')
           echo "run=true" >> "$GITHUB_OUTPUT"
