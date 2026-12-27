@@ -121,9 +121,33 @@ SHARP]);
         ->and($root->find('page.cover')->scaling())->toBe(ImageScaling::FIT);
 });
 
+it('puts a button\'s icon over its label, and beside it again', function () {
+    [$component, $view, $root] = optionsView(['page.sharp.php' => <<<'SHARP'
+@template
+<Row name="page">
+    <Button name="find" style="borderless" symbol="magnifyingglass" :iconPosition="$where" color="#FF0000">Find</Button>
+</Row>
+@endtemplate
+
+@script
+public string $where = 'above';
+@endscript
+SHARP]);
+
+    $find = $root->find('page.find');
+    expect($find->iconPosition())->toBe(IconPosition::ABOVE)
+        ->and($find->native()->icon)->toBe(['magnifyingglass', null, IconPosition::ABOVE]);
+
+    $component->where = 'leading';
+    $view->render();
+
+    expect($root->find('page.find'))->toBe($find)
+        ->and($find->native()->icon)->toBe(['magnifyingglass', null, IconPosition::LEADING]);
+});
+
 it('refuses a button style, an icon position, an image scaling, a justify and an option icon it does not know', function () {
     expect(fn () => ButtonStyle::parse('ghost'))->toThrow(InvalidArgumentException::class, 'expected push, borderless, link, or help')
-        ->and(fn () => IconPosition::parse('above'))->toThrow(InvalidArgumentException::class, 'expected leading or trailing')
+        ->and(fn () => IconPosition::parse('under'))->toThrow(InvalidArgumentException::class, 'expected leading, trailing, or above')
         ->and(fn () => ImageScaling::parse('cover'))->toThrow(InvalidArgumentException::class, 'expected fit, fill, stretch, or none')
         ->and(fn () => Justify::parse('between'))->toThrow(InvalidArgumentException::class, 'expected start, center, or end')
         ->and(fn () => OptionIcon::parse(['name' => 'star']))->toThrow(InvalidArgumentException::class, 'expected symbol or file')

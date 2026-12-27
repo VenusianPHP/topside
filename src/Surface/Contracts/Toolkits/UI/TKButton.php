@@ -41,5 +41,8 @@ interface TKButton extends TKPrimitive
 
     public function iconPosition(): IconPosition;
 
+    /**
+     * Beside the label or over it. A toolkit that cannot draw an icon over a label puts it before the label.
+     */
     public function setIconPosition(IconPosition $position): static;
 }

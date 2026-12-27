@@ -42,7 +42,7 @@ abstract class TKButton extends TKPrimitive implements ButtonContract
     protected function applyButtonStyle(ButtonStyle $style): void {}
 
     /**
-     * Shows the button's icon: the picture file when there is one, else the symbol, on the side
+     * Shows the button's icon: the picture file when there is one, else the symbol, at the position
      * given; none when both are null. A toolkit whose buttons carry no icon leaves this as it is.
      */
     protected function applyIcon(?string $symbol, ?string $file, IconPosition $position): void {}

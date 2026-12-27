@@ -1,6 +1,7 @@
 # venusian/topside Update Log
 
 ## 2026-12-26
+* **Update**: a button's icon can be over its label, larger than its text: `IconPosition::ABOVE`, `iconPosition="above"`. A color styled onto such a button is the icon's. No hook is new, and a toolkit that knows two positions puts the icon before the label. Taken up by AppKit; tests in `Unit/Toolkits/WidgetOptionsTest`. [Views](/toolkits/views-and-sharp.md)
 * **Update**: a window's appearance, light, dark or the system's, one window at a time: `Contracts\Windowing\Appearance`, `WindowKit::appearance()` and `setAppearance()`, and `appearance` in `config/ui-toolkits.php` for the primary window. `ToolkitAPI::applyAppearance()` answers false by default, which is logged once. [Kit](/toolkits/kit.md), [shells](/core/shells.md)
 * **Tests**: `Unit/Toolkits/WindowAppearanceTest`.
 * **Update**: a view presents another as a dialog over its window: `Component::presentDialog()`, answered once with `DialogAnswered` by the dialog's own `answerDialog()` or `cancelDialog()`. `<Button role="default">` is pressed by Return and `role="cancel"` by Escape (`ButtonRole`). `ToolkitAPI::makeDialog()` answers with a `NativeDialog`, null by default, which is logged once and answered as cancelled. `<RadioGroup>` (`TKRadioGroup`) holds options with exactly one selected. Both taken up by AppKit; tests `Unit/Toolkits/ViewDialogsTest` and `RadioGroupTest`. [Dialogs](/toolkits/dialogs-and-clipboard.md), [views](/toolkits/views-and-sharp.md)

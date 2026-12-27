@@ -76,6 +76,16 @@ An element accepts [files dropped on it](/toolkits/mail.md) while it has a `@dro
 
 After a handler returns, `MountedView::dispatch()` renders the view again.[^design]
 
+# A button's icon
+
+`<Button style="borderless" symbol="star" iconPosition="above" color="#C00000">Mark</Button>`. `symbol` is the toolkit's own name for an icon, `icon` a picture file in its place.
+
+- `leading` (the default) and `trailing` put the icon beside the label at the size of its text.
+- `above` puts it over the label, larger than the text, as on a toolbar. The button's `color` is then the icon's alone.
+- A toolkit that cannot draw one over a label puts it before the label. AppKit draws it above; GTK, Qt and Raven put it before.
+
+`WidgetOptionsTest` holds this on fakes.
+
 # A radio group
 
 `<RadioGroup :options="['Size', 'Date']" :selected="$way" :disabledOptions="[1]" horizontal @change="choose" />`, or `radioGroup($name, $options, $selected, $horizontal)` on a group.
