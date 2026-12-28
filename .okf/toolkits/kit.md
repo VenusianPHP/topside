@@ -47,6 +47,7 @@ One per open window. Made, it hooks the window:[^kit]
 | `beforeClose` | detach: unmount content, leave the menu coordinator |
 | `onFocusChanged` | menu focus swap, the `onFocusLost()` callbacks when it is lost, then `WindowFocused` / `WindowFocusLost` mail |
 | `onResized` | `WindowResized` mail, latest only for each window |
+| `onMoved` | `WindowMoved` mail, latest only for each window |
 | `onCloseRequested` | `WindowCloseRequested` mail, then close unless `confirmClose()` is on |
 
 It also offers `setMenu()`, `setTitle()`, `browse($url)`, [`openFile()`, `saveFile()`, `alert()`, `presentDialog()`, `clipboard()` and `trash()`](/toolkits/dialogs-and-clipboard.md), [`contextMenu()`](/toolkits/menus.md), `column()` for the root content, `onSettle()`/`forgetSettle()`, `onFocusLost()`/`forgetFocusLost()` (a canvas releases the keys held on it), and transition scheduling.
@@ -54,6 +55,8 @@ It also offers `setMenu()`, `setTitle()`, `browse($url)`, [`openFile()`, `saveFi
 **`setAppearance(Appearance)`** draws the window, its widgets and the dialogs over it light, dark, or as the system is, while the application's other windows stay as they are. A view reaches it as `$this->window()->setAppearance()`; the primary window starts with [`ui-toolkits.window.appearance`](/core/shells.md). `appearance()` answers what the window has: `SYSTEM` until it is given another. The toolkit does it in `ToolkitAPI::applyAppearance()`, which answers false by default: that is logged once and the window stays as it was. What a canvas draws is the program's own.
 
 **`shownAppearance()`** answers what the window is drawn as at this moment, `LIGHT` or `DARK`, also for one that is as the system is. When it changes, because the window was given another appearance or because the person changed the system's, `WindowAppearanceChanged(window, shown)` is posted, latest only for each window. A program that paints for itself picks its colours by the two. A toolkit takes it up with `ToolkitAPI::shownAppearance()`, null by default, and `watchAppearance()`, which does nothing by default. Without them the Kit goes by what the window was given and takes `SYSTEM` for light. The bridge has the Kit follow this as it makes it, and the watch ends as the window closes.
+
+**`datePattern($fields)`** is the Unicode pattern the system's region settings write those fields of a date with, in their order and with its 12- or 24-hour clock: `yMMMdjm`, where `j` is the hour of that clock. `ToolkitAPI::datePattern()` answers null by default.
 
 **`bringForward()`** puts the window in front of the application's others, with the keyboard, out of the Dock or the taskbar if it was put away. `ToolkitAPI::bringForward()` answers false by default, which is logged once.
 

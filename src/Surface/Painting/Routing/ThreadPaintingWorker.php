@@ -2,6 +2,7 @@
 
 namespace Surface\Painting\Routing;
 
+use Closure;
 use Throwable;
 use parallel\Channel;
 use parallel\Runtime;
@@ -29,6 +30,11 @@ use Voyager\Contracts\IOPools\Loop as LoopInterface;
  * the thread rings a unix socket, the bell, once for each reply it sends, as Voyager's ThreadWorker
  * does. While a frame is owed, the bell is a loop resource, and each ring takes one reply off the
  * channel and settles its frame.
+ *
+ * The twins that do not wait send their message and are settled the same way. Starting the thread
+ * is still waited for, once for each worker: ext-parallel runs the autoloader on the new thread
+ * before it hands the runtime over, and the thread connects its bell before it boots the library.
+ * Booting the library, and everything after it, is not waited for.
  */
 class ThreadPaintingWorker extends WakeSource implements PaintingWorker
 {
@@ -56,7 +62,12 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
 
     private bool $listening = false;
 
-    /** @var array<int, array{0: Promise, 1: string}> the promise and painter name of each frame owed */
+    /**
+     * Each message answered later: its promise, what its reply settles the promise with, and what a
+     * thread that died settles it with.
+     *
+     * @var array<int, array{0: Promise, 1: Closure(array<string, mixed>): mixed, 2: Closure(): mixed}>
+     */
     private array $owed = [];
 
     /** @var array<int, array<string, mixed>> replies to blocking requests that arrived */
@@ -155,25 +166,7 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
     ): ?PixelMemory {
         $this->attach($name);
 
-        $reply = $this->request([
-            'cmd' => 'prepare',
-            'name' => $name,
-            'width' => $geometry->width,
-            'height' => $geometry->height,
-            'scale' => $geometry->scale,
-            'rotation' => $geometry->rotation->name,
-            'format' => $format->name,
-            'into_address' => is_null($into) ? 0 : $into->address,
-            'into_pitch' => is_null($into) ? 0 : $into->pitch,
-        ]);
-
-        if (!($reply['ok'] ?? false)) {
-            $this->memories[$name] = null;
-
-            return null;
-        }
-
-        return $this->memories[$name] = new PixelMemory((int) $reply['address'], (int) $reply['pitch']);
+        return $this->prepared($name, $this->request($this->prepareMessage($name, $geometry, $format, $into)));
     }
 
     /**
@@ -183,23 +176,7 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
     {
         $this->attach($name);
 
-        $reply = $this->request([
-            'cmd' => 'prepareOn',
-            'name' => $name,
-            'width' => $geometry->width,
-            'height' => $geometry->height,
-            'scale' => $geometry->scale,
-            'rotation' => $geometry->rotation->name,
-            'format' => $geometry->format?->name,
-            'kind' => $handle->kind->name,
-            'address' => $handle->address,
-            'display' => $handle->display,
-            'api' => $api,
-        ]);
-
-        $this->memories[$name] = null;
-
-        return (bool) ($reply['ok'] ?? false);
+        return $this->preparedOn($name, $this->request($this->prepareOnMessage($name, $geometry, $handle, $api)));
     }
 
     /**
@@ -216,33 +193,31 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
 
     public function render(string $name, CommandBuffer $buffer, array $changed = []): Promise
     {
-        $promise = $this->loop->promise();
-
         if ($this->dead || is_null($this->runtime)) {
-            $promise->resolve(PaintingFrameResult::failed('worker died'));
-
-            return $promise;
+            return $this->settled(PaintingFrameResult::failed('worker died'));
         }
 
         try {
             $payload = $this->packer->pack($buffer);
         } catch (Throwable $e) {
-            $promise->resolve(PaintingFrameResult::failed($e->getMessage()));
-
-            return $promise;
+            return $this->settled(PaintingFrameResult::failed($e->getMessage()));
         }
 
-        $seq = $this->send([
-            'cmd' => 'render',
-            'name' => $name,
-            'payload' => $payload,
-            'changed' => array_map(fn(Rect $r) => [$r->x, $r->y, $r->width, $r->height], $changed),
-        ]);
-
-        $this->owed[$seq] = [$promise, $name];
-        $this->listen();
-
-        return $promise;
+        return $this->later(
+            [
+                'cmd' => 'render',
+                'name' => $name,
+                'payload' => $payload,
+                'changed' => array_map(fn(Rect $r) => [$r->x, $r->y, $r->width, $r->height], $changed),
+            ],
+            fn(array $reply) => new PaintingFrameResult(
+                (bool) ($reply['ok'] ?? false),
+                array_map(fn(array $r) => new Rect($r[0], $r[1], $r[2], $r[3]), $reply['repainted'] ?? []),
+                $this->memories[$name] ?? null,
+                error: $reply['error'] ?? null,
+            ),
+            fn() => PaintingFrameResult::failed('worker died'),
+        );
     }
 
     public function release(string $name): void
@@ -252,6 +227,67 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
         }
 
         unset($this->memories[$name]);
+    }
+
+    public function attaching(string $name): Promise
+    {
+        $this->ensureStarted();
+
+        if (array_key_exists($name, $this->memories)) {
+            return $this->settled(true);
+        }
+
+        $this->memories[$name] = null;
+
+        return $this->later(['cmd' => 'attach', 'name' => $name], fn(array $reply) => (bool) ($reply['ok'] ?? false), fn() => false);
+    }
+
+    public function preparing(
+        string $name,
+        SurfaceGeometry $geometry,
+        PixelFormat $format = PixelFormat::ARGB8888,
+        ?PixelMemory $into = null,
+    ): Promise {
+        $this->attaching($name);
+
+        return $this->later(
+            $this->prepareMessage($name, $geometry, $format, $into),
+            fn(array $reply) => $this->prepared($name, $reply),
+            fn() => null,
+        );
+    }
+
+    public function preparingOn(string $name, SurfaceGeometry $geometry, NativeHandle $handle, ?string $api = null): Promise
+    {
+        $this->attaching($name);
+
+        return $this->later(
+            $this->prepareOnMessage($name, $geometry, $handle, $api),
+            fn(array $reply) => $this->preparedOn($name, $reply),
+            fn() => false,
+        );
+    }
+
+    public function takingShaders(string $name, ShaderSet $set, bool $lazily): Promise
+    {
+        $this->attaching($name);
+
+        return $this->later(
+            ['cmd' => 'shaders', 'name' => $name, 'set' => serialize($set), 'lazily' => $lazily],
+            fn(array $reply) => (bool) ($reply['ok'] ?? false),
+            fn() => false,
+        );
+    }
+
+    /**
+     * The painter is no longer counted from the moment this is called; its target is let go when the
+     * thread answers.
+     */
+    public function releasing(string $name): Promise
+    {
+        unset($this->memories[$name]);
+
+        return $this->later(['cmd' => 'release', 'name' => $name], fn(array $reply) => true, fn() => true);
     }
 
     public function heldObjects(): int
@@ -381,9 +417,10 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
         $this->bell = $bell;
 
         if ($restart) {
+            // Sent ahead of whatever started the thread again, and answered in that order: nothing waits here.
             foreach (array_keys($this->memories) as $name) {
                 $this->memories[$name] = null;
-                $this->request(['cmd' => 'attach', 'name' => $name]);
+                $this->later(['cmd' => 'attach', 'name' => $name], fn(array $reply) => (bool) ($reply['ok'] ?? false), fn() => false);
             }
         }
     }
@@ -415,6 +452,93 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
     }
 
     /**
+     * Sends a message and returns at once. The promise is settled with what $answer makes of the
+     * reply when the bell wakes the loop, or with what $lost answers when the thread is gone.
+     *
+     * @param array<string, mixed> $message
+     * @param Closure(array<string, mixed>): mixed $answer
+     * @param Closure(): mixed $lost
+     */
+    private function later(array $message, Closure $answer, Closure $lost): Promise
+    {
+        if ($this->dead || is_null($this->runtime)) {
+            return $this->settled($lost());
+        }
+
+        $promise = $this->loop->promise();
+        $this->owed[$this->send($message)] = [$promise, $answer, $lost];
+        $this->listen();
+
+        return $promise;
+    }
+
+    private function settled(mixed $value): Promise
+    {
+        $promise = $this->loop->promise();
+        $promise->resolve($value);
+
+        return $promise;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function prepareMessage(string $name, SurfaceGeometry $geometry, PixelFormat $format, ?PixelMemory $into): array
+    {
+        return [
+            'cmd' => 'prepare',
+            'name' => $name,
+            'width' => $geometry->width,
+            'height' => $geometry->height,
+            'scale' => $geometry->scale,
+            'rotation' => $geometry->rotation->name,
+            'format' => $format->name,
+            'into_address' => is_null($into) ? 0 : $into->address,
+            'into_pitch' => is_null($into) ? 0 : $into->pitch,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $reply
+     */
+    private function prepared(string $name, array $reply): ?PixelMemory
+    {
+        return $this->memories[$name] = ($reply['ok'] ?? false)
+            ? new PixelMemory((int) $reply['address'], (int) $reply['pitch'])
+            : null;
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function prepareOnMessage(string $name, SurfaceGeometry $geometry, NativeHandle $handle, ?string $api): array
+    {
+        return [
+            'cmd' => 'prepareOn',
+            'name' => $name,
+            'width' => $geometry->width,
+            'height' => $geometry->height,
+            'scale' => $geometry->scale,
+            'rotation' => $geometry->rotation->name,
+            'format' => $geometry->format?->name,
+            'kind' => $handle->kind->name,
+            'address' => $handle->address,
+            'display' => $handle->display,
+            'api' => $api,
+        ];
+    }
+
+    /**
+     * @param array<string, mixed> $reply
+     */
+    private function preparedOn(string $name, array $reply): bool
+    {
+        $this->memories[$name] = null;
+
+        return (bool) ($reply['ok'] ?? false);
+    }
+
+    /**
      * @param array<string, mixed> $message
      */
     private function send(array $message): int
@@ -441,23 +565,18 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
             return;
         }
 
-        [$promise, $name] = $this->owed[$seq];
+        [$promise, $answer] = $this->owed[$seq];
         unset($this->owed[$seq]);
 
         if (empty($this->owed)) {
             $this->unlisten();
         }
 
-        $promise->resolve(new PaintingFrameResult(
-            (bool) ($reply['ok'] ?? false),
-            array_map(fn(array $r) => new Rect($r[0], $r[1], $r[2], $r[3]), $reply['repainted'] ?? []),
-            $this->memories[$name] ?? null,
-            error: $reply['error'] ?? null,
-        ));
+        $promise->resolve($answer($reply));
     }
 
     /**
-     * The thread is gone: every frame it owes fails, and the next prepare() starts a new one.
+     * The thread is gone: everything it owes is settled as lost, and the next prepare() starts a new one.
      */
     private function die(string $why): void
     {
@@ -474,8 +593,8 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
         [$owed, $this->owed] = [$this->owed, []];
         $this->unlisten();
 
-        foreach ($owed as [$promise]) {
-            $promise->resolve(PaintingFrameResult::failed('worker died'));
+        foreach ($owed as [$promise, , $lost]) {
+            $promise->resolve($lost());
         }
     }
 

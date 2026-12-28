@@ -2,6 +2,7 @@
 
 namespace Surface\Painting\Routing;
 
+use Closure;
 use Throwable;
 use RuntimeException;
 use Surface\Drawing\CommandBuffer;
@@ -27,6 +28,10 @@ use Voyager\Contracts\IOPools\Loop as LoopInterface;
  * process frames. The child's STDOUT and STDERR are this process's own, so whatever a library or PHP
  * prints there never reaches the reply pipe. While a frame is owed, the reply pipe is a loop resource
  * and the loop settles the frame's promise when its reply arrives.
+ *
+ * The twins that do not wait send their message and are settled the same way. The first of them
+ * starts the child without waiting for it to boot: the boot is one more message answered later, and
+ * a child that could not boot is a child that died.
  */
 class ProcessPaintingWorker extends WakeSource implements PaintingWorker
 {
@@ -53,7 +58,12 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
 
     private bool $listening = false;
 
-    /** @var array<int, array{0: Promise, 1: string}> the promise and painter name of each frame owed */
+    /**
+     * Each message answered later: its promise, what its reply settles the promise with, and what a
+     * child that died settles it with.
+     *
+     * @var array<int, array{0: Promise, 1: Closure(array<string, mixed>): mixed, 2: Closure(): mixed}>
+     */
     private array $owed = [];
 
     /** @var array<int, array<string, mixed>> replies to blocking requests that arrived */
@@ -171,39 +181,31 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
 
     public function render(string $name, CommandBuffer $buffer, array $changed = []): Promise
     {
-        $promise = $this->loop->promise();
-
         if ($this->dead || is_null($this->process)) {
-            $promise->resolve(PaintingFrameResult::failed('worker died'));
-
-            return $promise;
+            return $this->settled(PaintingFrameResult::failed('worker died'));
         }
 
         try {
             $payload = $this->packer->pack($buffer);
         } catch (Throwable $e) {
-            $promise->resolve(PaintingFrameResult::failed($e->getMessage()));
-
-            return $promise;
+            return $this->settled(PaintingFrameResult::failed($e->getMessage()));
         }
 
-        $seq = $this->send([
-            'cmd' => 'render',
-            'name' => $name,
-            'payload' => $payload,
-            'changed' => array_map(fn(Rect $r) => [$r->x, $r->y, $r->width, $r->height], $changed),
-        ]);
-
-        if ($seq === 0) {
-            $promise->resolve(PaintingFrameResult::failed('worker died'));
-
-            return $promise;
-        }
-
-        $this->owed[$seq] = [$promise, $name];
-        $this->listen();
-
-        return $promise;
+        return $this->later(
+            [
+                'cmd' => 'render',
+                'name' => $name,
+                'payload' => $payload,
+                'changed' => array_map(fn(Rect $r) => [$r->x, $r->y, $r->width, $r->height], $changed),
+            ],
+            fn(array $reply) => new PaintingFrameResult(
+                (bool) ($reply['ok'] ?? false),
+                array_map(fn(array $r) => new Rect($r[0], $r[1], $r[2], $r[3]), $reply['repainted'] ?? []),
+                ($this->buffers[$name] ?? null)?->memory(),
+                error: $reply['error'] ?? null,
+            ),
+            fn() => PaintingFrameResult::failed('worker died'),
+        );
     }
 
     public function release(string $name): void
@@ -214,6 +216,105 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
 
         ($this->buffers[$name] ?? null)?->close();
         unset($this->buffers[$name]);
+    }
+
+    public function attaching(string $name): Promise
+    {
+        $this->ensureStarted(false);
+
+        if (array_key_exists($name, $this->buffers)) {
+            return $this->settled(true);
+        }
+
+        $this->buffers[$name] = null;
+
+        return $this->later(['cmd' => 'attach', 'name' => $name], fn(array $reply) => (bool) ($reply['ok'] ?? false), fn() => false);
+    }
+
+    /**
+     * The target the painter had stays mapped until the child answers, so a frame painted before
+     * the new one is taken is still read from memory that is there.
+     */
+    public function preparing(
+        string $name,
+        SurfaceGeometry $geometry,
+        PixelFormat $format = PixelFormat::ARGB8888,
+        ?PixelMemory $into = null,
+    ): Promise {
+        $this->attaching($name);
+
+        $shared = SharedPixelBuffer::create($geometry->width, $geometry->height, 4);
+
+        if (is_null($shared)) {
+            return $this->settled(null);
+        }
+
+        return $this->later(
+            [
+                'cmd' => 'prepare',
+                'name' => $name,
+                'width' => $geometry->width,
+                'height' => $geometry->height,
+                'scale' => $geometry->scale,
+                'rotation' => $geometry->rotation->name,
+                'format' => $format->name,
+                'shared' => ['name' => $shared->name, 'size' => $shared->size, 'pitch' => $shared->pitch],
+            ],
+            function (array $reply) use ($name, $shared): ?PixelMemory {
+                if (!($reply['ok'] ?? false) || !array_key_exists($name, $this->buffers)) {
+                    $shared->close();
+
+                    return null;
+                }
+
+                $this->buffers[$name]?->close();
+                $this->buffers[$name] = $shared;
+
+                return $shared->memory();
+            },
+            function () use ($shared): ?PixelMemory {
+                $shared->close();
+
+                return null;
+            },
+        );
+    }
+
+    /**
+     * Refused, as prepareOn() is: a native handle's address means nothing in another process.
+     */
+    public function preparingOn(string $name, SurfaceGeometry $geometry, NativeHandle $handle, ?string $api = null): Promise
+    {
+        return $this->settled($this->prepareOn($name, $geometry, $handle, $api));
+    }
+
+    public function takingShaders(string $name, ShaderSet $set, bool $lazily): Promise
+    {
+        $this->attaching($name);
+
+        return $this->later(
+            ['cmd' => 'shaders', 'name' => $name, 'set' => serialize($set), 'lazily' => $lazily],
+            fn(array $reply) => (bool) ($reply['ok'] ?? false),
+            fn() => false,
+        );
+    }
+
+    /**
+     * The painter is no longer counted from the moment this is called; its shared target is unmapped
+     * when the child answers.
+     */
+    public function releasing(string $name): Promise
+    {
+        $shared = $this->buffers[$name] ?? null;
+        unset($this->buffers[$name]);
+
+        $unmap = function () use ($shared): bool {
+            $shared?->close();
+
+            return true;
+        };
+
+        return $this->later(['cmd' => 'release', 'name' => $name], fn(array $reply) => $unmap(), $unmap);
     }
 
     public function heldObjects(): int
@@ -255,7 +356,7 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
      * Starts the child, or a new one in place of one that died. A new child knows nothing, so the
      * sending packer forgets everything and every attached painter is attached again.
      */
-    private function ensureStarted(): void
+    private function ensureStarted(bool $waits = true): void
     {
         if (!is_null($this->process) && !$this->dead) {
             return;
@@ -285,27 +386,75 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
         $this->pid = proc_get_status($process)['pid'];
         stream_set_blocking($this->replies, false);
 
-        $reply = $this->request([
+        $boot = [
             'cmd' => 'boot',
             'bridge_class' => $this->bridge_class,
             'text_bridge_class' => $this->textBridgeClass(),
             'config' => $this->app->has('config') ? $this->app['config']->all() : [],
             'fonts' => PaintingWorkerHost::sendableFonts(),
-        ]);
+        ];
 
-        if (!($reply['ok'] ?? false)) {
-            $this->close();
+        if ($waits) {
+            $reply = $this->request($boot);
 
-            throw new RuntimeException('Painting worker process failed to boot: '.($reply['error'] ?? 'unknown error'));
+            if (!($reply['ok'] ?? false)) {
+                $this->close();
+
+                throw new RuntimeException('Painting worker process failed to boot: '.($reply['error'] ?? 'unknown error'));
+            }
+        } else {
+            // The boot is answered later, ahead of everything sent after it. A child that could not
+            // boot has died: what it owes is settled as lost, and the next start is a new child.
+            $this->later($boot, function (array $reply): bool {
+                $booted = (bool) ($reply['ok'] ?? false);
+
+                if (!$booted) {
+                    $this->die('could not boot: '.($reply['error'] ?? 'unknown error'));
+                }
+
+                return $booted;
+            }, fn() => false);
         }
 
         if ($restart) {
+            // Sent ahead of whatever started the child again, and answered in that order: nothing waits here.
             foreach (array_keys($this->buffers) as $name) {
                 $this->buffers[$name]?->close();
                 $this->buffers[$name] = null;
-                $this->request(['cmd' => 'attach', 'name' => $name]);
+                $this->later(['cmd' => 'attach', 'name' => $name], fn(array $reply) => (bool) ($reply['ok'] ?? false), fn() => false);
             }
         }
+    }
+
+    /**
+     * Sends a message and returns at once. The promise is settled with what $answer makes of the
+     * reply when the reply pipe wakes the loop, or with what $lost answers when the child is gone.
+     *
+     * @param array<string, mixed> $message
+     * @param Closure(array<string, mixed>): mixed $answer
+     * @param Closure(): mixed $lost
+     */
+    private function later(array $message, Closure $answer, Closure $lost): Promise
+    {
+        $seq = $this->send($message);
+
+        if ($seq === 0) {
+            return $this->settled($lost());
+        }
+
+        $promise = $this->loop->promise();
+        $this->owed[$seq] = [$promise, $answer, $lost];
+        $this->listen();
+
+        return $promise;
+    }
+
+    private function settled(mixed $value): Promise
+    {
+        $promise = $this->loop->promise();
+        $promise->resolve($value);
+
+        return $promise;
     }
 
     /**
@@ -412,23 +561,18 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
             return;
         }
 
-        [$promise, $name] = $this->owed[$seq];
+        [$promise, $answer] = $this->owed[$seq];
         unset($this->owed[$seq]);
 
         if (empty($this->owed)) {
             $this->unlisten();
         }
 
-        $promise->resolve(new PaintingFrameResult(
-            (bool) ($reply['ok'] ?? false),
-            array_map(fn(array $r) => new Rect($r[0], $r[1], $r[2], $r[3]), $reply['repainted'] ?? []),
-            ($this->buffers[$name] ?? null)?->memory(),
-            error: $reply['error'] ?? null,
-        ));
+        $promise->resolve($answer($reply));
     }
 
     /**
-     * The child is gone: every frame it owes fails, and the next prepare() starts a new one.
+     * The child is gone: everything it owes is settled as lost, and the next prepare() starts a new one.
      */
     private function die(string $why): void
     {
@@ -445,8 +589,8 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
         [$owed, $this->owed] = [$this->owed, []];
         $this->unlisten();
 
-        foreach ($owed as [$promise]) {
-            $promise->resolve(PaintingFrameResult::failed('worker died'));
+        foreach ($owed as [$promise, , $lost]) {
+            $promise->resolve($lost());
         }
     }
 

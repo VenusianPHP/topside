@@ -31,6 +31,8 @@ sources:
 | `NativeWindow` | `stage(WindowOptions)` | a window whose whole content is one [drawing surface](/drawing/surface.md); every windowing library |
 | `MixedFunctionWindow extends NativeWindow` | `open(WindowOptions)` | a window that holds toolkit widgets; adds `toolkit()` and `nativeWindow()`. Only toolkit libraries make one |
 
+`WindowOptions::$place` is where a window opens: the upper-left corner of its frame, in points from that of the main display. A library that can place a window moves it to lie within the display that shows most of it, and within the main one when none does. `place()` is where it is, null while it fills a display of its own or when the library does not say, and `onMoved()` hears of each other place. `Window::refresh()` finds a move, as it finds a new size; a library's window answers `readPlace()`.
+
 A `NativeWindow` is a `SurfaceHost`. It also has `close()`, `status()`, `title()`/`setTitle()`, `focused()`, and the callbacks `beforeClose`, `onCloseRequested`, `onFocusChanged`, `onResized`.[^native][^mixed]
 
 # States

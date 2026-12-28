@@ -30,9 +30,11 @@ use Surface\Contracts\Toolkits\Mail\Windows\WindowAppearanceChanged;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowCloseRequested;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowFocused;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowFocusLost;
+use Surface\Contracts\Toolkits\Mail\Windows\WindowMoved;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowResized;
 use Surface\Contracts\Windowing\Appearance;
 use Surface\Contracts\Windowing\MixedFunctionWindow;
+use Surface\Contracts\Windowing\WindowPlace;
 use Surface\Windowing\WindowingLibraryConnectionBridge;
 
 /**
@@ -87,6 +89,11 @@ class Kit implements WindowKit
         $this->window->onResized(function (int $width, int $height): void {
             if ($this->attached) {
                 $this->postLatest("window.resized.{$this->name()}", new WindowResized($this->name(), $width, $height));
+            }
+        });
+        $this->window->onMoved(function (WindowPlace $place): void {
+            if ($this->attached) {
+                $this->postLatest("window.moved.{$this->name()}", new WindowMoved($this->name(), $place->x, $place->y));
             }
         });
         $this->window->onCloseRequested(function (): void {
@@ -296,6 +303,11 @@ class Kit implements WindowKit
     public function trash(): Trash
     {
         return $this->bridge->trash();
+    }
+
+    public function datePattern(string $fields): ?string
+    {
+        return $this->api()->datePattern($fields);
     }
 
     public function alert(Alert $alert, Closure $answered): void

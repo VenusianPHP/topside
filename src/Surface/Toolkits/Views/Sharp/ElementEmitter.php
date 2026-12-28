@@ -66,7 +66,7 @@ final class ElementEmitter
         'Column' => ['click' => 'onClick'],
         'Row' => ['click' => 'onClick'],
         'Overlay' => ['click' => 'onClick'],
-        'TextInput' => ['change' => 'onChange', 'submit' => 'onSubmit', 'focus' => 'onFocus', 'blur' => 'onBlur'],
+        'TextInput' => ['change' => 'onChange', 'submit' => 'onSubmit', 'cancel' => 'onCancel', 'focus' => 'onFocus', 'blur' => 'onBlur'],
         'TextArea' => ['change' => 'onChange'],
         'ComboBox' => ['change' => 'onChange', 'submit' => 'onSubmit'],
         'Checkbox' => ['change' => 'onChange'],

@@ -64,6 +64,8 @@ $this->presentDialog('views.how', ['way' => 1], function (DialogAnswered $answer
 </Column>
 ```
 
+Return presses the button whose role is `default` and Escape the one whose role is `cancel`. With `default-cancel` one button has both, for a dialog whose safe answer is to do nothing.
+
 The dialog's view is a view like any other: its own properties and handlers, `refresh()`, `alert()`, `contextMenu()`. It ends the dialog with `answerDialog($answer)` or `cancelDialog()`. The window takes no input meanwhile, and the loop goes on turning.[^dialog]
 
 - **Its size is its content's**, and follows as the view renders again. A label that wraps takes the width it is given, so give the content a least width.

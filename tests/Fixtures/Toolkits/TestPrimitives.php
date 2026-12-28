@@ -355,6 +355,7 @@ class TestTextInput extends TKTextInput
     protected function destroyNative(): void { $this->node->destroyed = true; }
     public function simulateChange(string $value): void { $this->changed($value); }
     public function simulateSubmit(string $value): void { $this->submitted($value); }
+    public function simulateCancel(): void { $this->cancelled(); }
     public function simulateFocus(bool $focused): void { $this->focusChanged($focused); }
 }
 

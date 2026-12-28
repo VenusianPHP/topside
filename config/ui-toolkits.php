@@ -40,6 +40,11 @@ return [
     | not pixels. 'bordered' is the titlebar, its buttons and the frame;
     | 'resizable' is whether the window's edges can be dragged.
     |
+    | 'x' and 'y' are where it opens: the upper-left corner of its frame, in
+    | points from that of the main display. Leave both null to have the
+    | toolkit choose. A place that no display shows is moved to one that is
+    | there.
+    |
     | 'appearance' is 'light', 'dark' or 'system', which follows what the
     | person has set. It covers this window and the dialogs over it. A view
     | changes it at any time with $this->window()->setAppearance().
@@ -54,6 +59,8 @@ return [
         'title' => env('UI_TOOLKITS_WINDOW_TITLE', env('APP_NAME', 'Venusian')),
         'width' => (int) env('UI_TOOLKITS_WINDOW_WIDTH', 1024),
         'height' => (int) env('UI_TOOLKITS_WINDOW_HEIGHT', 768),
+        'x' => null,
+        'y' => null,
         'bordered' => true,
         'resizable' => true,
         'appearance' => 'system',

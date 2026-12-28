@@ -168,3 +168,30 @@ SHARP);
     @rmdir($resources);
     @rmdir($tmp);
 });
+
+it('puts a compiled view in the cache whole, and leaves one that is there as it should be', function () {
+    $folder = sys_get_temp_dir().'/sharp-cache-'.bin2hex(random_bytes(4));
+    [$resources, $cache] = ["{$folder}/resources", "{$folder}/cache"];
+    mkdir($resources, 0777, true);
+    file_put_contents("{$resources}/page.sharp.php", "@template\n<Column name=\"page\" />\n@endtemplate\n");
+
+    [$file] = new Sharp($resources, $cache)->compileAll();
+    $whole = file_get_contents($file);
+    $first = fileinode($file);
+    new Sharp($resources, $cache)->compileAll();
+    clearstatcache();
+    expect(fileinode($file))->toBe($first);
+
+    // As another process may have left it. What reads the old file goes on reading that one.
+    file_put_contents($file, substr($whole, 0, 40));
+    $reading = fopen($file, 'rb');
+    new Sharp($resources, $cache)->compileAll();
+    clearstatcache();
+    expect(file_get_contents($file))->toBe($whole)
+        ->and(stream_get_contents($reading))->toBe(substr($whole, 0, 40))
+        ->and(scandir($cache))->toHaveCount(3);
+
+    fclose($reading);
+    array_map('unlink', [$file, "{$resources}/page.sharp.php"]);
+    array_map('rmdir', [$cache, $resources, $folder]);
+});

@@ -38,9 +38,20 @@ interface NativeWindow extends SurfaceHost
 
     public function focused(): bool;
 
+    /**
+     * Where the window is, or null when it is not open, when it fills a display of its own, or when its
+     * library does not say.
+     */
+    public function place(): ?WindowPlace;
+
     public function onCloseRequested(Closure $callback): void;
 
     public function onFocusChanged(Closure $callback): void;
 
     public function onResized(Closure $callback): void;
+
+    /**
+     * @param Closure(WindowPlace): void $callback called with where the window is, each time that is another place
+     */
+    public function onMoved(Closure $callback): void;
 }

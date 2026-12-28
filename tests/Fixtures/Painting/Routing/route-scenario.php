@@ -177,6 +177,74 @@ $result = match ($scenario) {
         return ['first' => $summary($first), 'second' => $summary($second)];
     })(),
 
+    'unheld' => (function () use ($router, $bridge, $loop, $route, $frame, $summary): array {
+        // The held painter waits at its gate before it makes a target, off this process. The gate
+        // opens only after everything this side did meanwhile has been read: read, never timed.
+        $mark = sys_get_temp_dir().'/topside-route-'.bin2hex(random_bytes(6));
+        putenv("TOPSIDE_ROUTE_MARK={$mark}.prepared");
+        if ($route !== PaintingRoute::INLINE) {
+            putenv("TOPSIDE_ROUTE_GATE={$mark}.gate");
+        }
+
+        $painter = $router->painter('held', $bridge, $route);
+        $preparing = $painter->preparing(new SurfaceGeometry(32, 32));
+        $settled_at_return = $preparing->settled();
+        $prepared_at_return = file_exists("{$mark}.prepared");
+
+        // A task of this script's own, run by the loop while the prepare is still owed.
+        $task_ran = $loop->await($loop->defer(fn() => true));
+        $settled_after_task = $preparing->settled();
+
+        $submitted = $painter->submit($frame());
+        $frame_settled_while_held = $submitted->settled();
+        $memory_while_held = !is_null($painter->memory());
+
+        touch("{$mark}.gate");
+        $prepared = $loop->await($preparing);
+        $answer = $loop->await($submitted);
+        $released = $loop->await($painter->releasing());
+
+        @unlink("{$mark}.prepared");
+        @unlink("{$mark}.gate");
+
+        return [
+            'settled_at_return' => $settled_at_return,
+            'prepared_at_return' => $prepared_at_return,
+            'task_ran' => $task_ran,
+            'settled_after_task' => $settled_after_task,
+            'frame_settled_while_held' => $frame_settled_while_held,
+            'memory_while_held' => $memory_while_held,
+            'prepared' => $prepared,
+            'answer' => $summary($answer),
+            'released' => $released,
+            'memory_after_release' => !is_null($painter->memory()),
+        ];
+    })(),
+
+    'lost' => (function () use ($router, $bridge, $loop, $route, $frame, $summary, $log): array {
+        // A prepare is owed, held at its gate, when the worker process is killed: what it owed is
+        // settled as lost, and the gate is never opened.
+        $mark = sys_get_temp_dir().'/topside-route-'.bin2hex(random_bytes(6));
+        putenv("TOPSIDE_ROUTE_GATE={$mark}.gate");
+
+        $painter = $router->painter('held', $bridge, $route);
+        $preparing = $painter->preparing(new SurfaceGeometry(32, 32));
+        $submitted = $painter->submit($frame());
+
+        /** @var ProcessPaintingWorker $worker */
+        $worker = $painter->worker();
+        posix_kill($worker->pid(), SIGKILL);
+
+        $prepared = $loop->await($preparing);
+        $answer = $loop->await($submitted);
+
+        return [
+            'prepared' => $prepared,
+            'answer' => $summary($answer),
+            'logged' => $log->logged('died'),
+        ];
+    })(),
+
     'killed' => (function () use ($router, $bridge, $loop, $route, $frame, $summary, $log): array {
         $painter = $router->painter('plain', $bridge, $route);
         $prepared = $painter->prepare(new SurfaceGeometry(32, 32));

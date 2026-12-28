@@ -1,7 +1,7 @@
 ---
 type: Package
 title: venusian/topside
-description: The Venusian visual output framework at 0.12.2 — its split components, requirements, provider, config files, target outputs and the jovian packages that plug into it.
+description: The Venusian visual output framework at 0.12.3 — its split components, requirements, provider, config files, target outputs and the jovian packages that plug into it.
 resource: composer.json
 tags: [orientation, composer, components, config]
 status: draft
@@ -29,7 +29,7 @@ sources:
 
 # Identity
 
-`venusian/topside` 0.12.2, MIT, PHP `~8.4.27||^8.5.12`, namespace `Surface\` from `src/Surface/`. It conflicts with `venusian/framework` below 0.11.2 and requires only Voyager split components (console, contracts, filesystem, io-pools, nuts-and-bolts, pipeline) and `gpio/contracts`, each at `^0.12.0`.[^composer]
+`venusian/topside` 0.12.3, MIT, PHP `~8.4.27||^8.5.12`, namespace `Surface\` from `src/Surface/`. It conflicts with `venusian/framework` below 0.11.2 and requires only Voyager split components (console, contracts, filesystem, io-pools, nuts-and-bolts, pipeline) and `gpio/contracts`, each at `^0.12.0`.[^composer]
 
 # Split components
 

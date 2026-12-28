@@ -44,3 +44,14 @@ it('answers a painter that throws as a failed frame', function () {
         ->and($result['thrown']['error'])->toContain('The probe painter threw.')
         ->and($result['after']['ok'])->toBeTrue();
 });
+
+it('answers the calls that do not wait on the spot', function () {
+    $result = routeScenario('inline', 'unheld');
+
+    expect($result['prepared_at_return'])->toBeTrue()
+        ->and($result['task_ran'])->toBeTrue()
+        ->and($result['prepared'])->toBeTrue()
+        ->and($result['answer'])->toBe(['ok' => true, 'dropped' => false, 'error' => null])
+        ->and($result['released'])->toBeTrue()
+        ->and($result['memory_after_release'])->toBeFalse();
+});

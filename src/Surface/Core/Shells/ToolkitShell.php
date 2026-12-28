@@ -11,6 +11,7 @@ use Surface\Contracts\Toolkits\ToolkitWindowFactory;
 use Surface\Contracts\Toolkits\Exceptions\ToolkitException;
 use Surface\Contracts\Windowing\Appearance;
 use Surface\Contracts\Windowing\WindowOptions;
+use Surface\Contracts\Windowing\WindowPlace;
 use Surface\Toolkits\Navigation\Navigator;
 use Surface\Toolkits\ToolkitBridgeRepository;
 use Surface\Toolkits\ToolkitLibraryConnectionBridge;
@@ -47,6 +48,7 @@ class ToolkitShell extends WindowedShell
             height: (int) ($configured['height'] ?? 768),
             bordered: (bool) ($configured['bordered'] ?? true),
             resizable: (bool) ($configured['resizable'] ?? true),
+            place: isset($configured['x'], $configured['y']) ? new WindowPlace((int) $configured['x'], (int) $configured['y']) : null,
         );
         $appearance = $this->appearance($configured['appearance'] ?? Appearance::SYSTEM);
 

@@ -63,6 +63,7 @@ The built-in tags are the keys of `ElementEmitter::$elementAttributes`; [the edi
 | `Canvas` | `move` | x, y, the list of buttons held, `Modifiers` |
 | `Canvas` | `enter`, `leave` | x, y, `Modifiers` |
 | `Canvas` | `scroll` | distance across, distance down, whether in points, x, y, `Modifiers` |
+| `TextInput` | `cancel`: Escape was pressed, and what was typed is still in the field | nothing |
 | `Canvas` | `focus`, `blur` | nothing |
 | `Canvas` | `keyPress` | `Key`, `Modifiers`, whether a repeat |
 | `Canvas` | `keyRelease` | `Key`, `Modifiers` |

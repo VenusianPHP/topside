@@ -67,3 +67,18 @@ it('paints through a PHP warning printed on the thread', function () {
     expect($result['first']['ok'])->toBeTrue()
         ->and($result['second']['ok'])->toBeTrue();
 });
+
+it('prepares by promise without holding the loop, and paints a frame submitted meanwhile after it', function () {
+    $result = routeScenario('thread', 'unheld');
+
+    expect($result['settled_at_return'])->toBeFalse()
+        ->and($result['prepared_at_return'])->toBeFalse()
+        ->and($result['task_ran'])->toBeTrue()
+        ->and($result['settled_after_task'])->toBeFalse()
+        ->and($result['frame_settled_while_held'])->toBeFalse()
+        ->and($result['memory_while_held'])->toBeFalse()
+        ->and($result['prepared'])->toBeTrue()
+        ->and($result['answer'])->toBe(['ok' => true, 'dropped' => false, 'error' => null])
+        ->and($result['released'])->toBeTrue()
+        ->and($result['memory_after_release'])->toBeFalse();
+});

@@ -110,6 +110,44 @@ class InlinePaintingWorker implements PaintingWorker
         }
     }
 
+    /*
+     * Inline, the twins that do not wait have nothing to wait for: the work is done on the spot, in
+     * the calling process, and each promise is already settled.
+     */
+
+    public function attaching(string $name): Promise
+    {
+        $this->attach($name);
+
+        return $this->settled(true);
+    }
+
+    public function preparing(
+        string $name,
+        SurfaceGeometry $geometry,
+        PixelFormat $format = PixelFormat::ARGB8888,
+        ?PixelMemory $into = null,
+    ): Promise {
+        return $this->settled($this->prepare($name, $geometry, $format, $into));
+    }
+
+    public function preparingOn(string $name, SurfaceGeometry $geometry, NativeHandle $handle, ?string $api = null): Promise
+    {
+        return $this->settled($this->prepareOn($name, $geometry, $handle, $api));
+    }
+
+    public function takingShaders(string $name, ShaderSet $set, bool $lazily): Promise
+    {
+        return $this->settled($this->takeShaders($name, $set, $lazily));
+    }
+
+    public function releasing(string $name): Promise
+    {
+        $this->release($name);
+
+        return $this->settled(true);
+    }
+
     public function heldObjects(): int
     {
         return 0;
@@ -143,5 +181,13 @@ class InlinePaintingWorker implements PaintingWorker
         $memory = $painter instanceof PaintsMemory ? $painter->memory() : null;
 
         return new PaintingFrameResult($ok, $repainted, $memory, error: $ok ? null : "Painter [{$name}] did not paint the frame.");
+    }
+
+    private function settled(mixed $value): Promise
+    {
+        $promise = $this->loop->promise();
+        $promise->resolve($value);
+
+        return $promise;
     }
 }

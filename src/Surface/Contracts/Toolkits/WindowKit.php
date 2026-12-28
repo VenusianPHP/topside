@@ -118,6 +118,14 @@ interface WindowKit
      */
     public function trash(): Trash;
 
+    /**
+     * How the person has dates and times written: the pattern for some fields, in the order and with the
+     * 12- or 24-hour clock of the system's region settings. A toolkit that does not say answers null.
+     *
+     * @param string $fields in the letters of a Unicode date pattern, in any order, with j for the hour: yMMMdjm
+     */
+    public function datePattern(string $fields): ?string;
+
     public function alert(Alert $alert, Closure $answered): void;
 
     /**

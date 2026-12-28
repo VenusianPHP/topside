@@ -4,6 +4,7 @@ use Surface\Contracts\Toolkits\Mail\WindowClosed;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowCloseRequested;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowFocused;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowFocusLost;
+use Surface\Contracts\Toolkits\Mail\Windows\WindowMoved;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowResized;
 use Surface\Contracts\Windowing\StateMachines\ProvisioningStatus;
 use Venusian\Topside\Tests\Fixtures\Toolkits\FakeHybridWindow;
@@ -90,4 +91,32 @@ it('closes a window with no Kit attached when closeRequested fires', function ()
 
     $window->simulateCloseRequest();
     expect($window->status())->toBe(ProvisioningStatus::UNPROVISIONED);
+});
+
+it('posts where a window was moved to, the last place alone', function () {
+    $windowBridge = new TestWindowBridge(test()->app);
+    $windowBridge->bringOnline();
+    $toolkitBridge = new TestToolkitBridge(test()->app);
+    $window = new FakeHybridWindow('main', $windowBridge);
+    $toolkitBridge->kit($window);
+
+    $window->simulateMove(-300, 10);
+    $window->simulateMove(-280, 12);
+    expect($toolkitBridge->mailbox()->drain())->toEqual([new WindowMoved('main', -280, 12)]);
+
+    $window->close();
+});
+
+it('hands on how the system writes dates, and nothing from a toolkit that does not say', function () {
+    $windowBridge = new TestWindowBridge(test()->app);
+    $windowBridge->bringOnline();
+    $toolkitBridge = new TestToolkitBridge(test()->app);
+    $window = new FakeHybridWindow('main', $windowBridge);
+    $kit = $toolkitBridge->kit($window);
+    expect($kit->datePattern('yMMMdjm'))->toBeNull();
+
+    $toolkitBridge->api()->datePatterns = ['yMMMdjm' => 'd MMM y, HH:mm'];
+    expect($kit->datePattern('yMMMdjm'))->toBe('d MMM y, HH:mm');
+
+    $window->close();
 });

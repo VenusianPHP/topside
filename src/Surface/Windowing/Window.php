@@ -12,6 +12,7 @@ use Surface\Contracts\Drawing\SurfaceGeometry;
 use Surface\Contracts\Windowing\NativeWindow;
 use Surface\Contracts\Windowing\WindowBridge;
 use Surface\Contracts\Windowing\WindowOptions;
+use Surface\Contracts\Windowing\WindowPlace;
 use Surface\Contracts\Windowing\StateMachines\WindowState;
 use Surface\Contracts\Windowing\StateMachines\ProvisioningStatus;
 use Surface\Contracts\Windowing\StateMachines\WindowUnprovisioned;
@@ -43,6 +44,11 @@ abstract class Window implements NativeWindow
 
     /** @var list<Closure> */
     protected array $resizedCallbacks = [];
+
+    protected ?WindowPlace $lastPlace = null;
+
+    /** @var list<Closure> */
+    protected array $movedCallbacks = [];
 
     public function __construct(
         public readonly string $name,
@@ -102,6 +108,16 @@ abstract class Window implements NativeWindow
         $this->resizedCallbacks[] = $callback;
     }
 
+    public function place(): ?WindowPlace
+    {
+        return $this->status() == ProvisioningStatus::UNPROVISIONED ? null : $this->readPlace();
+    }
+
+    public function onMoved(Closure $callback): void
+    {
+        $this->movedCallbacks[] = $callback;
+    }
+
     public function closeRequested(): void
     {
         if ($this->status() == ProvisioningStatus::UNPROVISIONED) {
@@ -120,6 +136,14 @@ abstract class Window implements NativeWindow
     }
 
     protected function applyTitle(string $title): void {}
+
+    /**
+     * Where the open window is, read from the library. A library that does not say leaves this as it is.
+     */
+    protected function readPlace(): ?WindowPlace
+    {
+        return null;
+    }
 
     protected function readFocused(): bool
     {
@@ -260,6 +284,17 @@ abstract class Window implements NativeWindow
             }
         }
 
+        // Where the window opened is where it starts, not a move.
+        $place = $this->place();
+        $moved = !is_null($place) && !is_null($this->lastPlace) && $place != $this->lastPlace;
+        $this->lastPlace = $place ?? $this->lastPlace;
+
+        if ($moved) {
+            foreach (array_values($this->movedCallbacks) as $callback) {
+                $callback($place);
+            }
+        }
+
         $focused = $this->focused();
         if ($focused !== $this->lastFocused) {
             $this->lastFocused = $focused;
@@ -326,6 +361,7 @@ abstract class Window implements NativeWindow
 
         $this->lastFocused = false;
         $this->lastPointSize = null;
+        $this->lastPlace = null;
         $this->state = new WindowUnprovisioned($surface);
     }
 

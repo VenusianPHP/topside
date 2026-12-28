@@ -13,6 +13,7 @@ use Surface\Contracts\Drawing\SurfaceBacking;
 use Surface\Contracts\Drawing\SurfaceGeometry;
 use Surface\Contracts\Drawing\NativeHandleKind;
 use Surface\Contracts\Windowing\WindowOptions;
+use Surface\Contracts\Windowing\WindowPlace;
 use Surface\Contracts\Windowing\MixedFunctionWindow;
 use Surface\Contracts\Windowing\StateMachines\HybridWindowState;
 use Surface\Contracts\Windowing\StateMachines\ProvisioningStatus;
@@ -48,6 +49,9 @@ class TestWindow extends Window implements MixedFunctionWindow, OutputsPixels
 
     /** Whether the library shows what it is handed. */
     public bool $outputs = true;
+
+    /** Where the library says the window is. */
+    public ?WindowPlace $at = null;
 
     /** Whether the library says the window has the keyboard. */
     public bool $hasFocus = false;
@@ -132,6 +136,11 @@ class TestWindow extends Window implements MixedFunctionWindow, OutputsPixels
     protected function readFocused(): bool
     {
         return $this->hasFocus;
+    }
+
+    protected function readPlace(): ?WindowPlace
+    {
+        return $this->at;
     }
 
     protected function measure(): SurfaceGeometry

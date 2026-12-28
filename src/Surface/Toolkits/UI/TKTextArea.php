@@ -2,12 +2,15 @@
 
 namespace Surface\Toolkits\UI;
 
+use Surface\Toolkits\UI\Concerns\RunsAheadOfItsView;
 use Surface\Contracts\Toolkits\WindowKit;
 use Surface\Contracts\Toolkits\UI\TKTextArea as TextAreaContract;
 use Surface\Contracts\Toolkits\Mail\Views\TextChanged;
 
 abstract class TKTextArea extends TKPrimitive implements TextAreaContract
 {
+    use RunsAheadOfItsView;
+
     protected string $value;
 
     protected bool $readOnly = false;
@@ -32,7 +35,7 @@ abstract class TKTextArea extends TKPrimitive implements TextAreaContract
     public function setValue(string $value): static
     {
         $this->guardLive();
-        if ($this->value !== $value) {
+        if (!$this->isBehind($value) && $this->value !== $value) {
             $this->value = $value;
             $this->quietly(fn () => $this->applyValue($value));
         }
@@ -60,6 +63,7 @@ abstract class TKTextArea extends TKPrimitive implements TextAreaContract
         }
 
         $this->value = $value;
+        $this->typedOn($value);
         $this->post(new TextChanged($this->kit->name(), $this->path(), $this->uuid(), $value));
     }
 }

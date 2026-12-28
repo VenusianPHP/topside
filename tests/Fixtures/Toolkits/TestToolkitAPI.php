@@ -67,6 +67,9 @@ class TestToolkitAPI extends ToolkitAPI
     /** What it hands over as the system's trash; null for a toolkit that has none. */
     public ?TestTrash $trash = null;
 
+    /** @var array<string, string> How the system is said to write some fields of a date. */
+    public array $datePatterns = [];
+
     public int $nextAlertAnswer = 0;
 
     public bool $hasContextMenus = true;
@@ -204,6 +207,11 @@ class TestToolkitAPI extends ToolkitAPI
     public function clipboard(): ?TestClipboard
     {
         return $this->clipboard;
+    }
+
+    public function datePattern(string $fields): ?string
+    {
+        return $this->datePatterns[$fields] ?? null;
     }
 
     public function trash(): ?TestTrash

@@ -65,3 +65,27 @@ it('answers frames owed by a killed worker as failed, and a new prepare() starts
         ->and($result['after']['ok'])->toBeTrue()
         ->and($result['logged'])->toBeTrue();
 });
+
+it('prepares by promise without holding the loop, and paints a frame submitted meanwhile after it', function () {
+    $result = routeScenario('process', 'unheld');
+
+    expect($result['settled_at_return'])->toBeFalse()
+        ->and($result['prepared_at_return'])->toBeFalse()
+        ->and($result['task_ran'])->toBeTrue()
+        ->and($result['settled_after_task'])->toBeFalse()
+        ->and($result['frame_settled_while_held'])->toBeFalse()
+        ->and($result['memory_while_held'])->toBeFalse()
+        ->and($result['prepared'])->toBeTrue()
+        ->and($result['answer'])->toBe(['ok' => true, 'dropped' => false, 'error' => null])
+        ->and($result['released'])->toBeTrue()
+        ->and($result['memory_after_release'])->toBeFalse();
+});
+
+it('settles a prepare and a frame owed by a killed worker as lost', function () {
+    $result = routeScenario('process', 'lost');
+
+    expect($result['prepared'])->toBeFalse()
+        ->and($result['answer']['ok'])->toBeFalse()
+        ->and($result['answer']['error'])->toBe('worker died')
+        ->and($result['logged'])->toBeTrue();
+});

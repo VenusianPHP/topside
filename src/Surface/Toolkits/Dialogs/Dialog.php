@@ -11,7 +11,6 @@ use Surface\Toolkits\Views\Component;
 use Surface\Toolkits\Views\MountedView;
 use Surface\Contracts\Toolkits\UI\TKButton;
 use Surface\Contracts\Toolkits\UI\TKColumn;
-use Surface\Contracts\Toolkits\UI\ButtonRole;
 use Surface\Contracts\Toolkits\UI\TKTabView;
 use Surface\Contracts\Toolkits\UI\TKComboBox;
 use Surface\Contracts\Toolkits\UI\TKTextArea;
@@ -189,7 +188,7 @@ final class Dialog
     private function cancels(TKPrimitive $primitive, string $uuid): bool
     {
         if ($primitive->uuid() === $uuid) {
-            return $primitive instanceof TKButton && $primitive->role() === ButtonRole::CANCEL;
+            return $primitive instanceof TKButton && $primitive->role()->isCancel();
         }
 
         return $primitive instanceof TKPrimitiveGroup

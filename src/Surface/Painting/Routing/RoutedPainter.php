@@ -27,7 +27,12 @@ use Voyager\Contracts\IOPools\Loop as LoopInterface;
  *
  * Prepared on a surface, it holds no memory: its painter draws on the surface's handle and shows each
  * frame itself. Before a frame is sent the surface's generation is compared, and the painter is
- * prepared on it again when it differs.
+ * prepared on it again when it differs, without waiting: the frame goes once that is answered.
+ *
+ * It is made without waiting for its worker to attach it. prepare(), prepareOn(), takeShaders() and
+ * release() wait for the painting side, for a caller with no loop running. preparing(),
+ * preparingOn(), takingShaders() and releasing() do not: each answers a promise, and what is asked
+ * is answered in the order it was asked, so a frame submitted after one of them is painted after it.
  */
 class RoutedPainter implements PaintsMemory, PaintsSurface
 {
@@ -57,7 +62,7 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
         private readonly PaintingWorker $worker,
         private readonly LoopInterface $loop,
     ) {
-        $this->worker->attach($this->name);
+        $this->worker->attaching($this->name);
     }
 
     public function route(): PaintingRoute
@@ -182,6 +187,83 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
     }
 
     /**
+     * As prepare(), without waiting for the painter.
+     *
+     * @return Promise<bool> false when the painter refused, or nothing converts its format to the one shown
+     */
+    public function preparing(
+        SurfaceGeometry $geometry,
+        PixelFormat $format = PixelFormat::ARGB8888,
+        ?PixelMemory $into = null,
+    ): Promise {
+        if (!is_null($geometry->format) && !Muxing::reaches($format, $geometry->format)) {
+            return $this->settled(false);
+        }
+
+        return $this->worker
+            ->preparing($this->name, $geometry, $format, $into)
+            ->then(function (?PixelMemory $memory) use ($geometry, $format): bool {
+                if (is_null($memory)) {
+                    return false;
+                }
+
+                $this->memory = $memory;
+                $this->surface = null;
+                $this->geometry = new SurfaceGeometry($geometry->width, $geometry->height, $geometry->scale, $format, $geometry->rotation);
+                $this->repainted = [];
+
+                return true;
+            });
+    }
+
+    /**
+     * As prepareOn(), without waiting for the painter. The surface is taken as it is when this is
+     * called: its geometry, its handle and its generation.
+     *
+     * @return Promise<bool> false for a surface that cannot be drawn on or whose host gave no handle, and
+     *                       when the worker or the painter refused; the painter is then left as it was
+     */
+    public function preparingOn(DrawingSurface $surface): Promise
+    {
+        $geometry = $surface->geometry();
+        $handle = $surface->backing()?->handle;
+
+        if (!$surface->drawable() || is_null($handle)) {
+            return $this->settled(false);
+        }
+
+        $api = ($surface instanceof ShaderSurface) ? $surface->api : null;
+        $generation = $surface->generation();
+
+        return $this->worker
+            ->preparingOn($this->name, $geometry, $handle, $api)
+            ->then(function (bool $prepared) use ($surface, $geometry, $generation): bool {
+                if (!$prepared) {
+                    return false;
+                }
+
+                $this->memory = null;
+                $this->surface = $surface;
+                $this->generation = $generation;
+                $this->geometry = $geometry;
+                $this->repainted = [];
+
+                return true;
+            });
+    }
+
+    /**
+     * As takeShaders(), without waiting for the painter. With $lazily false the promise settles once
+     * every shader of the set is compiled, where the painter runs.
+     *
+     * @return Promise<bool> false for a painter that takes no shaders, and when it refused
+     */
+    public function takingShaders(ShaderSet $set, bool $lazily = false): Promise
+    {
+        return $this->worker->takingShaders($this->name, $set, $lazily);
+    }
+
+    /**
      * Hands the painter, where it runs, a shader set to compile whole or as each shader is first needed.
      *
      * @return bool false for a painter that takes no shaders, and when it refused
@@ -234,33 +316,68 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
     }
 
     /**
+     * As release(), without waiting for the painter. The painter holds nothing from the moment this
+     * is called.
+     *
+     * @return Promise<bool> true once its target is let go where it runs
+     */
+    public function releasing(): Promise
+    {
+        $this->drop();
+        $released = $this->worker->releasing($this->name);
+        $this->memory = null;
+        $this->surface = null;
+        $this->geometry = null;
+        $this->repainted = [];
+
+        return $released;
+    }
+
+    /**
+     * Sends the frame. When the painter's surface changed since it was last prepared on it, the
+     * prepare goes first and the frame follows once it is answered; nothing waits here.
+     *
      * @param array{buffer: CommandBuffer, changed: list<Rect>, promise: Promise} $frame
      */
     private function send(array $frame): void
     {
         $this->in_flight = $frame;
 
-        if (!$this->followsSurface()) {
-            $this->answered(PaintingFrameResult::failed("Painter [{$this->name}] could not follow its surface's change."));
+        if (is_null($this->surface) || ($this->surface->generation() === $this->generation)) {
+            $this->paint($frame);
 
             return;
         }
 
+        $this->preparingOn($this->surface)->then(function (bool $followed) use ($frame): void {
+            if ($this->in_flight !== $frame) {
+                return;
+            }
+
+            if ($followed) {
+                $this->paint($frame);
+            } else {
+                $this->answered(PaintingFrameResult::failed("Painter [{$this->name}] could not follow its surface's change."));
+            }
+        });
+    }
+
+    /**
+     * @param array{buffer: CommandBuffer, changed: list<Rect>, promise: Promise} $frame
+     */
+    private function paint(array $frame): void
+    {
         $this->worker
             ->render($this->name, $frame['buffer'], $frame['changed'])
             ->then(fn(PaintingFrameResult $result) => $this->answered($result));
     }
 
-    /**
-     * Prepares the painter on its surface again when the surface changed since it last was.
-     *
-     * @return bool true when there is no surface, nothing changed, or the painter was prepared again
-     */
-    private function followsSurface(): bool
+    private function settled(mixed $value): Promise
     {
-        return is_null($this->surface)
-            || ($this->surface->generation() === $this->generation)
-            || $this->prepareOn($this->surface);
+        $promise = $this->loop->promise();
+        $promise->resolve($value);
+
+        return $promise;
     }
 
     private function answered(PaintingFrameResult $result): void

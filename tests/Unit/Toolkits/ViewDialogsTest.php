@@ -282,3 +282,19 @@ it('finds a view\'s own primitives by name, and refuses an answer from a view in
         ->and(fn () => $page->answerDialog())->toThrow(ViewException::class, 'is not in a dialog')
         ->and(fn () => $page->presentDialog('no.such.view'))->toThrow(ViewException::class);
 });
+
+it('is cancelled by the button that both Return and Escape press', function () {
+    [, $toolkit, $page, $navigator] = dialogPage();
+
+    $page->ask();
+    $cancel = dialogPart($dialog = $toolkit->api()->dialogs[0], 'cancel');
+    $cancel->setRole(ButtonRole::parse('default-cancel'));
+    $cancel->simulateClick();
+    dialogDeliver($toolkit, $navigator);
+
+    expect($page->heard)->toEqual([new DialogAnswered('main', true)])
+        ->and(ButtonRole::DEFAULT_CANCEL->isDefault())->toBeTrue()
+        ->and(ButtonRole::DEFAULT_CANCEL->isCancel())->toBeTrue()
+        ->and(ButtonRole::DEFAULT->isCancel())->toBeFalse()
+        ->and(ButtonRole::CANCEL->isDefault())->toBeFalse();
+});

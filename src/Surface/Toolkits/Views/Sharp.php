@@ -162,11 +162,32 @@ final class Sharp
             mkdir($this->cache, 0775, true);
         }
 
-        file_put_contents($cacheFile, $result['code']);
+        $this->keep($cacheFile, $result['code']);
 
         return [
             'fqcn' => $result['fqcn'],
             'cacheFile' => $cacheFile,
         ];
+    }
+
+    /**
+     * Puts a compiled view in the cache, whole at once: another process of the application may be loading it at
+     * this moment. One that is there already as it should be is left alone.
+     */
+    private function keep(string $file, string $code): void
+    {
+        if (is_file($file) && file_get_contents($file) === $code) {
+            return;
+        }
+
+        $beside = $file.'.'.bin2hex(random_bytes(6));
+
+        if (@file_put_contents($beside, $code) !== strlen($code) || !@rename($beside, $file)) {
+            if (is_file($beside)) {
+                @unlink($beside);
+            }
+
+            throw new ViewException("Could not write the compiled Sharp view [{$file}].");
+        }
     }
 }

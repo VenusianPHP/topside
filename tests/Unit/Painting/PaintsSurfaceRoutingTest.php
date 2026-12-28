@@ -7,6 +7,7 @@ use Surface\Contracts\Drawing\NativeHandle;
 use Surface\Contracts\Drawing\SurfaceBacking;
 use Surface\Contracts\Drawing\SurfaceGeometry;
 use Surface\Contracts\Painting\PaintingRoute;
+use Surface\Painting\Routing\RoutedPainter;
 use Surface\Painting\Routing\PaintingRouter;
 use Surface\Contracts\Drawing\NativeHandleKind;
 use Surface\Painting\Routing\ProcessPaintingWorker;
@@ -16,6 +17,8 @@ use Venusian\Topside\Tests\Fixtures\Painting\TestPaintingBridge;
 use Venusian\Topside\Tests\Fixtures\Windowing\TestWindowBridge;
 use Venusian\Topside\Tests\Fixtures\Painting\TestSurfacePainter;
 use Venusian\Topside\Tests\Fixtures\Painting\TestSurfacePaintingBridge;
+use Venusian\Topside\Tests\Fixtures\Painting\Routing\HeldPaintingWorker;
+use Surface\Contracts\Painting\PaintingFrameResult;
 
 /*
  * Each test does what an application does: a window is staged with a shader surface, the application
@@ -159,4 +162,101 @@ it('refuses, and logs why, to prepare a painter in a worker process on a surface
 
     expect($worker->prepareOn('main', $surface->geometry(), $surface->backing()->handle, 'vulkan'))->toBeFalse()
         ->and(test()->app->make('log')->logged("it runs in a worker process, where the surface's native handle means nothing"))->toBeTrue();
+});
+
+/*
+ * The same, asked for without waiting. The worker in these answers nothing until the test lets a
+ * call go, so each reads what the routed painter did while an answer was still owed.
+ */
+
+it('prepares on a surface by promise, and is left as it was until that is answered', function () {
+    [, $surface] = stagedForShaders();
+    $loop = testLoop();
+    $worker = new HeldPaintingWorker($loop);
+    $routed = new RoutedPainter('main', $worker, $loop);
+
+    $preparing = $routed->preparingOn($surface);
+
+    expect($worker->calls)->toBe(['attaching', 'preparingOn'])
+        ->and($preparing->settled())->toBeFalse()
+        ->and($routed->surface())->toBeNull()
+        ->and($routed->geometry())->toBeNull();
+
+    $worker->letGo('preparingOn', true);
+
+    expect($loop->await($preparing))->toBeTrue()
+        ->and($routed->surface())->toBe($surface)
+        ->and($routed->memory())->toBeNull()
+        ->and($routed->geometry())->toEqual(new SurfaceGeometry(320, 240, 2.0));
+});
+
+it('answers false by promise, asking the worker nothing, for a surface that is not attached', function () {
+    $loop = testLoop();
+    $worker = new HeldPaintingWorker($loop);
+    $routed = new RoutedPainter('main', $worker, $loop);
+
+    expect($loop->await($routed->preparingOn(new ShaderSurface())))->toBeFalse()
+        ->and($worker->calls)->toBe(['attaching'])
+        ->and($routed->surface())->toBeNull();
+});
+
+it('follows a changed surface without waiting, and sends the frame once that is answered', function () {
+    [$window, $surface] = stagedForShaders();
+    $loop = testLoop();
+    $worker = new HeldPaintingWorker($loop);
+    $routed = new RoutedPainter('main', $worker, $loop);
+    $prepared = $routed->preparingOn($surface);
+    $worker->letGo('preparingOn', true);
+    $loop->await($prepared);
+
+    $window->measured = new SurfaceGeometry(640, 480, 2.0);
+    $window->refresh();
+    $buffer = new CommandBuffer();
+    $buffer->paint(0xFF << 24 | 0x00FF00);
+    $buffer->finish();
+
+    $frame = $routed->submit($buffer);
+
+    expect($worker->calls)->toBe(['attaching', 'preparingOn', 'preparingOn'])
+        ->and($frame->settled())->toBeFalse()
+        ->and($routed->inFlight())->toBeTrue()
+        ->and($routed->geometry())->toEqual(new SurfaceGeometry(320, 240, 2.0));
+
+    $worker->letGo('preparingOn', true);
+    $loop->await($loop->defer(fn() => true));
+
+    expect($worker->calls)->toBe(['attaching', 'preparingOn', 'preparingOn', 'render'])
+        ->and($frame->settled())->toBeFalse()
+        ->and($routed->geometry())->toEqual(new SurfaceGeometry(640, 480, 2.0));
+
+    $worker->letGo('render', new PaintingFrameResult(true));
+
+    expect($loop->await($frame)->ok)->toBeTrue()
+        ->and($routed->inFlight())->toBeFalse();
+});
+
+it('fails the frame, sending it nowhere, when its changed surface could not be followed', function () {
+    [$window, $surface] = stagedForShaders();
+    $loop = testLoop();
+    $worker = new HeldPaintingWorker($loop);
+    $routed = new RoutedPainter('main', $worker, $loop);
+    $prepared = $routed->preparingOn($surface);
+    $worker->letGo('preparingOn', true);
+    $loop->await($prepared);
+
+    $window->measured = new SurfaceGeometry(640, 480, 2.0);
+    $window->refresh();
+    $buffer = new CommandBuffer();
+    $buffer->paint(0xFF << 24 | 0x00FF00);
+    $buffer->finish();
+
+    $frame = $routed->submit($buffer);
+    $worker->letGo('preparingOn', false);
+    $answer = $loop->await($frame);
+
+    expect($answer->ok)->toBeFalse()
+        ->and($answer->error)->toBe("Painter [main] could not follow its surface's change.")
+        ->and($worker->calls)->toBe(['attaching', 'preparingOn', 'preparingOn'])
+        ->and($routed->inFlight())->toBeFalse()
+        ->and($routed->geometry())->toEqual(new SurfaceGeometry(320, 240, 2.0));
 });

@@ -14,6 +14,19 @@ enum ButtonRole: string
     case DEFAULT = 'default';
     case CANCEL = 'cancel';
 
+    /** Both: Return and Escape press the same button, for a dialog whose safe answer is to do nothing. */
+    case DEFAULT_CANCEL = 'default-cancel';
+
+    public function isDefault(): bool
+    {
+        return $this === self::DEFAULT || $this === self::DEFAULT_CANCEL;
+    }
+
+    public function isCancel(): bool
+    {
+        return $this === self::CANCEL || $this === self::DEFAULT_CANCEL;
+    }
+
     public static function parse(self|string|null $value): self
     {
         if ($value instanceof self) {
@@ -25,6 +38,6 @@ enum ButtonRole: string
         }
 
         return self::tryFrom(strtolower(trim($value)))
-            ?? throw new InvalidArgumentException("Invalid button role [{$value}]: expected normal, default, or cancel.");
+            ?? throw new InvalidArgumentException("Invalid button role [{$value}]: expected normal, default, cancel, or default-cancel.");
     }
 }

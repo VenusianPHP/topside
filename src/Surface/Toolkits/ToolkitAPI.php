@@ -105,6 +105,14 @@ abstract class ToolkitAPI implements ToolkitLibrary
         return null;
     }
 
+    /**
+     * How the system's region settings write some fields of a date, or null for a toolkit that does not say.
+     */
+    public function datePattern(string $fields): ?string
+    {
+        return null;
+    }
+
     public function showSaveDialog(MixedFunctionWindow $window, SaveRequest $request, Closure $answered): void
     {
         $answered(null);

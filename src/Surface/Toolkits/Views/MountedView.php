@@ -47,6 +47,7 @@ use Surface\Contracts\Toolkits\Mail\Views\PrimitiveClicked;
 use Surface\Contracts\Toolkits\Mail\Views\ScrollBarMoved;
 use Surface\Contracts\Toolkits\Mail\Views\ScrollViewMoved;
 use Surface\Contracts\Toolkits\Mail\Views\ItemActivated;
+use Surface\Contracts\Toolkits\Mail\Views\TextCancelled;
 use Surface\Contracts\Toolkits\Mail\Views\TextSubmitted;
 use Surface\Contracts\Toolkits\Mail\Views\TextFocused;
 use Surface\Contracts\Toolkits\Mail\Views\TextBlurred;
@@ -201,6 +202,7 @@ final class MountedView
             $mail instanceof ButtonClicked, $mail instanceof PrimitiveClicked => 'click',
             $mail instanceof Toggled, $mail instanceof TextChanged => 'change',
             $mail instanceof TextSubmitted => 'submit',
+            $mail instanceof TextCancelled => 'cancel',
             $mail instanceof TextFocused, $mail instanceof CanvasFocused => 'focus',
             $mail instanceof TextBlurred, $mail instanceof CanvasBlurred => 'blur',
             $mail instanceof ValueChanged, $mail instanceof SelectionChanged, $mail instanceof DateChanged,

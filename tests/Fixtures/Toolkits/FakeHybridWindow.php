@@ -8,6 +8,7 @@ use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Windowing\WindowBridge;
 use Surface\Contracts\Windowing\WindowOptions;
+use Surface\Contracts\Windowing\WindowPlace;
 use Surface\Contracts\Windowing\MixedFunctionWindow;
 use Surface\Contracts\Windowing\StateMachines\ProvisioningStatus;
 
@@ -24,6 +25,11 @@ class FakeHybridWindow implements MixedFunctionWindow
 
     /** @var list<Closure> */
     private array $resized = [];
+
+    /** @var list<Closure> */
+    private array $moved = [];
+
+    private ?WindowPlace $place = null;
 
     private ProvisioningStatus $status = ProvisioningStatus::HYBRID;
 
@@ -83,6 +89,16 @@ class FakeHybridWindow implements MixedFunctionWindow
     public function onFocusChanged(Closure $callback): void { $this->focusChanged[] = $callback; }
 
     public function onResized(Closure $callback): void { $this->resized[] = $callback; }
+    public function place(): ?WindowPlace { return $this->place; }
+    public function onMoved(Closure $callback): void { $this->moved[] = $callback; }
+
+    public function simulateMove(int $x, int $y): void
+    {
+        $this->place = new WindowPlace($x, $y);
+        foreach ($this->moved as $cb) {
+            $cb($this->place);
+        }
+    }
 
     public function simulateFocus(bool $focused): void
     {

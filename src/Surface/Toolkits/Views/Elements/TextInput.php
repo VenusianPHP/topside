@@ -81,6 +81,16 @@ final class TextInput extends Element
         return $this;
     }
 
+    /**
+     * @param Closure(): void $handler called when Escape is pressed in the field, which leaves what was typed in it
+     */
+    public function onCancel(Closure $handler): self
+    {
+        $this->handlers['cancel'] = $handler;
+
+        return $this;
+    }
+
     public function kind(): string { return 'textInput'; }
 
     public function build(TKPrimitiveGroup $parent, string $name): TKPrimitive

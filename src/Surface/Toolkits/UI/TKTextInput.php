@@ -2,15 +2,19 @@
 
 namespace Surface\Toolkits\UI;
 
+use Surface\Toolkits\UI\Concerns\RunsAheadOfItsView;
 use Surface\Contracts\Toolkits\WindowKit;
 use Surface\Contracts\Toolkits\UI\TKTextInput as TextInputContract;
 use Surface\Contracts\Toolkits\Mail\Views\TextBlurred;
+use Surface\Contracts\Toolkits\Mail\Views\TextCancelled;
 use Surface\Contracts\Toolkits\Mail\Views\TextChanged;
 use Surface\Contracts\Toolkits\Mail\Views\TextFocused;
 use Surface\Contracts\Toolkits\Mail\Views\TextSubmitted;
 
 abstract class TKTextInput extends TKPrimitive implements TextInputContract
 {
+    use RunsAheadOfItsView;
+
     protected string $value;
 
     protected ?string $placeholder;
@@ -66,7 +70,7 @@ abstract class TKTextInput extends TKPrimitive implements TextInputContract
     {
         $this->guardLive();
 
-        if ($this->value !== $value) {
+        if (!$this->isBehind($value) && $this->value !== $value) {
             $this->value = $value;
             $this->quietly(fn () => $this->applyValue($value));
         }
@@ -168,7 +172,16 @@ abstract class TKTextInput extends TKPrimitive implements TextInputContract
         }
 
         $this->value = $value;
+        $this->typedOn($value);
         $this->post(new TextChanged($this->kit->name(), $this->path(), $this->uuid(), $value));
+    }
+
+    /**
+     * A toolkit calls this as Escape is pressed in the field.
+     */
+    protected function cancelled(): void
+    {
+        $this->post(new TextCancelled($this->kit->name(), $this->path(), $this->uuid()));
     }
 
     protected function submitted(string $value): void

@@ -243,11 +243,11 @@ SHARP]);
     expect($component->sizes)->toBe([[640, 480]]);
 });
 
-it('tells a text input\'s page as the field takes and gives up the keyboard focus, once per change', function () {
+it('tells a text input\'s page of Escape, and as the field takes and gives up the keyboard focus, once per change', function () {
     [$component, $view, $root] = optionsView(['page.sharp.php' => <<<'SHARP'
 @template
 <Column name="page">
-    <TextInput name="find" placeholder="Search" @focus="fn () => $this->heard[] = 'focus'" @blur="fn () => $this->heard[] = 'blur'" />
+    <TextInput name="find" placeholder="Search" @focus="fn () => $this->heard[] = 'focus'" @blur="fn () => $this->heard[] = 'blur'" @cancel="fn () => $this->heard[] = 'cancel'" />
 </Column>
 @endtemplate
 
@@ -261,12 +261,13 @@ SHARP]);
 
     $find->simulateFocus(true);
     $find->simulateFocus(true);
+    $find->simulateCancel();
     $find->simulateFocus(false);
     foreach ($root->kit()->mailbox()->drain() as $mail) {
         $view->dispatch($mail);
     }
 
-    expect($component->heard)->toBe(['focus', 'blur'])
+    expect($component->heard)->toBe(['focus', 'cancel', 'blur'])
         ->and($find->focused())->toBeFalse();
 });
 

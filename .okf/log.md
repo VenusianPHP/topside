@@ -1,6 +1,14 @@
 # venusian/topside Update Log
 
 ## 2026-12-28
+* **0.12.3**: the version in `composer.json`, for what the toolkit contracts gained since 0.12.2, below.
+* **Creation**: a routed painter asked without waiting. `RoutedPainter::preparing()`, `preparingOn()`, `takingShaders()` and `releasing()` answer a promise and never wait for the painting side; a painter is made without waiting for its worker to attach it; and a surface that changed is followed by `submit()` without waiting, the frame going once the prepare is answered. `PaintingWorker` gains the same five twins, and a worker process is started without waiting for its boot. The calls that wait are unchanged. A shader set taken whole by promise is compiled on the painting side while the loop turns. See [routing](painting/routing.md).
+* **Creation**: a window's place. `WindowOptions::$place` and `ui-toolkits.window.x` and `.y` say where it opens, `NativeWindow::place()` where it is, and `WindowMoved` is posted as it moves. A library that does not say answers null. See [windows](windowing/window.md) and [the kit](toolkits/kit.md).
+* **Creation**: Escape in a text input is heard: `TextCancelled`, and `@cancel` on `<TextInput>`.
+* **Creation**: `ButtonRole::DEFAULT_CANCEL`, `role="default-cancel"`: one button that Return and Escape both press. See [dialogs](toolkits/dialogs-and-clipboard.md).
+* **Fix**: a compiled Sharp view is written beside its place and renamed there, and left alone when it is right already. Two processes of one application that started in the same moment could read half of one.
+* **Creation**: `Alert::$destructive`: the button of an alert whose answer loses something, which a toolkit may show apart.
+* **Creation**: `WindowKit::datePattern()`: how the system's region settings write a date and its clock, null where the toolkit does not say.
 * **Update**: `topside:install` is back, for 0.12: it sets a fresh venusian/venusian app up for Topside in one of four presentation modes (`toolkit`, `staged`, `mapped`, `panel`), each with its kernel and shells, and a toolkit app gets a first route, controller and view. 0.11 had it as `install:topside` with a kernel option; 0.12.0 to 0.12.2 had none. A skeleton app set up by it, with AppKit, opens its welcome window, also packaged by venusian/build. [Console](/core/console.md)
 
 ## 2026-12-27

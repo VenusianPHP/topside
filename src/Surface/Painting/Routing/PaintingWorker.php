@@ -17,8 +17,11 @@ use Surface\Contracts\Painting\Shading\ShaderSet;
  * Where a painter runs: inline, in a worker process, or on a thread. A worker owns its painters and
  * brings their library online before the first one and takes it offline after the last.
  *
- * Attaching, preparing and releasing block: they happen once per target. A frame does not: render()
- * answers a promise the caller's loop settles.
+ * attach(), prepare(), prepareOn(), takeShaders() and release() wait for the painting side's answer,
+ * for a caller with no loop running. Each has a twin that does not: attaching(), preparing(),
+ * preparingOn(), takingShaders() and releasing() send the same message and answer a promise the
+ * caller's loop settles, as render() does for a frame. Messages are answered in the order they were
+ * sent, so a frame sent after a twin is painted after it.
  */
 interface PaintingWorker
 {
@@ -60,6 +63,47 @@ interface PaintingWorker
     public function render(string $name, CommandBuffer $buffer, array $changed = []): Promise;
 
     public function release(string $name): void;
+
+    /**
+     * As attach(), without waiting.
+     *
+     * @return Promise<bool> true once the painter is attached, false when the worker could not attach it
+     */
+    public function attaching(string $name): Promise;
+
+    /**
+     * As prepare(), without waiting.
+     *
+     * @return Promise<PixelMemory|null> the memory the painter paints into, null when it refused
+     */
+    public function preparing(
+        string $name,
+        SurfaceGeometry $geometry,
+        PixelFormat $format = PixelFormat::ARGB8888,
+        ?PixelMemory $into = null,
+    ): Promise;
+
+    /**
+     * As prepareOn(), without waiting.
+     *
+     * @return Promise<bool>
+     */
+    public function preparingOn(string $name, SurfaceGeometry $geometry, NativeHandle $handle, ?string $api = null): Promise;
+
+    /**
+     * As takeShaders(), without waiting. With $lazily false the promise settles once every shader of
+     * the set is compiled.
+     *
+     * @return Promise<bool>
+     */
+    public function takingShaders(string $name, ShaderSet $set, bool $lazily): Promise;
+
+    /**
+     * As release(), without waiting.
+     *
+     * @return Promise<bool> true once the painter's target is let go
+     */
+    public function releasing(string $name): Promise;
 
     /**
      * How many recorded objects the painting side holds for frames still to come.
