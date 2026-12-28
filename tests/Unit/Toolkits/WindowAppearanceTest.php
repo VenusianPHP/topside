@@ -16,6 +16,7 @@ use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\UI\Transition;
 use Surface\Contracts\Toolkits\ToolkitWindowFactory;
 use Surface\Contracts\Toolkits\Exceptions\ToolkitException;
+use Surface\Contracts\Toolkits\Mail\Windows\WindowAppearanceChanged;
 use Surface\Contracts\Windowing\MixedFunctionWindow;
 use Surface\Contracts\Windowing\StateMachines\ProvisioningStatus;
 use Venusian\Topside\Tests\Fixtures\Toolkits\FakeHybridWindow;
@@ -116,6 +117,76 @@ it('says once that a toolkit cannot, and carries on with the window as it is', f
         ->and(test()->app->make('log')->logged('appearance'))->toBeTrue();
 });
 
+/**
+ * @return list<array{string, Appearance}> what was said of windows drawn as something else, since last asked
+ */
+function appearanceMail(TestToolkitBridge $toolkit): array
+{
+    return array_map(
+        static fn (WindowAppearanceChanged $mail): array => [$mail->window, $mail->shown],
+        array_values(array_filter($toolkit->mailbox()->drain(), static fn (object $mail): bool => $mail instanceof WindowAppearanceChanged)),
+    );
+}
+
+it('says what a window is drawn as, and when that changes with the system', function () {
+    [$main, $tools, $toolkit] = appearanceKits();
+    $toolkit->api()->setSystem(Appearance::DARK);
+
+    expect($main->shownAppearance())->toBe(Appearance::DARK)
+        ->and($main->appearance())->toBe(Appearance::SYSTEM)
+        ->and(appearanceMail($toolkit))->toBe([['main', Appearance::DARK], ['tools', Appearance::DARK]]);
+
+    $tools->setAppearance(Appearance::LIGHT);
+    expect(appearanceMail($toolkit))->toBe([['tools', Appearance::LIGHT]]);
+
+    // Only the window that follows the system changes with it.
+    $toolkit->api()->setSystem(Appearance::LIGHT);
+    expect(appearanceMail($toolkit))->toBe([['main', Appearance::LIGHT]])
+        ->and($tools->shownAppearance())->toBe(Appearance::LIGHT);
+});
+
+it('says nothing of a window given what it is drawn as already', function () {
+    [$main, , $toolkit] = appearanceKits();
+    $toolkit->api()->setSystem(Appearance::DARK);
+    appearanceMail($toolkit);
+
+    $main->setAppearance(Appearance::DARK);
+
+    expect(appearanceMail($toolkit))->toBe([]);
+});
+
+it('goes by what a window was given where the toolkit cannot tell, and takes the system for light', function () {
+    [$main, , $toolkit] = appearanceKits();
+    expect($main->shownAppearance())->toBe(Appearance::LIGHT);
+
+    $main->setAppearance(Appearance::DARK);
+
+    expect($main->shownAppearance())->toBe(Appearance::DARK)
+        ->and(appearanceMail($toolkit))->toBe([['main', Appearance::DARK]]);
+});
+
+it('stops watching a window that closes', function () {
+    [$main, , $toolkit] = appearanceKits();
+    $main->window()->close();
+    $toolkit->api()->setSystem(Appearance::DARK);
+
+    expect(array_keys($toolkit->api()->appearanceWatches))->toBe(['tools'])
+        ->and(appearanceMail($toolkit))->toBe([['tools', Appearance::DARK]]);
+});
+
+it('brings a window forward, and says once that a toolkit cannot', function () {
+    [$main, $tools, $toolkit] = appearanceKits();
+    $tools->bringForward();
+
+    expect($toolkit->api()->broughtForward)->toBe(['tools'])
+        ->and(test()->app->make('log')->warnings)->toBe([]);
+
+    $toolkit->api()->bringsForward = false;
+    $main->bringForward()->bringForward();
+
+    expect(test()->app->make('log')->warnings)->toHaveCount(1);
+});
+
 it('is what a toolkit that says nothing of appearances cannot do', function () {
     $api = new class extends ToolkitAPI {
         public function mountRootContent(MixedFunctionWindow $window, TKColumn $content): void {}
@@ -129,7 +200,12 @@ it('is what a toolkit that says nothing of appearances cannot do', function () {
         public function endTransition(TKPrimitive $primitive, bool $appeared): void {}
     };
 
-    expect($api->applyAppearance(new FakeHybridWindow('main', new TestWindowBridge(test()->app)), Appearance::LIGHT))->toBeFalse();
+    $window = new FakeHybridWindow('main', new TestWindowBridge(test()->app));
+    $api->watchAppearance($window, fn () => null);
+
+    expect($api->applyAppearance($window, Appearance::LIGHT))->toBeFalse()
+        ->and($api->shownAppearance($window))->toBeNull()
+        ->and($api->bringForward($window))->toBeFalse();
 });
 
 it('does nothing for a window that has closed', function () {

@@ -40,6 +40,22 @@ it('posts WindowFocused, WindowFocusLost, and coalesced WindowResized mail throu
     $window->close();
 });
 
+it('keeps the new sizes of two windows apart', function () {
+    $windowBridge = new TestWindowBridge(test()->app);
+    $windowBridge->bringOnline();
+    $toolkitBridge = new TestToolkitBridge(test()->app);
+    $windows = array_map(fn (string $name) => new FakeHybridWindow($name, $windowBridge), ['main', 'tools']);
+    array_map($toolkitBridge->kit(...), $windows);
+
+    $windows[0]->simulateResize(800, 600);
+    $windows[1]->simulateResize(300, 200);
+
+    expect(array_map(static fn (WindowResized $resized): array => [$resized->window, $resized->width], $toolkitBridge->mailbox()->drain()))
+        ->toBe([['main', 800], ['tools', 300]]);
+
+    array_map(static fn (FakeHybridWindow $window) => $window->close(), $windows);
+});
+
 it('closes automatically on close request unless confirmClose() is enabled', function () {
     $windowBridge = new TestWindowBridge(test()->app);
     $windowBridge->bringOnline();

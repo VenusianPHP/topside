@@ -29,7 +29,7 @@ class ToolkitsServiceProvider extends ServiceProvider
             Sharp::class,
             function (FrameworkCore $app): Sharp {
                 $resources = $app['config']['ui-toolkits.sharp.resources'] ?? $app->basePath('resources');
-                $cache = $app['config']['ui-toolkits.sharp.cache'] ?? $app->basePath('storage/cache/sharp');
+                $cache = $app['config']['ui-toolkits.sharp.cache'] ?? $app->storagePath('cache/sharp');
                 $components = $app['config']['ui-toolkits.sharp.components'] ?? ['components', 'layouts'];
 
                 return new Sharp($resources, $cache, componentFolders: $components);

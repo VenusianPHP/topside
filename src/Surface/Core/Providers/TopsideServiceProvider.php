@@ -9,6 +9,7 @@ use Surface\Core\Shells\ActorStageShell;
 use Surface\Core\Shells\WiredPanelShell;
 use Surface\Core\Shells\MappedDisplayShell;
 use Surface\Core\Console\SharpCacheCommand;
+use Surface\Core\Console\TopsideInstallCommand;
 use Surface\Core\Console\ControllerMakeCommand;
 use Surface\Core\Console\MiddlewareMakeCommand;
 use Surface\Fonts\FontsServiceProvider;
@@ -65,6 +66,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
         $this->app->registerSingleton(SharpCacheCommand::class);
         $this->app->registerSingleton(ControllerMakeCommand::class, fn () => new ControllerMakeCommand(new Filesystem));
         $this->app->registerSingleton(MiddlewareMakeCommand::class, fn () => new MiddlewareMakeCommand(new Filesystem));
+        $this->app->registerSingleton(TopsideInstallCommand::class, fn () => new TopsideInstallCommand(new Filesystem));
     }
 
     public function boot(): void
@@ -74,6 +76,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
             ControllerMakeCommand::class,
             MiddlewareMakeCommand::class,
             SharpCacheCommand::class,
+            TopsideInstallCommand::class,
         ]);
     }
 

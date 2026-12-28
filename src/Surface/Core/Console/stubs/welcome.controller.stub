@@ -1,0 +1,16 @@
+<?php
+
+namespace App\Main\Controllers;
+
+use Surface\Toolkits\View;
+
+class WelcomeController
+{
+    /**
+     * Show the page the / route opens: resources/welcome.sharp.php.
+     */
+    public function index(): void
+    {
+        View::render('welcome');
+    }
+}

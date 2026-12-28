@@ -1,11 +1,11 @@
 ---
 type: Module
-title: Dialogs and the clipboard
-description: The open dialog asked for files, folders or either, one or several, the save dialog and alerts, a dialog that holds a view of its own, how a view hears their answers, and the clipboard a view writes text to and reads as a paste is carried out.
+title: Dialogs, the clipboard and the trash
+description: The open dialog asked for files, folders or either, one or several, the save dialog and alerts, a dialog that holds a view of its own, how a view hears their answers, the clipboard a view writes text to and reads as a paste is carried out, and the system's trash.
 resource: src/Surface/Toolkits/Kit.php
-tags: [toolkits, dialogs, open, save, folders, alert, clipboard, paste]
+tags: [toolkits, dialogs, open, save, folders, alert, clipboard, paste, trash]
 status: draft
-generated: { by: claude/opus-5.6, at: 2026-12-26T00:00:00Z }
+generated: { by: claude/fable-5.2, at: 2026-12-27T00:00:00Z }
 sources:
   - id: kit
     resource: src/Surface/Toolkits/Kit.php
@@ -19,12 +19,15 @@ sources:
   - id: guard
     resource: src/Surface/Toolkits/ToolkitClipboard.php
     title: ToolkitClipboard
+  - id: trash
+    resource: src/Surface/Contracts/Toolkits/Trash.php
+    title: Trash contract, and ToolkitTrash before it
   - id: api
     resource: src/Surface/Toolkits/ToolkitAPI.php
     title: ToolkitAPI
   - id: tests
     resource: tests/Unit/Toolkits/
-    title: DialogsTest, ViewDialogsTest, ClipboardTest
+    title: DialogsTest, ViewDialogsTest, ClipboardTest, TrashTest
   - id: dialog
     resource: src/Surface/Toolkits/Dialogs/Dialog.php
     title: Dialog, NativeDialog
@@ -105,13 +108,26 @@ A package says what its dialog can ask for in `ToolkitAPI::canOpen()`, which by 
 
 A package hands over its own `Clipboard` from `ToolkitAPI::clipboard()`, null by default. `ToolkitClipboard` stands before it and does the refusing and logging.[^guard] AppKit has one.
 
+# The trash
+
+`$kit->trash()`: `available(): bool` and `put(string $path): ?string`. It is the system's trash, the same from every window, from which the person can bring back what was put there.[^trash]
+
+- **`put()` moves one file, link or folder**, a folder with all that is in it and a link by itself. It answers null when it is in the trash, and otherwise the reason, in the system's words where it gave any; what was not moved is where it was.
+- **The path is an absolute one.** A relative one is refused and logged before the trash is asked.
+- **A path is never logged.**
+- **`available()`** says whether the toolkit can reach a trash at all. A disk may still have none of its own, which `put()` then says for what is on it.
+- A toolkit with no trash is logged once; `available()` is false and `put()` answers with a reason.
+
+A package hands over its own `Trash` from `ToolkitAPI::trash()`, null by default. `ToolkitTrash` stands before it and does the refusing and logging. AppKit has one.
+
 # Tested
 
-`DialogsTest`, `ViewDialogsTest` and `ClipboardTest`, on fakes.[^tests]
+`DialogsTest`, `ViewDialogsTest`, `ClipboardTest` and `TrashTest`, on fakes.[^tests]
 
 [^kit]: Kit
 [^dialog]: Dialog, NativeDialog
 [^clipboard]: Clipboard contract
 [^guard]: ToolkitClipboard
+[^trash]: Trash contract, and ToolkitTrash before it
 [^api]: ToolkitAPI
-[^tests]: DialogsTest, ViewDialogsTest, ClipboardTest
+[^tests]: DialogsTest, ViewDialogsTest, ClipboardTest, TrashTest

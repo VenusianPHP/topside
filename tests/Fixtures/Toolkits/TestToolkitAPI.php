@@ -64,6 +64,9 @@ class TestToolkitAPI extends ToolkitAPI
     /** What it hands over as the library's clipboard; null for a toolkit that has none. */
     public ?TestClipboard $clipboard = null;
 
+    /** What it hands over as the system's trash; null for a toolkit that has none. */
+    public ?TestTrash $trash = null;
+
     public int $nextAlertAnswer = 0;
 
     public bool $hasContextMenus = true;
@@ -89,6 +92,51 @@ class TestToolkitAPI extends ToolkitAPI
         $this->appearances[] = [$window->name(), $appearance];
 
         return $this->hasAppearances;
+    }
+
+    /** What the system is, for a window that follows it; null for a toolkit that cannot tell what is shown. */
+    public ?Appearance $system = null;
+
+    /** @var array<string, \Closure(): void> what is called when a window may be drawn as something else, by its name */
+    public array $appearanceWatches = [];
+
+    /** Whether it can put a window in front. */
+    public bool $bringsForward = true;
+
+    /** @var list<string> each window it was told to put in front */
+    public array $broughtForward = [];
+
+    public function shownAppearance(MixedFunctionWindow $window): ?Appearance
+    {
+        $given = array_find(array_reverse($this->appearances), fn (array $asked): bool => $asked[0] === $window->name())[1] ?? Appearance::SYSTEM;
+
+        return is_null($this->system) || $given === Appearance::SYSTEM ? $this->system : $given;
+    }
+
+    public function watchAppearance(MixedFunctionWindow $window, ?\Closure $changed): void
+    {
+        unset($this->appearanceWatches[$window->name()]);
+
+        if (!is_null($changed)) {
+            $this->appearanceWatches[$window->name()] = $changed;
+        }
+    }
+
+    /** The person sets the system light or dark. */
+    public function setSystem(Appearance $system): void
+    {
+        $this->system = $system;
+
+        foreach ($this->appearanceWatches as $changed) {
+            $changed();
+        }
+    }
+
+    public function bringForward(MixedFunctionWindow $window): bool
+    {
+        $this->broughtForward[] = $window->name();
+
+        return $this->bringsForward;
     }
 
     public function makeDialog(MixedFunctionWindow $window, TKColumn $content): ?TestNativeDialog
@@ -156,6 +204,11 @@ class TestToolkitAPI extends ToolkitAPI
     public function clipboard(): ?TestClipboard
     {
         return $this->clipboard;
+    }
+
+    public function trash(): ?TestTrash
+    {
+        return $this->trash;
     }
 
     public function canOpen(\Surface\Contracts\Toolkits\Dialogs\OpenRequest $request): bool

@@ -26,6 +26,8 @@ abstract class ToolkitLibraryConnectionBridge implements ToolkitBridge
 
     protected ?ToolkitClipboard $clipboard = null;
 
+    protected ?ToolkitTrash $trash = null;
+
     /** @var array<string, true> what logFailureOnce() has logged */
     protected array $loggedOnce = [];
 
@@ -63,6 +65,11 @@ abstract class ToolkitLibraryConnectionBridge implements ToolkitBridge
     public function clipboard(): ToolkitClipboard
     {
         return $this->clipboard ??= new ToolkitClipboard($this);
+    }
+
+    public function trash(): ToolkitTrash
+    {
+        return $this->trash ??= new ToolkitTrash($this);
     }
 
     /**
@@ -126,6 +133,10 @@ abstract class ToolkitLibraryConnectionBridge implements ToolkitBridge
 
         $kit = $this->makeKit($window);
         $this->kits[$window] = $kit;
+
+        if (!is_null($this->api)) {
+            $kit->followAppearance();
+        }
 
         return $kit;
     }

@@ -334,3 +334,35 @@ SHARP]);
 
     expect($begun())->toBe([['shown', true], ['hidden', true], ['later', true]]);
 });
+
+it('marks the row of a list that a view says is selected, and none for one that says nothing', function () {
+    [$component, $view, $root] = optionsView(['page.sharp.php' => <<<'SHARP'
+@template
+<Column name="page">
+    <ListView name="fixed" :rows="$this->rows()" selected="two" />
+    <ListView name="bound" :rows="$this->rows()" :selected="$row" />
+    <ListView name="plain" :rows="$this->rows()" />
+</Column>
+@endtemplate
+
+@script
+use Surface\Contracts\Toolkits\UI\ListRow;
+
+public ?string $row = 'one';
+
+public function rows(): array
+{
+    return [new ListRow('one', 'One'), new ListRow('two', 'Two')];
+}
+@endscript
+SHARP]);
+
+    expect($root->find('page.fixed')->selected())->toBe('two')
+        ->and($root->find('page.bound')->selected())->toBe('one')
+        ->and($root->find('page.plain')->selected())->toBeNull();
+
+    $component->row = null;
+    $view->render();
+
+    expect($root->find('page.bound')->selected())->toBeNull();
+});

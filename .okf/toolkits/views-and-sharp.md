@@ -86,6 +86,10 @@ After a handler returns, `MountedView::dispatch()` renders the view again.[^desi
 
 `WidgetOptionsTest` holds this on fakes.
 
+# A list with a selected row
+
+`<ListView :rows="$rows" selected="general" />`, or `:selected="$id"`, marks the row with that id. Null, and none given, mark no row. Nothing is posted for a row the view marks.
+
 # A radio group
 
 `<RadioGroup :options="['Size', 'Date']" :selected="$way" :disabledOptions="[1]" horizontal @change="choose" />`, or `radioGroup($name, $options, $selected, $horizontal)` on a group.

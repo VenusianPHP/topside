@@ -1,0 +1,6 @@
+@template
+<Column fill spacing="12" padding="24" align="center center">
+    <Label font="22">Topside is set up.</Label>
+    <Label font="13" color="#9A9AA0">This window is resources/welcome.sharp.php, opened by the / route in routes/navigation.php.</Label>
+</Column>
+@endtemplate

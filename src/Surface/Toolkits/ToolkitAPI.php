@@ -11,6 +11,7 @@ use Surface\Contracts\Toolkits\Dialogs\OpenKind;
 use Surface\Contracts\Toolkits\Dialogs\OpenRequest;
 use Surface\Contracts\Toolkits\Dialogs\SaveRequest;
 use Surface\Contracts\Toolkits\ToolkitLibrary;
+use Surface\Contracts\Toolkits\Trash;
 use Surface\Contracts\Toolkits\UI\Style;
 use Surface\Contracts\Toolkits\UI\TKColumn;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
@@ -53,6 +54,36 @@ abstract class ToolkitAPI implements ToolkitLibrary
         return false;
     }
 
+    /**
+     * What a window is drawn as now, LIGHT or DARK. A toolkit whose library says so overrides this, and
+     * watchAppearance() with it.
+     *
+     * @return Appearance|null null when the toolkit cannot tell
+     */
+    public function shownAppearance(MixedFunctionWindow $window): ?Appearance
+    {
+        return null;
+    }
+
+    /**
+     * Calls $changed each time what shownAppearance() answers for a window may have changed, whatever the
+     * reason, until it is called with null, which it is before the window closes. The library is to be woken
+     * for it if it waits for events, so that the change is heard at once.
+     *
+     * @param (Closure(): void)|null $changed
+     */
+    public function watchAppearance(MixedFunctionWindow $window, ?Closure $changed): void {}
+
+    /**
+     * Puts a window in front of the application's others, with the keyboard.
+     *
+     * @return bool whether the toolkit can
+     */
+    public function bringForward(MixedFunctionWindow $window): bool
+    {
+        return false;
+    }
+
     public function openLink(string $url): bool
     {
         return false;
@@ -62,6 +93,14 @@ abstract class ToolkitAPI implements ToolkitLibrary
      * The library's clipboard, or null for a toolkit that has none. Handing it over reads nothing from it.
      */
     public function clipboard(): ?Clipboard
+    {
+        return null;
+    }
+
+    /**
+     * The system's trash as the library reaches it, or null for a toolkit that has none.
+     */
+    public function trash(): ?Trash
     {
         return null;
     }

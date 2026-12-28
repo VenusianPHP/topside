@@ -54,7 +54,7 @@ The Venusian visual output framework at 0.12.2: windowing, drawing surfaces, com
 * [Navigation](toolkits/navigation.md) - Routes, the app-level Navigator, a route opening to a controller, View::render().
 * [Views and Sharp](toolkits/views-and-sharp.md) - The .sharp.php language, components, the Mounter, events.
 * [Menus](toolkits/menus.md) - Menu bars in config or code, the four layers, macOS and Linux bars, menu mail, context menus.
-* [Dialogs and the clipboard](toolkits/dialogs-and-clipboard.md) - The open dialog for files, folders or either, the save dialog and alerts, a dialog that holds a view, and text written to the clipboard and read as a paste is carried out.
+* [Dialogs, the clipboard and the trash](toolkits/dialogs-and-clipboard.md) - The open dialog for files, folders or either, the save dialog and alerts, a dialog that holds a view, text written to the clipboard and read as a paste is carried out, and files moved to the system's trash.
 * [Toolkit mail](toolkits/mail.md) - Every piece of mail, how it reaches a view or the app, only what a person does.
 * [Canvas](toolkits/canvas.md) - TKCanvas as a surface host, its pointer events, keyboard focus, text and commands, cursor and tooltip areas, and what each toolkit gives each surface kind.
 * [Scrolling](toolkits/scrolling.md) - A scroll bar on its own, with a value, a maximum and a page, and a scroll view that reports its offset and is scrolled from code.

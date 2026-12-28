@@ -34,7 +34,7 @@ sources:
 - `api()`: the package's `ToolkitAPI`, which holds the calls every widget shares (styling, click watching, [files dropped](/toolkits/mail.md), transitions, the about panel, links).
 - `registerPrimitive(contract, class)` / `primitiveFor(contract)`: which class builds each `Surface\Contracts\Toolkits\UI\TK*` contract.
 - `kit($window)`: the window's one `Kit`, kept in a `WeakMap`. Refused (logged, null) unless the window is `HYBRID` and belongs to this toolkit.
-- `mailbox()`, `menuCoordinator()`, `clipboard()`.
+- `mailbox()`, `menuCoordinator()`, `clipboard()`, `trash()`.
 - `logFailure()`, and `logFailureOnce()` for what the toolkit cannot do, however often it is asked.
 
 # The Kit
@@ -46,12 +46,16 @@ One per open window. Made, it hooks the window:[^kit]
 | bridge `afterCommit` | `settle()` each commit turn |
 | `beforeClose` | detach: unmount content, leave the menu coordinator |
 | `onFocusChanged` | menu focus swap, the `onFocusLost()` callbacks when it is lost, then `WindowFocused` / `WindowFocusLost` mail |
-| `onResized` | `WindowResized` mail, latest only |
+| `onResized` | `WindowResized` mail, latest only for each window |
 | `onCloseRequested` | `WindowCloseRequested` mail, then close unless `confirmClose()` is on |
 
-It also offers `setMenu()`, `setTitle()`, `browse($url)`, [`openFile()`, `saveFile()`, `alert()`, `presentDialog()` and `clipboard()`](/toolkits/dialogs-and-clipboard.md), [`contextMenu()`](/toolkits/menus.md), `column()` for the root content, `onSettle()`/`forgetSettle()`, `onFocusLost()`/`forgetFocusLost()` (a canvas releases the keys held on it), and transition scheduling.
+It also offers `setMenu()`, `setTitle()`, `browse($url)`, [`openFile()`, `saveFile()`, `alert()`, `presentDialog()`, `clipboard()` and `trash()`](/toolkits/dialogs-and-clipboard.md), [`contextMenu()`](/toolkits/menus.md), `column()` for the root content, `onSettle()`/`forgetSettle()`, `onFocusLost()`/`forgetFocusLost()` (a canvas releases the keys held on it), and transition scheduling.
 
 **`setAppearance(Appearance)`** draws the window, its widgets and the dialogs over it light, dark, or as the system is, while the application's other windows stay as they are. A view reaches it as `$this->window()->setAppearance()`; the primary window starts with [`ui-toolkits.window.appearance`](/core/shells.md). `appearance()` answers what the window has: `SYSTEM` until it is given another. The toolkit does it in `ToolkitAPI::applyAppearance()`, which answers false by default: that is logged once and the window stays as it was. What a canvas draws is the program's own.
+
+**`shownAppearance()`** answers what the window is drawn as at this moment, `LIGHT` or `DARK`, also for one that is as the system is. When it changes, because the window was given another appearance or because the person changed the system's, `WindowAppearanceChanged(window, shown)` is posted, latest only for each window. A program that paints for itself picks its colours by the two. A toolkit takes it up with `ToolkitAPI::shownAppearance()`, null by default, and `watchAppearance()`, which does nothing by default. Without them the Kit goes by what the window was given and takes `SYSTEM` for light. The bridge has the Kit follow this as it makes it, and the watch ends as the window closes.
+
+**`bringForward()`** puts the window in front of the application's others, with the keyboard, out of the Dock or the taskbar if it was put away. `ToolkitAPI::bringForward()` answers false by default, which is logged once.
 
 **`settle()`** finishes due transitions, runs each settle callback (a canvas refreshes here), then `mailbox->flush()`.
 

@@ -1,5 +1,17 @@
 # venusian/topside Update Log
 
+## 2026-12-28
+* **Update**: `topside:install` is back, for 0.12: it sets a fresh venusian/venusian app up for Topside in one of four presentation modes (`toolkit`, `staged`, `mapped`, `panel`), each with its kernel and shells, and a toolkit app gets a first route, controller and view. 0.11 had it as `install:topside` with a kernel option; 0.12.0 to 0.12.2 had none. A skeleton app set up by it, with AppKit, opens its welcome window, also packaged by venusian/build. [Console](/core/console.md)
+
+## 2026-12-27
+* **Fix**: Sharp compiles its views under the storage path, `storagePath('cache/sharp')`, in place of `basePath('storage/cache/sharp')`. They are the same folder in a checkout; in an app packaged as a phar the base path is the phar, which cannot be written, and the framework moves the storage path to the app's data directory. A packaged app stopped at its first view. Test in `Unit/Core/TopsideServiceProviderTest`. [Views](/toolkits/views-and-sharp.md)
+* **Update**: the system's trash: `WindowKit::trash()` answers a `Trash` with `available()` and `put($path)`, which moves a file, a link or a folder there and answers null, or the reason when it could not. `ToolkitAPI::trash()` is null by default; `ToolkitTrash` then says so, once in the log, and refuses a path that is not absolute. Taken up by AppKit; tests in `Unit/Toolkits/TrashTest`. [Dialogs, the clipboard and the trash](/toolkits/dialogs-and-clipboard.md)
+* **Update**: what a window is drawn as, also while it follows the system: `WindowKit::shownAppearance()` answers `LIGHT` or `DARK`, and `WindowAppearanceChanged` is posted when it changes, whatever the reason. `ToolkitAPI::shownAppearance()` is null by default and `watchAppearance()` does nothing; the Kit then goes by what the window was given and takes the system for light. Taken up by AppKit. [Kit](/toolkits/kit.md), [mail](/toolkits/mail.md)
+* **Update**: `WindowKit::bringForward()` puts a window in front with the keyboard. `ToolkitAPI::bringForward()` answers false by default, which is logged once. Taken up by AppKit. [Kit](/toolkits/kit.md)
+* **Update**: `<ListView>` takes `selected`, the id of the row that is marked, which its element had already. [Views](/toolkits/views-and-sharp.md)
+* **Fix**: of two windows resized in one turn only the last was told of: the waiting `WindowResized` of one replaced the other's.
+* **Tests**: `Unit/Toolkits/WindowAppearanceTest`, and one more each in `Unit/Toolkits/WindowNoticesTest` and `Unit/Toolkits/WidgetOptionsTest`.
+
 ## 2026-12-26
 * **0.12.2**: the version in `composer.json`, for what the toolkit contracts gained since 0.12.1: a canvas's pointer, keys and text, cursors and tooltips; a scroll bar and scrolling from code; file drop; context menus; a dialog that holds a view, and a radio group; tabs that open, close and reorder; a folder chooser and clipboard text; a window's appearance; a button's icon above its label. Each has a default that does nothing or refuses, so a toolkit package that implements none of them still works.
 * **Update**: a button's icon can be over its label, larger than its text: `IconPosition::ABOVE`, `iconPosition="above"`. A color styled onto such a button is the icon's. No hook is new, and a toolkit that knows two positions puts the icon before the label. Taken up by AppKit; tests in `Unit/Toolkits/WidgetOptionsTest`. [Views](/toolkits/views-and-sharp.md)

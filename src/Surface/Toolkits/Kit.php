@@ -13,6 +13,7 @@ use Surface\Contracts\Toolkits\Menus\MenuNode;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
 use Surface\Contracts\Toolkits\Exceptions\MenuException;
 use Surface\Contracts\Toolkits\Clipboard;
+use Surface\Contracts\Toolkits\Trash;
 use Surface\Contracts\Toolkits\WindowKit;
 use Surface\Contracts\Toolkits\Dialogs\Alert;
 use Surface\Contracts\Toolkits\Dialogs\OpenRequest;
@@ -25,6 +26,7 @@ use Surface\Contracts\Toolkits\Mail\Windows\AlertAnswered;
 use Surface\Contracts\Toolkits\Mail\Windows\DialogAnswered;
 use Surface\Contracts\Toolkits\Mail\Windows\OpenAnswered;
 use Surface\Contracts\Toolkits\Mail\Windows\SaveAnswered;
+use Surface\Contracts\Toolkits\Mail\Windows\WindowAppearanceChanged;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowCloseRequested;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowFocused;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowFocusLost;
@@ -51,6 +53,9 @@ class Kit implements WindowKit
 
     /** What the toolkit last gave the window; a window opens as the system is. */
     protected Appearance $appearance = Appearance::SYSTEM;
+
+    /** What the window was last known to be drawn as; null until it is followed. */
+    protected ?Appearance $shown = null;
 
     /** @var list<Closure> */
     protected array $settleCallbacks = [];
@@ -81,7 +86,7 @@ class Kit implements WindowKit
         });
         $this->window->onResized(function (int $width, int $height): void {
             if ($this->attached) {
-                $this->postLatest('window.resized', new WindowResized($this->name(), $width, $height));
+                $this->postLatest("window.resized.{$this->name()}", new WindowResized($this->name(), $width, $height));
             }
         });
         $this->window->onCloseRequested(function (): void {
@@ -181,9 +186,54 @@ class Kit implements WindowKit
         if ($this->attached && $appearance !== $this->appearance) {
             if ($this->api()->applyAppearance($this->window, $appearance)) {
                 $this->appearance = $appearance;
+                $this->noticeAppearance();
             } else {
                 $this->bridge->logFailureOnce("Toolkit [{$this->bridge->toolkit()}] left a window's appearance as it is: it cannot give one window its own.");
             }
+        }
+
+        return $this;
+    }
+
+    public function shownAppearance(): Appearance
+    {
+        $given = $this->appearance === Appearance::SYSTEM ? Appearance::LIGHT : $this->appearance;
+
+        return $this->attached ? $this->api()->shownAppearance($this->window) ?? $given : $this->shown ?? $given;
+    }
+
+    /**
+     * Has the window's changes between light and dark noticed. The bridge calls it once, as it makes the Kit.
+     *
+     * @internal
+     */
+    public function followAppearance(): void
+    {
+        $this->shown = $this->shownAppearance();
+        $this->api()->watchAppearance($this->window, fn() => $this->noticeAppearance());
+    }
+
+    /**
+     * Says that the window is drawn as something else, if it is.
+     */
+    protected function noticeAppearance(): void
+    {
+        if (!$this->attached || is_null($this->shown)) {
+            return;
+        }
+
+        $shown = $this->shownAppearance();
+
+        if ($shown !== $this->shown) {
+            $this->shown = $shown;
+            $this->postLatest("window.appearance.{$this->name()}", new WindowAppearanceChanged($this->name(), $shown));
+        }
+    }
+
+    public function bringForward(): static
+    {
+        if ($this->attached && !$this->api()->bringForward($this->window)) {
+            $this->bridge->logFailureOnce("Toolkit [{$this->bridge->toolkit()}] left a window where it is: it cannot bring one forward.");
         }
 
         return $this;
@@ -241,6 +291,11 @@ class Kit implements WindowKit
     public function clipboard(): Clipboard
     {
         return $this->bridge->clipboard();
+    }
+
+    public function trash(): Trash
+    {
+        return $this->bridge->trash();
     }
 
     public function alert(Alert $alert, Closure $answered): void
@@ -489,6 +544,10 @@ class Kit implements WindowKit
 
         $this->unmountContent();
         $this->bridge->menuCoordinator()->detach($this);
+
+        if (!is_null($this->shown)) {
+            $this->api()->watchAppearance($this->window, null);
+        }
 
         $this->attached = false;
         $this->settleCallbacks = [];

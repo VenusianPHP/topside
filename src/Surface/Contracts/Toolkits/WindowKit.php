@@ -78,6 +78,20 @@ interface WindowKit
      */
     public function setAppearance(Appearance $appearance): static;
 
+    /**
+     * What the window is drawn as at this moment, LIGHT or DARK: for a window that is as the system is, what
+     * the system is. A toolkit that cannot tell answers with what the window was given, and LIGHT for
+     * SYSTEM. WindowAppearanceChanged is posted when it changes.
+     */
+    public function shownAppearance(): Appearance;
+
+    /**
+     * Puts the window in front of the application's others and gives it the keyboard, out of the Dock or the
+     * taskbar if it was put away there. A toolkit that cannot leaves it where it is, and says so in the log
+     * once.
+     */
+    public function bringForward(): static;
+
     public function confirmClose(bool $confirm = true): static;
 
     public function browse(string $url): bool;
@@ -97,6 +111,12 @@ interface WindowKit
      * nothing, and says so in the log once.
      */
     public function clipboard(): Clipboard;
+
+    /**
+     * The system's trash, the same one from every window. A toolkit with none moves nothing there, and
+     * says so in the log once.
+     */
+    public function trash(): Trash;
 
     public function alert(Alert $alert, Closure $answered): void;
 
