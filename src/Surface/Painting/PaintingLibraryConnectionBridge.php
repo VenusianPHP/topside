@@ -48,6 +48,15 @@ abstract class PaintingLibraryConnectionBridge implements PaintingBridge
     }
 
     /**
+     * Whether the application asked for depth: config.painting.depth. A painter's targets then carry a
+     * depth attachment, where its library has one.
+     */
+    public function asksForDepth(): bool
+    {
+        return $this->app->has('config') && (bool) ($this->app['config']['painting.depth'] ?? false);
+    }
+
+    /**
      * The bridge of another painting library the application registered, by name; null when no
      * package registered one.
      */

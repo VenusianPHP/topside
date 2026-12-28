@@ -5,15 +5,20 @@ namespace Venusian\Topside\Tests\Fixtures\Painting\Shading;
 use Surface\Painting\Shading\ShaderDraw;
 use Surface\Painting\Shading\ShaderPainter;
 use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\MemorySpan;
 use Surface\Contracts\Drawing\NativeHandle;
 use Surface\Contracts\Drawing\Commands\Image;
 use Surface\Contracts\Painting\Shading\ShaderSource;
 use Surface\Contracts\Painting\Shading\VertexLayout;
+use Surface\Contracts\Painting\Shading\IndexFormat;
 
 /**
  * A shader painter that calls no graphics language: every hook keeps what it was handed, and answers
  * a made-up object or number nothing reads through. A shader whose code names a refused word does not
  * compile.
+ *
+ * As made it is a package from before a draw's state, indices and spans: it takes no state and its
+ * library can do none of them. A test switches on what it is about.
  */
 class TestShaderPainter extends ShaderPainter
 {
@@ -25,6 +30,18 @@ class TestShaderPainter extends ShaderPainter
     public bool $bottom_up = false;
 
     public bool $fail_target = false;
+
+    /** whether it reads a draw's depth, cull and winding, as a package that wrote that hook does */
+    public bool $takes_state = false;
+
+    public bool $depth_from_zero = true;
+
+    /** whether its library makes index data, uploads from a span, and writes over what it holds */
+    public bool $makes_indices = false;
+
+    public bool $uploads_spans = false;
+
+    public bool $writes_buffers = false;
 
     /** @var list<string> */
     public array $refused = [];
@@ -121,6 +138,49 @@ class TestShaderPainter extends ShaderPainter
     protected function freeMesh(mixed $mesh): void
     {
         $this->calls[] = ['hook' => 'freeMesh', 'mesh' => $mesh];
+    }
+
+    protected function takesDrawState(): bool
+    {
+        return $this->takes_state;
+    }
+
+    protected function clipSpaceDepthFromZero(): bool
+    {
+        return $this->depth_from_zero;
+    }
+
+    protected function makeMeshFrom(MemorySpan $data, VertexLayout $layout): mixed
+    {
+        $this->calls[] = ['hook' => 'makeMeshFrom', 'data' => $data, 'layout' => $layout];
+
+        return $this->uploads_spans ? (object) ['mesh' => ++$this->made] : null;
+    }
+
+    protected function makeIndices(string|MemorySpan $data, IndexFormat $format): mixed
+    {
+        $this->calls[] = ['hook' => 'makeIndices', 'data' => $data, 'format' => $format];
+
+        return $this->makes_indices ? (object) ['indices' => ++$this->made] : null;
+    }
+
+    protected function freeIndices(mixed $indices): void
+    {
+        $this->calls[] = ['hook' => 'freeIndices', 'indices' => $indices];
+    }
+
+    protected function writeMesh(mixed $mesh, string|MemorySpan $data, int $offset): bool
+    {
+        $this->calls[] = ['hook' => 'writeMesh', 'mesh' => $mesh, 'data' => $data, 'offset' => $offset];
+
+        return $this->writes_buffers;
+    }
+
+    protected function writeIndices(mixed $indices, string|MemorySpan $data, int $offset): bool
+    {
+        $this->calls[] = ['hook' => 'writeIndices', 'indices' => $indices, 'data' => $data, 'offset' => $offset];
+
+        return $this->writes_buffers;
     }
 
     protected function makeMemory(int $width, int $height): ?PixelMemory

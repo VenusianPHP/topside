@@ -19,6 +19,9 @@ sources:
   - id: painter
     resource: src/Surface/Painting/Shading/ShaderPainter.php
     title: ShaderPainter
+  - id: meshes
+    resource: src/Surface/Contracts/Painting/Shading/DrawsMeshes.php
+    title: DrawsMeshes
 ---
 
 # What ships
@@ -57,6 +60,25 @@ A shader with no role is drawn by its owner through `DrawsMeshes`, with a `Verte
 - Every role's shader gets a position in pixels, a point in user space, `PaintBlock` (432 bytes, std140) and one image.
 - A role no set it holds fills, or whose shader did not compile, draws nothing and is logged once.
 
+# A caller's meshes: depth, facing, indices
+
+A shader with no role is drawn through `DrawsMeshes`. As it always was, a draw is made in the order it is asked, every triangle, with no depth. What a caller may now add to a draw, each refused and logged by a painter whose package cannot:[^meshes]
+
+| A caller gives | It does |
+|---|---|
+| a `DrawState`: a `DepthCompare`, whether depth is written, a `CullMode`, a `Winding` | tests and writes depth, and leaves out triangles by the way they face. `Winding` is the order a front-facing triangle's corners run in, in the picture as it is shown |
+| `indices($data, IndexFormat)`, then `draw(..., indices: $indices, first: $n)` | draws `$vertices` indices from `$first`, each naming a record of a mesh that steps by vertex |
+| `mesh(MemorySpan, $layout)`, `indices(MemorySpan, ...)` | uploads from an address by the library; PHP reads none of it |
+| `update($mesh_or_indices, $data, $first)` | writes over records in place; nothing grows. In a frame the open pass is ended and the next draw opens it again without clearing |
+| a `TextureBinding` in a draw's textures | reads that texture with the filter and spread given; one given bare is read smooth and held at its edge |
+
+- `clipSpace()` tells the caller, whose shader does its own transform, whether y runs down and whether depth runs from 0 to 1 or from -1 to 1.
+- **Depth is asked for by the application**: `config.painting.depth` (env `PAINTING_DEPTH`, false). A draw that tests or writes depth while it is off is refused, logged once.
+- **A package says what its library can do** through hooks that answer "cannot" until they are written: `takesDrawState()`, `clipSpaceDepthFromZero()`, `makeMeshFrom()`, `makeIndices()`, `freeIndices()`, `writeMesh()`, `writeIndices()`. No hook that existed changed its signature, so a package made before these paints exactly as it did.
+- A package that takes a draw's state gives its targets depth when `asksForDepth()` on its bridge is true, and clears it to the far value wherever a pass clears colour.
+- `ShaderDraw` carries the state, the index data, its format and the first index, after the fields it had, each defaulting to the draw as it was.
+- Index data is kept and freed as a mesh is: weakly, swept at the next frame once nothing holds it, freed at release.
+
 `Surface\Painting\Testing\RoleShaders::set($language)` answers a plain shader for each role, from GLSL 450 sources in `Testing/Shaders/`, for a package to check the painting scenes with. No provider registers it, and the caller names the language.
 
 `Painting::painter()` hands each set `config.painting.shaders` names to a new painter, whole or lazily; `ConnectPaintingShaders` stops the boot when one is not registered.
@@ -65,3 +87,4 @@ A shader with no role is drawn by its owner through `DrawsMeshes`, with a `Verte
 [^contracts]: Shading contracts
 [^compiling]: ShaderCompiling
 [^painter]: ShaderPainter
+[^meshes]: DrawsMeshes

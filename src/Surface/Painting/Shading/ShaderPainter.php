@@ -10,6 +10,7 @@ use Surface\Drawing\ShaderSurface;
 use Surface\Painting\CommandPainter;
 use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\PixelMemory;
+use Surface\Contracts\Drawing\MemorySpan;
 use Surface\Contracts\Drawing\NativeHandle;
 use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Drawing\SurfaceGeometry;
@@ -30,8 +31,11 @@ use Surface\Contracts\Painting\PaintsMemory;
 use Surface\Contracts\Painting\PaintingStatus;
 use Surface\Contracts\Painting\SecondTargetKind;
 use Surface\Contracts\Painting\Shading\Mesh;
+use Surface\Contracts\Painting\Shading\Indices;
 use Surface\Contracts\Painting\Shading\Texture;
 use Surface\Contracts\Painting\Shading\ShaderSet;
+use Surface\Contracts\Painting\Shading\ClipSpace;
+use Surface\Contracts\Painting\Shading\DrawState;
 use Surface\Contracts\Painting\Shading\ShaderRole;
 use Surface\Contracts\Painting\Shading\VertexStep;
 use Surface\Contracts\Painting\Shading\ShaderStage;
@@ -42,6 +46,8 @@ use Surface\Contracts\Painting\Shading\ShaderSource;
 use Surface\Contracts\Painting\Shading\TakesShaders;
 use Surface\Contracts\Painting\Shading\VertexFormat;
 use Surface\Contracts\Painting\Shading\VertexLayout;
+use Surface\Contracts\Painting\Shading\IndexFormat;
+use Surface\Contracts\Painting\Shading\TextureBinding;
 use Surface\Contracts\Painting\Shading\PaintsSurface;
 use Surface\Contracts\Painting\Shading\VertexAttribute;
 use Surface\Contracts\Painting\StateMachines\PainterReady;
@@ -130,6 +136,12 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
 
     /** @var array<int, array{mesh: WeakReference<ShaderMesh>, native: mixed}> by the mesh's object id */
     private array $meshes = [];
+
+    /** @var array<int, array{indices: WeakReference<ShaderIndices>, native: mixed}> by the index set's object id */
+    private array $index_sets = [];
+
+    /** @var array<string, bool> the refusals of a draw's state logged already */
+    private array $logged_states = [];
 
     /**
      * The layout every role's shader reads: a position in pixels and a point in user space.
@@ -298,9 +310,14 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             $this->freeMesh($kept['native']);
         }
 
+        foreach ($this->index_sets as $kept) {
+            $this->freeIndices($kept['native']);
+        }
+
         $this->programs = [];
         $this->textures = [];
         $this->meshes = [];
+        $this->index_sets = [];
         $this->surface = null;
         $this->given_memory = null;
 
@@ -391,19 +408,26 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         ));
     }
 
-    public function mesh(string $data, VertexLayout $layout): ?Mesh
+    public function mesh(string|MemorySpan $data, VertexLayout $layout): ?Mesh
     {
-        $length = strlen($data);
+        $length = self::lengthOf($data);
         $refusal = match (true) {
             $this->status() === PaintingStatus::UNPREPARED => 'it is not prepared',
             !$layout->fits() => 'an attribute of its layout lies outside its stride',
-            ($length === 0) || (($length % $layout->stride) !== 0) => "its {$length} bytes are not whole records of {$layout->stride}",
+            ($length < 1) || (($length % $layout->stride) !== 0) => "its {$length} bytes are not whole records of {$layout->stride}",
+            ($data instanceof MemorySpan) && ($data->address === 0) => 'its span starts nowhere',
             default => null,
         };
-        $native = is_null($refusal) ? $this->makeMesh($data, $layout) : null;
+        $native = match (true) {
+            !is_null($refusal) => null,
+            $data instanceof MemorySpan => $this->makeMeshFrom($data, $layout),
+            default => $this->makeMesh($data, $layout),
+        };
 
         if (is_null($refusal) && is_null($native)) {
-            $refusal = 'its library could not upload it';
+            $refusal = ($data instanceof MemorySpan)
+                ? 'its library could not upload it from memory'
+                : 'its library could not upload it';
         }
 
         if (!is_null($refusal)) {
@@ -418,6 +442,74 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         return $mesh;
     }
 
+    public function indices(string|MemorySpan $data, IndexFormat $format): ?Indices
+    {
+        $length = self::lengthOf($data);
+        $refusal = match (true) {
+            $this->status() === PaintingStatus::UNPREPARED => 'it is not prepared',
+            ($length < 1) || (($length % $format->bytes()) !== 0) => "its {$length} bytes are not whole indices of {$format->bytes()}",
+            ($data instanceof MemorySpan) && ($data->address === 0) => 'its span starts nowhere',
+            default => null,
+        };
+        $native = is_null($refusal) ? $this->makeIndices($data, $format) : null;
+
+        if (is_null($refusal) && is_null($native)) {
+            $refusal = 'its library made no index data';
+        }
+
+        if (!is_null($refusal)) {
+            $this->bridge->logFailure("Painter [{$this->name}] made no indices: {$refusal}.");
+
+            return null;
+        }
+
+        $indices = new ShaderIndices($native, $format, intdiv($length, $format->bytes()));
+        $this->index_sets[spl_object_id($indices)] = ['indices' => WeakReference::create($indices), 'native' => $native];
+
+        return $indices;
+    }
+
+    public function update(Mesh|Indices $held, string|MemorySpan $data, int $first = 0): bool
+    {
+        $is_mesh = $held instanceof Mesh;
+        $own = $is_mesh
+            ? (($held instanceof ShaderMesh) && isset($this->meshes[spl_object_id($held)]))
+            : (($held instanceof ShaderIndices) && isset($this->index_sets[spl_object_id($held)]));
+        $each = $is_mesh ? $held->layout()->stride : $held->format()->bytes();
+        $length = self::lengthOf($data);
+        $what = $is_mesh ? 'mesh' : 'index set';
+
+        $refusal = match (true) {
+            !$own => "the {$what} is not one it made",
+            ($length < 1) || (($length % $each) !== 0) => "its {$length} bytes are not whole records of {$each}",
+            ($data instanceof MemorySpan) && ($data->address === 0) => 'its span starts nowhere',
+            ($first < 0) || (($first + intdiv($length, $each)) > $held->count()) => "records {$first} to ".($first + intdiv($length, $each))." run past the {$held->count()} it holds",
+            default => null,
+        };
+
+        if (is_null($refusal)) {
+            // A library writes a buffer between passes: the open one is ended, and the next draw opens it again as it was.
+            $this->endPassIfOpen();
+            $written = $is_mesh
+                ? $this->writeMesh($held->native, $data, $first * $each)
+                : $this->writeIndices($held->native, $data, $first * $each);
+            $refusal = $written ? null : "its library could not write the {$what}";
+        }
+
+        if (!is_null($refusal)) {
+            $this->bridge->logFailure("Painter [{$this->name}] did not update a {$what}: {$refusal}.");
+
+            return false;
+        }
+
+        return true;
+    }
+
+    public function clipSpace(): ClipSpace
+    {
+        return new ClipSpace($this->clipSpaceYDown(), $this->clipSpaceDepthFromZero());
+    }
+
     public function draw(
         string $shader,
         ?Mesh $mesh,
@@ -426,28 +518,57 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         string $values = '',
         array $textures = [],
         BlendMode $blend = BlendMode::NORMAL,
+        ?DrawState $state = null,
+        ?Indices $indices = null,
+        int $first = 0,
     ): bool {
         if (!$this->requirePainting('draw')) {
             return false;
         }
 
+        $state ??= new DrawState();
         $program = $this->ownProgram($shader);
         $bound = [];
         $refusal = match (true) {
             is_null($program) => "no set it holds has a loaded shader [{$shader}] with no role",
             !is_null($mesh) && !($mesh instanceof ShaderMesh) => 'the mesh is not one it made',
+            !is_null($indices) && !(($indices instanceof ShaderIndices) && isset($this->index_sets[spl_object_id($indices)])) => 'the indices are not ones it made',
+            !is_null($indices) && is_null($mesh) => 'indices name the records of a mesh, and it was given none',
+            !is_null($indices) && ($mesh->layout()->step === VertexStep::INSTANCE) => 'indices name the records of a mesh that steps by vertex, and this one steps by instance',
+            !is_null($indices) && (($first < 0) || (($first + $vertices) > $indices->count())) => "indices {$first} to ".($first + $vertices)." run past the {$indices->count()} it was given",
+            is_null($indices) && ($first !== 0) => 'a first index was given with no indices',
             default => null,
         };
 
         foreach ($textures as $binding => $texture) {
-            $native = ($texture instanceof Image) ? ($this->resolveImage($texture)['texture'] ?? null)
-                : (($texture instanceof ShaderTexture) ? $texture->native : null);
+            $given = ($texture instanceof TextureBinding) ? $texture->texture : $texture;
+            $native = ($given instanceof Image) ? ($this->resolveImage($given)['texture'] ?? null)
+                : (($given instanceof ShaderTexture) ? $given->native : null);
             $refusal ??= is_null($native) ? "the texture at binding {$binding} is not one it can read" : null;
-            $bound[$binding] = [$native, ImageFilter::BILINEAR, Spread::PAD];
+            $bound[$binding] = ($texture instanceof TextureBinding)
+                ? [$native, $texture->filter, $texture->spread]
+                : [$native, ImageFilter::BILINEAR, Spread::PAD];
         }
 
         if (!is_null($refusal)) {
             $this->bridge->logFailure("Painter [{$this->name}] did not draw with shader [{$shader}]: {$refusal}.");
+
+            return false;
+        }
+
+        // What a draw asks of depth and facing is refused once for each reason, and nothing is drawn.
+        $unmet = match (true) {
+            $state->plain() => null,
+            !$this->takesDrawState() => 'its library reads no depth or facing from a draw',
+            $state->usesDepth() && !$this->bridge->asksForDepth() => 'its targets have no depth: config.painting.depth is off',
+            default => null,
+        };
+
+        if (!is_null($unmet)) {
+            if (!isset($this->logged_states[$unmet])) {
+                $this->logged_states[$unmet] = true;
+                $this->bridge->logFailure("Painter [{$this->name}] did not draw with shader [{$shader}]: {$unmet}.");
+            }
 
             return false;
         }
@@ -464,7 +585,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             $mesh?->layout(),
             ($mesh instanceof ShaderMesh) ? $mesh->native : null,
             '',
-            0,
+            $first,
             $vertices,
             max(1, $instances),
             is_null($mesh) || ($mesh->layout()->step === VertexStep::INSTANCE),
@@ -477,6 +598,12 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             true,
             StencilMode::NONE,
             $scissor,
+            $state->depth,
+            $state->writes_depth,
+            $state->cull,
+            $state->front,
+            ($indices instanceof ShaderIndices) ? $indices->native : null,
+            $indices?->format(),
         ));
 
         return true;
@@ -1006,6 +1133,72 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
 
     abstract protected function freeMesh(mixed $mesh): void;
 
+    /*
+     * What follows a package writes when its library can. Each answers, until it is written, that the
+     * library cannot: a package made before these was added paints exactly as it did.
+     */
+
+    /**
+     * Whether the package's drawMesh() reads a draw's depth compare, depth write, cull mode and winding,
+     * and its targets carry depth when the bridge's asksForDepth() is true: cleared to the far value
+     * wherever a pass clears colour.
+     */
+    protected function takesDrawState(): bool
+    {
+        return false;
+    }
+
+    /**
+     * Whether the package's clip space has depth from 0 at the near plane to 1 at the far; false where
+     * it runs from -1 to 1, as OpenGL's does.
+     */
+    protected function clipSpaceDepthFromZero(): bool
+    {
+        return true;
+    }
+
+    /**
+     * As makeMesh(), from memory the caller owns: the library copies it, and PHP reads none of it.
+     * Null when the package has no way to.
+     */
+    protected function makeMeshFrom(MemorySpan $data, VertexLayout $layout): mixed
+    {
+        return null;
+    }
+
+    /**
+     * Index data the package's drawMesh() draws through; null when the package draws no indexed meshes.
+     */
+    protected function makeIndices(string|MemorySpan $data, IndexFormat $format): mixed
+    {
+        return null;
+    }
+
+    /**
+     * Frees what makeIndices() answered. A package that makes index data writes this with it; one
+     * that reaches here made index data and left it held, which is logged.
+     */
+    protected function freeIndices(mixed $indices): void
+    {
+        $this->bridge->logFailure("Painter [{$this->name}] could not free index data: its package makes it and does not free it.");
+    }
+
+    /**
+     * Writes over a mesh's bytes from $offset on. No pass is open. False when the package cannot.
+     */
+    protected function writeMesh(mixed $mesh, string|MemorySpan $data, int $offset): bool
+    {
+        return false;
+    }
+
+    /**
+     * Writes over an index set's bytes from $offset on. No pass is open. False when the package cannot.
+     */
+    protected function writeIndices(mixed $indices, string|MemorySpan $data, int $offset): bool
+    {
+        return false;
+    }
+
     /**
      * Memory of 32 bits a pixel the package made, for a frame to be copied into.
      */
@@ -1046,6 +1239,11 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
      * @param list<Rect> $areas
      */
     abstract protected function readInto(mixed $target, PixelMemory $memory, array $areas): bool;
+
+    private static function lengthOf(string|MemorySpan $data): int
+    {
+        return ($data instanceof MemorySpan) ? $data->length : strlen($data);
+    }
 
     private function becomeReady(SurfaceGeometry $geometry, mixed $frame, ?PixelMemory $memory): void
     {
@@ -1553,6 +1751,13 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             if (is_null($kept['mesh']->get())) {
                 $this->freeMesh($kept['native']);
                 unset($this->meshes[$id]);
+            }
+        }
+
+        foreach ($this->index_sets as $id => $kept) {
+            if (is_null($kept['indices']->get())) {
+                $this->freeIndices($kept['native']);
+                unset($this->index_sets[$id]);
             }
         }
 

@@ -3,6 +3,7 @@
 namespace Surface\Contracts\Painting\Shading;
 
 use Closure;
+use Surface\Contracts\Drawing\MemorySpan;
 use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Drawing\Commands\Image;
 use Surface\Contracts\Drawing\Commands\BlendMode;
@@ -10,15 +11,34 @@ use Surface\Contracts\Drawing\Commands\BlendMode;
 /**
  * Implemented by painters that draw with a shader of the caller's own: one with no role, whose inputs
  * the caller states. Every call is made between begin() and end(), on the painter where it runs. The
- * caller's shader does its own transform and clipping.
+ * caller's shader does its own transform and clipping, in the space clipSpace() answers.
+ *
+ * A draw with no state, no indices and bare textures is drawn as it always was: in the order the
+ * draws are made, every triangle, with no depth.
  */
 interface DrawsMeshes
 {
     /**
      * Uploads packed data in the caller's layout; null, with the reason logged, when the layout does
-     * not fit its stride or the data is not whole records.
+     * not fit its stride or the data is not whole records. A span is uploaded from its address by the
+     * painter's library, and is the caller's again once this returns.
      */
-    public function mesh(string $data, VertexLayout $layout): ?Mesh;
+    public function mesh(string|MemorySpan $data, VertexLayout $layout): ?Mesh;
+
+    /**
+     * Uploads index data; null, with the reason logged, when it is not whole indices, and for a
+     * painter whose library draws no indexed meshes.
+     */
+    public function indices(string|MemorySpan $data, IndexFormat $format): ?Indices;
+
+    /**
+     * Replaces a mesh's records, or an index set's indices, from $first on. Nothing grows. It may be
+     * called in a frame: the pass that is open is ended, and the next draw opens it again as it was.
+     *
+     * @return bool false, with the reason logged, for something this painter did not make, data that is
+     *              not whole records or runs past the end, and a painter whose library cannot
+     */
+    public function update(Mesh|Indices $held, string|MemorySpan $data, int $first = 0): bool;
 
     /**
      * Draws with a loaded shader that has no role. A mesh that steps by vertex is drawn as $vertices
@@ -26,8 +46,16 @@ interface DrawsMeshes
      * made for each instance and the shader places them by their index.
      *
      * @param string $values the shader's own block of values, packed as the shader lays it out
-     * @param array<int, Image|Texture> $textures by the binding the shader reads each at
-     * @return bool false, with the reason logged, outside a frame and for a shader that is not loaded
+     * With $indices, $vertices of them are drawn from $first, each naming a record of the mesh, which
+     * steps by vertex.
+     *
+     * @param array<int, Image|Texture|TextureBinding> $textures by the binding the shader reads each at;
+     *        one given bare is read smooth and held at its edge
+     * @param DrawState|null $state what the draw does with depth and facing; null is a draw as it always was
+     * @return bool false, with the reason logged, outside a frame; for a shader that is not loaded; for
+     *              a state that uses depth on a target with none, or that the painter's library does
+     *              not read; and for indices with no mesh, a mesh that steps by instance, or a range
+     *              past their end
      */
     public function draw(
         string $shader,
@@ -37,7 +65,15 @@ interface DrawsMeshes
         string $values = '',
         array $textures = [],
         BlendMode $blend = BlendMode::NORMAL,
+        ?DrawState $state = null,
+        ?Indices $indices = null,
+        int $first = 0,
     ): bool;
+
+    /**
+     * The space the painter's library clips in.
+     */
+    public function clipSpace(): ClipSpace;
 
     /**
      * The frame drawn so far, as a texture, for a draw that reads what lies behind it. With areas, in

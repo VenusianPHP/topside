@@ -57,4 +57,17 @@ return [
     |
     */
     'shaders' => [],
+
+    /*
+    |----------------------------------------------------------------------
+    | Depth
+    |----------------------------------------------------------------------
+    |
+    | Whether the targets of a painter that draws with shaders carry depth,
+    | for an application whose own shaders draw surfaces that hide one
+    | another. Off, a painter's targets are as they always were, and a
+    | draw that asks for a depth test is refused.
+    |
+    */
+    'depth' => (bool) env('PAINTING_DEPTH', false),
 ];
