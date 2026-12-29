@@ -24,7 +24,8 @@ The Venusian visual output framework at 0.12.3: windowing, drawing surfaces, com
 # Drawing
 
 * [Drawing surface](drawing/surface.md) - DrawingSurface and SurfaceHost, geometry and backing, pixel and shader kinds, generation.
-* [Command buffer](drawing/command-buffer.md) - The fifteen commands recorded as a flat list, finished once, played onto any receiver.
+* [Frame pacing](pacing/frames.md) - A frame source says when to draw; the timer driver, the limit, and a manager with no default.
+* [Command buffer](drawing/command-buffer.md) - The fifteen commands, and the drawer command, recorded as a flat list, finished once, played onto any receiver.
 
 # Displays
 

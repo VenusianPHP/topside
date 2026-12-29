@@ -72,7 +72,7 @@ A shader with no role is drawn through `DrawsMeshes`. As it always was, a draw i
 | `update($mesh_or_indices, $data, $first)` | writes over records in place; nothing grows. In a frame the open pass is ended and the next draw opens it again without clearing |
 | a `TextureBinding` in a draw's textures | reads that texture with the filter and spread given; one given bare is read smooth and held at its edge |
 
-- `clipSpace()` tells the caller, whose shader does its own transform, whether y runs down and whether depth runs from 0 to 1 or from -1 to 1.
+- `clipSpace()` tells the caller, whose shader does its own transform, whether y runs down and whether depth runs from 0 to 1 or from -1 to 1. The depth answer is for a shader written by hand in the library's language: a portable shader writes 0 to 1 for every library, and its compiler maps that.
 - **Depth is asked for by the application**: `config.painting.depth` (env `PAINTING_DEPTH`, false). A draw that tests or writes depth while it is off is refused, logged once.
 - **A package says what its library can do** through hooks that answer "cannot" until they are written: `takesDrawState()`, `clipSpaceDepthFromZero()`, `makeMeshFrom()`, `makeIndices()`, `freeIndices()`, `writeMesh()`, `writeIndices()`. No hook that existed changed its signature, so a package made before these paints exactly as it did.
 - A package that takes a draw's state gives its targets depth when `asksForDepth()` on its bridge is true, and clears it to the far value wherever a pass clears colour.
@@ -88,3 +88,43 @@ A shader with no role is drawn through `DrawsMeshes`. As it always was, a draw i
 [^compiling]: ShaderCompiling
 [^painter]: ShaderPainter
 [^meshes]: DrawsMeshes
+
+# A caller's targets: size, colours, depth, samples
+
+`offscreen($width, $height)` makes a target shaped like the frame. `target(TargetShape)` makes one of the caller's own shape. Its shape owes nothing to the frame's, so, like a mesh, it is kept until the painter is released: preparing the painter again, for a window that was resized or moved to another display, leaves it as it is. A frame-shaped `offscreen()` and the capture are let go when the painter's own target is remade.
+
+| `TargetShape` | Says | Default |
+|---|---|---|
+| `width`, `height` | its size in pixels | |
+| `colors` | a `TextureFormat` for each colour a draw writes: `BGRA_8` premultiplied as the frame is, `RGBA_16_FLOAT` keeping values past 1 and below 0, `R_8` one channel | one `BGRA_8` |
+| `depth` | whether it has depth, whatever `painting.depth` says of the frame | false |
+| `reads_depth` | whether a later draw reads that depth as a texture | false |
+| `samples` | 1 or 4 | 4 |
+
+- **`Target`** answers `color($index)` and `depth()`, each a `Texture` a later draw binds. A fragment shader's output at location N is written to colour N, and a draw's blend applies to every colour it writes.
+- **`into($target, $draw, $keeps)`** takes a `Target` as it takes an offscreen's texture. It clears the target as it enters; with `$keeps` the pass loads what the target holds, so a target is drawn into again and added to.
+- **Refused, logged, answered null:** a size below one or past what the library holds; no colour, something that is no format, or more colours than the library writes in a pass; samples other than 1 or 4; more than one colour, or depth that is read, with four samples; depth that is read without depth; a package whose library makes no such target.
+- **Refused in a draw:** a depth test or write into a target without depth; a texture of the target being drawn into; a texture the painter no longer holds: an offscreen or a capture from before the painter was prepared again, and anything after it is released.
+- **`capture()`** is of the frame and answers null while draws go into a target of the caller's own.
+- **A package** answers `targetLimits()`, the largest side and the most colours its library reports, and writes `makeShapedTarget()`, `freeShapedTarget()`, `shapedTargetColor()` and `shapedTargetDepth()`. Each has a default that refuses, so a package from before this paints as it did. `beginPass()` is handed the target the package made, and the package draws into it with pipelines made for its formats and samples. Every such target carries a stencil, so the drawing commands fill paths in it.
+
+# Showing a whole frame
+
+A frame on a surface ends by closing its last pass and calling `show()`, which a package answers by copying the finished picture onto the surface. A package may instead finish a whole frame straight onto the surface:
+
+- **`finishOnSurface($target): bool`** is asked when the frame was begun whole, the painter is on a surface, and the frame's last pass is still open on the frame's target. True means the package ended that pass by resolving its samples into the surface's own picture and showed it. False leaves the pass open and untouched; the base closes it and calls `show()`, which is also what a package that does not write the hook gets.
+- **`endsOnSurface(): bool`** is for a library that must be told where a pass resolves as the pass is opened. Inside `beginPass()` it says whether the pass being opened is on the frame's target, in a whole frame, on a surface, and so may be the one the package is asked to finish.
+- **The target keeps its samples,** so a later frame of changed rectangles draws over what was there. A frame of changed rectangles, a frame in memory, and a frame whose last pass was on another target end as they always did.
+
+# Whether a shown frame waits for the display
+
+`PresentSync` has three ways: `SYNCED`, a shown frame waits for the display's next refresh; `IMMEDIATE`, it is shown at once and may tear; `LATEST`, it does not tear and the newest takes the place of one still waiting.
+
+- **A shader painter is a `SyncsFrames`:** `sync()` and `setSync($sync)`. It is apart from `PaintsSurface`, which a painter outside this base implements as it stands.
+- **Synced is what every library shows unasked,** so with `config.painting.sync` at its default nothing is asked of a package.
+- **`config.painting.sync`** (env `PAINTING_SYNC`) is asked for the first time a painter is prepared on a surface. A way the library or the surface has not keeps synced and is logged.
+- **A package answers `applySync($sync)`**, false from one that does not write it. It is asked again each time the painter's target is made on a surface, since what it set may have been made anew.
+- **A painter in memory has no sync.**
+- **`RoutedPainter::syncing($sync)`** answers a promise and never waits. The worker's twin is `syncing()`, and the painting side's message is `sync`.
+- **`RoutedPainter::sync()`** is the way the painting side last said its painter shows frames: its answers to a prepare on a surface and to `sync` both carry it, and the worker keeps it as `shows($name)`. So a way config asked of the painter, which the loop never asked for, is read here too.
+

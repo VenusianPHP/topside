@@ -22,4 +22,5 @@ enum Command: int
     case PAINT = 12;
     case MASK = 13;
     case DRAW_BUFFER = 14;
+    case DRAW_WITH = 15;
 }

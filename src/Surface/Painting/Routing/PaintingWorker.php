@@ -12,6 +12,7 @@ use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Painting\PaintingFrameResult;
 use Surface\Contracts\Painting\Shading\ShaderSet;
+use Surface\Contracts\Painting\Shading\PresentSync;
 
 /**
  * Where a painter runs: inline, in a worker process, or on a thread. A worker owns its painters and
@@ -104,6 +105,30 @@ interface PaintingWorker
      * @return Promise<bool> true once the painter's target is let go
      */
     public function releasing(string $name): Promise;
+
+    /**
+     * Hands a message to the drawer of that name where the painter runs, outside a frame, without
+     * waiting. It is answered in the order it was asked, after every frame sent before it.
+     *
+     * @return Promise<string> the drawer's answer; rejected with a PaintingException when no drawer
+     *                         has that name there, the drawer threw, or the painting side was lost
+     */
+    public function telling(string $name, string $drawer, string $message): Promise;
+
+    /**
+     * Asks the painter, where it runs, to show its frames on its surface that way, without waiting.
+     *
+     * @return Promise<bool> false when the painter is not on a surface, or its library or its surface
+     *                       has not that way, and when the painting side was lost
+     */
+    public function syncing(string $name, PresentSync $sync): Promise;
+
+    /**
+     * How the painter shows a frame on its surface, as the painting side last said: in its answer to
+     * a prepare on a surface, where config's way is asked for, and in its answer to syncing(). Synced
+     * until it has said.
+     */
+    public function shows(string $name): PresentSync;
 
     /**
      * How many recorded objects the painting side holds for frames still to come.

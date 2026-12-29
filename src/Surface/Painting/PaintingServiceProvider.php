@@ -39,5 +39,28 @@ class PaintingServiceProvider extends ServiceProvider
             ShaderCompilerManager::class,
             fn(FrameworkCore $app) => new ShaderCompilerManager($app),
         );
+
+        $this->app->registerSingleton(
+            PaintingDrawerRepository::class,
+            fn() => new PaintingDrawerRepository(),
+        );
+
+        $this->registerDrawerProviders();
+    }
+
+    /**
+     * Registers the provider config.painting.drawers names for each drawer, so the one entry puts
+     * the drawer on every side a painter may run on: here, and on a painting thread or worker
+     * process, which registers this provider as it boots.
+     */
+    protected function registerDrawerProviders(): void
+    {
+        $named = $this->app->has('config') ? ($this->app['config']['painting.drawers'] ?? []) : [];
+
+        foreach (is_array($named) ? $named : [] as $provider) {
+            if (is_string($provider) && class_exists($provider)) {
+                $this->app->register($provider);
+            }
+        }
     }
 }

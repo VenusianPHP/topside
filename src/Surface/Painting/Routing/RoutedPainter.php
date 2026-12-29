@@ -3,6 +3,7 @@
 namespace Surface\Painting\Routing;
 
 use Closure;
+use Throwable;
 use Surface\Muxing\Muxing;
 use Surface\Drawing\CommandBuffer;
 use Surface\Drawing\ShaderSurface;
@@ -13,11 +14,15 @@ use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Drawing\SurfaceGeometry;
 use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Painting\PaintsMemory;
+use Surface\Contracts\Painting\ReadiesSurfaces;
+use Surface\Contracts\Drawing\NativeHandle;
 use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Painting\PaintingFrameResult;
+use Surface\Contracts\Painting\Exceptions\PaintingException;
 use Surface\Contracts\Painting\Shading\PaintsSurface;
 use Surface\Contracts\Painting\Shading\ShaderSet;
 use Voyager\Contracts\IOPools\Loop as LoopInterface;
+use Surface\Contracts\Painting\Shading\PresentSync;
 
 /**
  * A painter pinned to one PaintingWorker. At most one frame is in flight and one waits behind it: a
@@ -33,12 +38,24 @@ use Voyager\Contracts\IOPools\Loop as LoopInterface;
  * release() wait for the painting side, for a caller with no loop running. preparing(),
  * preparingOn(), takingShaders() and releasing() do not: each answers a promise, and what is asked
  * is answered in the order it was asked, so a frame submitted after one of them is painted after it.
+ *
+ * Before a prepare on a surface is sent, the library's bridge on this side readies the surface: what
+ * the painter draws on is made and joined to the window here, on the thread that owns the window,
+ * and the painter is handed the result. It is taken out again once the painter no longer draws on it.
+ *
+ * tell() hands a message to a drawer where the painter runs and answers a promise. It keeps its
+ * place among the frames: told while a frame is in flight, it is sent once that frame is back, and
+ * told after a frame that waits, it is sent once that frame, or the newer one that took its place,
+ * is back.
  */
 class RoutedPainter implements PaintsMemory, PaintsSurface
 {
     private ?PixelMemory $memory = null;
 
     private ?DrawingSurface $surface = null;
+
+    /** What the bridge readied on this side for the surface the painter is prepared on. */
+    private ?NativeHandle $readied = null;
 
     /** The surface's generation when the painter was last prepared on it. */
     private int $generation = 0;
@@ -57,10 +74,17 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
     /** @var array{buffer: CommandBuffer, changed: list<Rect>, promise: Promise}|null */
     private ?array $waiting = null;
 
+    /** @var list<array{drawer: string, message: string, promise: Promise}> told while a frame was in flight: sent once it is back */
+    private array $told_ahead = [];
+
+    /** @var list<array{drawer: string, message: string, promise: Promise}> told after the frame that waits: sent once that one is back */
+    private array $told_behind = [];
+
     public function __construct(
         public readonly string $name,
         private readonly PaintingWorker $worker,
         private readonly LoopInterface $loop,
+        private readonly ?ReadiesSurfaces $surfaces = null,
     ) {
         $this->worker->attaching($this->name);
     }
@@ -147,6 +171,7 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
         $this->surface = null;
         $this->geometry = new SurfaceGeometry($geometry->width, $geometry->height, $geometry->scale, $format, $geometry->rotation);
         $this->repainted = [];
+        $this->drawsOn(null);
 
         return true;
     }
@@ -167,8 +192,11 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
         }
 
         $api = ($surface instanceof ShaderSurface) ? $surface->api : null;
+        $readied = $this->ready($handle, $geometry);
 
-        if (!$this->worker->prepareOn($this->name, $geometry, $handle, $api)) {
+        if (!$this->worker->prepareOn($this->name, $geometry, $readied, $api)) {
+            $this->unready($readied);
+
             return false;
         }
 
@@ -177,6 +205,7 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
         $this->generation = $surface->generation();
         $this->geometry = $geometry;
         $this->repainted = [];
+        $this->drawsOn($readied);
 
         return true;
     }
@@ -211,6 +240,7 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
                 $this->surface = null;
                 $this->geometry = new SurfaceGeometry($geometry->width, $geometry->height, $geometry->scale, $format, $geometry->rotation);
                 $this->repainted = [];
+                $this->drawsOn(null);
 
                 return true;
             });
@@ -234,11 +264,15 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
 
         $api = ($surface instanceof ShaderSurface) ? $surface->api : null;
         $generation = $surface->generation();
+        // Readied here and now, on the thread that owns the window, before the prepare is sent.
+        $readied = $this->ready($handle, $geometry);
 
         return $this->worker
-            ->preparingOn($this->name, $geometry, $handle, $api)
-            ->then(function (bool $prepared) use ($surface, $geometry, $generation): bool {
+            ->preparingOn($this->name, $geometry, $readied, $api)
+            ->then(function (bool $prepared) use ($surface, $geometry, $generation, $readied): bool {
                 if (!$prepared) {
+                    $this->unready($readied);
+
                     return false;
                 }
 
@@ -247,6 +281,7 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
                 $this->generation = $generation;
                 $this->geometry = $geometry;
                 $this->repainted = [];
+                $this->drawsOn($readied);
 
                 return true;
             });
@@ -293,6 +328,51 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
         return $frame['promise'];
     }
 
+    /**
+     * Hands a message to the drawer of that name where the painter runs, outside a frame. Nothing
+     * waits here: the promise settles with the drawer's answer.
+     *
+     * @return Promise<string> rejected with a PaintingException when no drawer has that name where the
+     *                         painter runs, the drawer threw, the painting side was lost, or the
+     *                         painter was released before the message was sent
+     */
+    public function tell(string $drawer, string $message): Promise
+    {
+        if (is_null($this->in_flight)) {
+            return $this->worker->telling($this->name, $drawer, $message);
+        }
+
+        $told = ['drawer' => $drawer, 'message' => $message, 'promise' => $this->loop->promise()];
+
+        if (is_null($this->waiting)) {
+            $this->told_ahead[] = $told;
+        } else {
+            $this->told_behind[] = $told;
+        }
+
+        return $told['promise'];
+    }
+
+    /**
+     * How the painter shows a frame on its surface, as it last said: when it was prepared there,
+     * where config's way is asked of it, and when it answered syncing().
+     */
+    public function sync(): PresentSync
+    {
+        return $this->worker->shows($this->name);
+    }
+
+    /**
+     * Asks the painter, where it runs, to show its frames that way. Nothing waits here.
+     *
+     * @return Promise<bool> false when the painter is not on a surface, or its library or its surface
+     *                       has not that way; the painter then keeps the way it had
+     */
+    public function syncing(PresentSync $sync): Promise
+    {
+        return $this->worker->syncing($this->name, $sync);
+    }
+
     public function inFlight(): bool
     {
         return !is_null($this->in_flight);
@@ -306,11 +386,13 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
     public function release(): static
     {
         $this->drop();
+        $this->untold();
         $this->worker->release($this->name);
         $this->memory = null;
         $this->surface = null;
         $this->geometry = null;
         $this->repainted = [];
+        $this->drawsOn(null);
 
         return $this;
     }
@@ -324,13 +406,54 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
     public function releasing(): Promise
     {
         $this->drop();
+        $this->untold();
         $released = $this->worker->releasing($this->name);
         $this->memory = null;
         $this->surface = null;
         $this->geometry = null;
         $this->repainted = [];
+        $readied = $this->readied;
+        $this->readied = null;
 
-        return $released;
+        // What was readied for the painter is taken out once the painter has let its target go.
+        return is_null($readied) ? $released : $released->then(function (bool $done) use ($readied): bool {
+            $this->unready($readied);
+
+            return $done;
+        });
+    }
+
+    /**
+     * What the painter is to be handed for the surface's handle: what the bridge on this side made
+     * and joined to the window, or the handle itself where the library makes nothing here.
+     */
+    private function ready(NativeHandle $handle, SurfaceGeometry $geometry): NativeHandle
+    {
+        return is_null($this->surfaces) ? $handle : $this->surfaces->readySurface($handle, $geometry);
+    }
+
+    /**
+     * Takes out what was readied, unless the painter still draws on it.
+     */
+    private function unready(NativeHandle $readied): void
+    {
+        if (!is_null($this->surfaces) && ($readied != $this->readied)) {
+            $this->surfaces->leaveSurface($readied);
+        }
+    }
+
+    /**
+     * The painter now draws on what was readied, or on no surface: what it drew on before is taken out
+     * when it is another.
+     */
+    private function drawsOn(?NativeHandle $readied): void
+    {
+        $before = $this->readied;
+        $this->readied = $readied;
+
+        if (!is_null($before)) {
+            $this->unready($before);
+        }
     }
 
     /**
@@ -397,13 +520,52 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
             ($this->painted)($result);
         }
 
+        // What was told while this frame was in flight goes now, ahead of the frame that waited.
+        $told = $this->told_ahead;
+        $this->told_ahead = [];
+
+        foreach ($told as $one) {
+            $this->pass($one);
+        }
+
         if (!is_null($this->waiting)) {
             $next = $this->waiting;
             $this->waiting = null;
+            $this->told_ahead = $this->told_behind;
+            $this->told_behind = [];
             $this->send($next);
         }
 
         $frame['promise']->resolve($result);
+    }
+
+    /**
+     * Sends a held message to its drawer and settles its promise as the worker's is settled.
+     *
+     * @param array{drawer: string, message: string, promise: Promise} $told
+     */
+    private function pass(array $told): void
+    {
+        $this->worker->telling($this->name, $told['drawer'], $told['message'])->then(
+            fn(string $answer) => $told['promise']->resolve($answer),
+            fn(Throwable $refused) => $told['promise']->reject($refused),
+        );
+    }
+
+    /**
+     * Rejects every message still held: its painter is released before it could be sent.
+     */
+    private function untold(): void
+    {
+        $held = [...$this->told_ahead, ...$this->told_behind];
+        $this->told_ahead = [];
+        $this->told_behind = [];
+
+        foreach ($held as $told) {
+            $told['promise']->reject(new PaintingException(
+                "Painter [{$this->name}] was released before drawer [{$told['drawer']}] was told.",
+            ));
+        }
     }
 
     private function drop(): void
@@ -411,6 +573,9 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
         if (!is_null($this->waiting)) {
             $dropped = $this->waiting;
             $this->waiting = null;
+            // What was told after the dropped frame is now ahead of whatever frame comes next.
+            $this->told_ahead = [...$this->told_ahead, ...$this->told_behind];
+            $this->told_behind = [];
             $dropped['promise']->resolve(PaintingFrameResult::droppedFrame());
         }
     }

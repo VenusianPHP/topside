@@ -10,6 +10,8 @@ use Surface\Toolkits\ToolkitLibraryConnectionBridge;
 use Surface\Toolkits\Views\Component;
 use Surface\Contracts\Toolkits\Menus\NativeMenuBar;
 use Surface\Contracts\Toolkits\Menus\StandardKind;
+use Surface\Contracts\Windowing\WindowMode;
+use Surface\Contracts\Windowing\ChangesWindowMode;
 use Surface\Contracts\Toolkits\Exceptions\MenuException;
 use Surface\Toolkits\UI\TKPrimitive as Primitive;
 use Surface\Contracts\Toolkits\UI\TKPrimitive;
@@ -438,6 +440,15 @@ class MenuCoordinator
 
         if ($node instanceof About && isset($this->windows[$window ?? ''])) {
             $this->bridge->api()->showAboutPanel($this->windows[$window]['kit']->window(), $node->name, $node->version);
+        }
+
+        // The standard full screen item takes its window into the library's full screen, and back out of it.
+        if (($node instanceof StandardItem) && ($node->standard === StandardKind::FULLSCREEN) && isset($this->windows[$window ?? ''])) {
+            $native = $this->windows[$window]['kit']->window();
+
+            if ($native instanceof ChangesWindowMode) {
+                $native->setMode(($native->mode() === WindowMode::FULL_SCREEN) ? WindowMode::WINDOWED : WindowMode::FULL_SCREEN);
+            }
         }
 
         return match (true) {

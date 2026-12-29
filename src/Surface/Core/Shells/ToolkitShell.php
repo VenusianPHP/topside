@@ -70,6 +70,7 @@ class ToolkitShell extends WindowedShell
                 $this->app->make(Navigator::class)->attach($kit);
                 // Keys and the pointer are seen beside the widgets, which still get every one.
                 Input::watch($window);
+                $this->askConfiguredMode($window, $configured);
             }
             else
             {

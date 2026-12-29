@@ -70,4 +70,32 @@ return [
     |
     */
     'depth' => (bool) env('PAINTING_DEPTH', false),
+
+    /*
+    |----------------------------------------------------------------------
+    | Sync
+    |----------------------------------------------------------------------
+    |
+    | Whether a frame a painter shows on a surface waits for the display:
+    | synced, as every painter shows its frames unasked; immediate, shown
+    | at once, which may tear; or latest, which does not tear and lets the
+    | newest frame take the place of one still waiting. It is asked of a
+    | painter the first time it is prepared on a surface. A library or a
+    | surface that has not the way keeps synced and says so in the log.
+    |
+    */
+    'sync' => env('PAINTING_SYNC', 'synced'),
+
+    /*
+    |----------------------------------------------------------------------
+    | Drawers
+    |----------------------------------------------------------------------
+    |
+    | A package's own drawing, made where a painter runs: each drawer's
+    | name, and the service provider that registers it. The provider is
+    | registered here and again on a painting thread or worker process, so
+    | a recording's drawWith() finds the drawer wherever its painter is.
+    |
+    */
+    'drawers' => [],
 ];

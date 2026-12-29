@@ -65,6 +65,11 @@ return [
         'resizable' => true,
         'appearance' => 'system',
         'quit_on_close' => true,
+
+        // windowed, borderless (no border, covering one display) or full-screen (the library's own),
+        // asked for once the window is open; and the display to be on, by its id or its name.
+        'mode' => env('UI_TOOLKITS_WINDOW_MODE', 'windowed'),
+        'display' => env('UI_TOOLKITS_WINDOW_DISPLAY'),
     ],
 
     /*

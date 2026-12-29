@@ -17,6 +17,7 @@ use Surface\Input\InputServiceProvider;
 use Surface\Images\ImagesServiceProvider;
 use Surface\Media\MediaServiceProvider;
 use Surface\Muxing\MuxingServiceProvider;
+use Surface\Pacing\PacingServiceProvider;
 use Surface\Painting\PaintingServiceProvider;
 use Surface\Toolkits\ToolkitsServiceProvider;
 use Surface\Windowing\WindowingServiceProvider;
@@ -31,6 +32,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
         'input' => 'input',
         'media' => 'media',
         'muxing' => 'muxing',
+        'pacing' => 'pacing',
         'painting' => 'painting',
         'windowing' => 'windowing',
         'ui-toolkits' => 'ui-toolkits',
@@ -44,6 +46,7 @@ class TopsideServiceProvider extends AggregateServiceProvider
         InputServiceProvider::class,
         MediaServiceProvider::class,
         MuxingServiceProvider::class,
+        PacingServiceProvider::class,
         PaintingServiceProvider::class,
         ToolkitsServiceProvider::class,
         WindowingServiceProvider::class,

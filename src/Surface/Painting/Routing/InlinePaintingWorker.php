@@ -17,6 +17,10 @@ use Surface\Contracts\Painting\PaintingFrameResult;
 use Surface\Contracts\Painting\Shading\ShaderSet;
 use Surface\Contracts\Painting\Shading\TakesShaders;
 use Voyager\Contracts\IOPools\Loop as LoopInterface;
+use Surface\Contracts\Painting\TellsDrawers;
+use Surface\Contracts\Painting\Exceptions\PaintingException;
+use Surface\Contracts\Painting\Shading\PresentSync;
+use Surface\Contracts\Painting\Shading\SyncsFrames;
 
 /**
  * Runs the bridge and its painters in the calling process. A frame is painted on the spot and its
@@ -146,6 +150,38 @@ class InlinePaintingWorker implements PaintingWorker
         $this->release($name);
 
         return $this->settled(true);
+    }
+
+    public function telling(string $name, string $drawer, string $message): Promise
+    {
+        $promise = $this->loop->promise();
+        $painter = $this->bridge->painter($name);
+
+        try {
+            if (!($painter instanceof TellsDrawers)) {
+                throw new PaintingException(is_null($painter) ? "There is no painter [{$name}]." : "Painter [{$name}] tells no drawers.");
+            }
+
+            $promise->resolve($painter->tell($drawer, $message));
+        } catch (Throwable $thrown) {
+            $promise->reject(($thrown instanceof PaintingException) ? $thrown : new PaintingException($thrown::class.': '.$thrown->getMessage(), 0, $thrown));
+        }
+
+        return $promise;
+    }
+
+    public function syncing(string $name, PresentSync $sync): Promise
+    {
+        $painter = $this->bridge->painter($name);
+
+        return $this->settled(($painter instanceof SyncsFrames) && $painter->setSync($sync));
+    }
+
+    public function shows(string $name): PresentSync
+    {
+        $painter = $this->bridge->painter($name);
+
+        return ($painter instanceof SyncsFrames) ? $painter->sync() : PresentSync::SYNCED;
     }
 
     public function heldObjects(): int

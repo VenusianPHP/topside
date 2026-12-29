@@ -31,6 +31,9 @@ use Surface\Contracts\Toolkits\Mail\Windows\WindowCloseRequested;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowFocused;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowFocusLost;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowMoved;
+use Surface\Contracts\Toolkits\Mail\Windows\WindowModeChanged;
+use Surface\Contracts\Windowing\WindowMode;
+use Surface\Contracts\Windowing\ChangesWindowMode;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowResized;
 use Surface\Contracts\Windowing\Appearance;
 use Surface\Contracts\Windowing\MixedFunctionWindow;
@@ -96,6 +99,14 @@ class Kit implements WindowKit
                 $this->postLatest("window.moved.{$this->name()}", new WindowMoved($this->name(), $place->x, $place->y));
             }
         });
+
+        if ($this->window instanceof ChangesWindowMode) {
+            $this->window->onModeChanged(function (WindowMode $mode): void {
+                if ($this->attached) {
+                    $this->post(new WindowModeChanged($this->name(), $mode));
+                }
+            });
+        }
         $this->window->onCloseRequested(function (): void {
             if (!$this->attached) {
                 return;

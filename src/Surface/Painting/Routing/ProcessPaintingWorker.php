@@ -20,6 +20,8 @@ use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Painting\PaintingFrameResult;
 use Surface\Contracts\Painting\Shading\ShaderSet;
 use Voyager\Contracts\IOPools\Loop as LoopInterface;
+use Surface\Contracts\Painting\Exceptions\PaintingException;
+use Surface\Contracts\Painting\Shading\PresentSync;
 
 /**
  * Runs a painting library in a child PHP process that paints into POSIX shared memory.
@@ -315,6 +317,43 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
         };
 
         return $this->later(['cmd' => 'release', 'name' => $name], fn(array $reply) => $unmap(), $unmap);
+    }
+
+    public function telling(string $name, string $drawer, string $message): Promise
+    {
+        $this->attaching($name);
+
+        return $this->later(
+            ['cmd' => 'drawer', 'name' => $name, 'drawer' => $drawer, 'message' => $message],
+            fn(array $reply) => $reply,
+            fn() => ['ok' => false, 'error' => "Drawer [{$drawer}] was not told: the painting process is gone."],
+        )->then(function (array $reply) use ($drawer): string {
+            if (!($reply['ok'] ?? false)) {
+                throw new PaintingException((string) ($reply['error'] ?? "Drawer [{$drawer}] was not told."));
+            }
+
+            return (string) ($reply['answer'] ?? '');
+        });
+    }
+
+    public function syncing(string $name, PresentSync $sync): Promise
+    {
+        $this->attaching($name);
+
+        return $this->later(
+            ['cmd' => 'sync', 'name' => $name, 'sync' => $sync->value],
+            fn(array $reply) => (bool) ($reply['ok'] ?? false),
+            fn() => false,
+        );
+    }
+
+    /**
+     * A painter in a worker process is never on a surface, so it shows nothing and is never asked
+     * for another way.
+     */
+    public function shows(string $name): PresentSync
+    {
+        return PresentSync::SYNCED;
     }
 
     public function heldObjects(): int

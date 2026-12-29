@@ -26,6 +26,9 @@ use Surface\Contracts\Painting\Shading\TakesShaders;
 use Surface\Contracts\Drawing\Commands\FontSource;
 use Surface\Painting\PaintingServiceProvider;
 use Surface\Painting\PaintingLibraryConnectionBridge;
+use Surface\Contracts\Painting\TellsDrawers;
+use Surface\Contracts\Painting\Shading\PresentSync;
+use Surface\Contracts\Painting\Shading\SyncsFrames;
 
 /**
  * The painting side of a thread or a worker process: it holds the bridge and its painters and
@@ -86,7 +89,8 @@ final class PaintingWorkerHost
         $app->registerInstance('config', new Repository($config));
         $compilers = $config['painting']['compilers'] ?? [];
 
-        if (!empty($compilers)) {
+        // The Painting component's provider also registers the provider of each drawer config.painting.drawers names.
+        if (!empty($compilers) || !empty($config['painting']['drawers'] ?? [])) {
             $app->register(PaintingServiceProvider::class);
 
             foreach ($compilers as $compiler) {
@@ -127,6 +131,8 @@ final class PaintingWorkerHost
                 'prepareOn' => $this->prepareOn($message),
                 'shaders' => $this->shaders($message),
                 'render' => $this->render($message),
+                'drawer' => $this->tell($message),
+                'sync' => $this->sync($message),
                 'release' => $this->release($message['name']),
                 'held' => ['ok' => true, 'held' => $this->packer->receivedCount()],
                 'shutdown' => $this->shutdown(),
@@ -242,7 +248,7 @@ final class PaintingWorkerHost
         $handle = new NativeHandle($kind, (int) $message['address'], (int) $message['display']);
         $ok = $this->surfaces->prepare($name, $geometry, $handle, $message['api'] ?? null);
 
-        return ['ok' => $ok, 'error' => $ok ? null : "Painter [{$name}] did not prepare on the surface."];
+        return ['ok' => $ok, 'sync' => $this->shows($name), 'error' => $ok ? null : "Painter [{$name}] did not prepare on the surface."];
     }
 
     /**
@@ -286,6 +292,49 @@ final class PaintingWorkerHost
             : [];
 
         return ['ok' => $ok, 'repainted' => $repainted, 'error' => $ok ? null : "Painter [{$name}] did not paint the frame."];
+    }
+
+    /**
+     * @param array<string, mixed> $message
+     * @return array<string, mixed>
+     */
+    private function sync(array $message): array
+    {
+        $painter = $this->bridge->painter($message['name']);
+        $sync = PresentSync::tryFrom((string) $message['sync']);
+
+        return [
+            'ok' => ($painter instanceof SyncsFrames) && !is_null($sync) && $painter->setSync($sync),
+            'sync' => $this->shows($message['name']),
+        ];
+    }
+
+    /**
+     * How a painter shows its frames now, by its way's name; null for a painter that has no sync.
+     */
+    private function shows(string $name): ?string
+    {
+        $painter = $this->bridge->painter($name);
+
+        return ($painter instanceof SyncsFrames) ? $painter->sync()->value : null;
+    }
+
+    /**
+     * A throw from the drawer is answered as a refusal by handle(), with what was thrown.
+     *
+     * @param array<string, mixed> $message
+     * @return array<string, mixed>
+     */
+    private function tell(array $message): array
+    {
+        $name = $message['name'];
+        $painter = $this->bridge->painter($name);
+
+        if (!($painter instanceof TellsDrawers)) {
+            return ['ok' => false, 'error' => is_null($painter) ? "There is no painter [{$name}]." : "Painter [{$name}] tells no drawers."];
+        }
+
+        return ['ok' => true, 'answer' => $painter->tell($message['drawer'], $message['message'])];
     }
 
     /**

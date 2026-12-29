@@ -17,6 +17,7 @@ use Surface\Drawing\CommandBuffer;
 use Surface\Painting\Testing\SceneImages;
 use Surface\Painting\Testing\WatchedScript;
 use Surface\Painting\Testing\PaintingScenes;
+use Surface\Painting\PaintingServiceProvider;
 use Surface\Painting\Routing\PaintingRouter;
 use Surface\Painting\Routing\ProcessPaintingWorker;
 use Surface\Contracts\Drawing\PixelFormat;
@@ -27,6 +28,8 @@ use Voyager\IOPools\Waiter\StreamSelectWaiterBackend;
 use Voyager\IOPools\PromiseEngines\GuzzlePromiseEngine;
 use Venusian\Topside\Tests\Fixtures\RecordingLog;
 use Venusian\Topside\Tests\Fixtures\Painting\RoutingProbeBridge;
+use Venusian\Topside\Tests\Fixtures\Painting\ProbeDrawerProvider;
+use Voyager\Contracts\IOPools\Promise;
 
 // The suite's own autoloader, which threads and worker processes this script starts boot from too.
 $autoload = dirname(__DIR__, 3).'/autoload.php';
@@ -36,12 +39,19 @@ require $autoload;
 $route = PaintingRoute::from($route_name);
 
 $app = new RenderedInstance(dirname(__DIR__, 4));
+// The drawer scenarios name the probe drawer's provider, as an application's config would: every other scenario names none.
+$drawers = str_starts_with($scenario, 'drawer') ? ['probe' => ProbeDrawerProvider::class] : [];
+
 $app->registerInstance('config', new Repository([
-    'painting' => ['libraries' => []],
+    'painting' => ['libraries' => [], 'drawers' => $drawers],
     'io-pools' => ['pool_workers' => ['threads' => ['max_workers' => 1], 'process' => ['max_workers' => 1]]],
 ]));
 $log = new RecordingLog();
 $app->registerInstance('log', $log);
+
+if (!empty($drawers)) {
+    (new PaintingServiceProvider($app))->register();
+}
 
 $registry = new ResourceRegistry();
 $loop = new EventLoop($registry, new LoopWaiter($registry, new StreamSelectWaiterBackend(), 5_000_000), new GuzzlePromiseEngine());
@@ -58,6 +68,22 @@ $frame = function (int $color = 0xFF << 24 | 0x336699): CommandBuffer {
 };
 
 $summary = fn(PaintingFrameResult $r): array => ['ok' => $r->ok, 'dropped' => $r->dropped, 'error' => $r->error];
+
+// A frame that hands the painter to a drawer between two filled rectangles.
+$with = function (string $drawer, string $values): CommandBuffer {
+    $buffer = new CommandBuffer();
+    $buffer->fillRect(0.0, 0.0, 8.0, 8.0, 0xFF << 24 | 0x111111);
+    $buffer->drawWith($drawer, $values);
+    $buffer->fillRect(8.0, 8.0, 8.0, 8.0, 0xFF << 24 | 0x222222);
+    $buffer->finish();
+
+    return $buffer;
+};
+
+// What a tell() was refused with, or null when it was answered.
+$refusal = function (Promise $told) use ($loop): ?string {
+    return $loop->await($told->then(fn() => null, fn(Throwable $reason) => $reason::class.': '.$reason->getMessage()));
+};
 
 $result = match ($scenario) {
     'scenes' => (function () use ($router, $bridge, $loop, $route): array {
@@ -218,6 +244,67 @@ $result = match ($scenario) {
             'answer' => $summary($answer),
             'released' => $released,
             'memory_after_release' => !is_null($painter->memory()),
+        ];
+    })(),
+
+    'drawer' => (function () use ($router, $bridge, $loop, $route, $with, $refusal, $summary): array {
+        $painter = $router->painter('plain', $bridge, $route);
+        $painter->prepare(new SurfaceGeometry(32, 32));
+
+        $kept = $loop->await($painter->tell('probe', "\x00\xFFab"));
+        $drawn = $loop->await($painter->submit($with('probe', "\x01\x02\x00")));
+        $calls = json_decode($loop->await($painter->tell('probe', 'calls')));
+        $unknown = $loop->await($painter->submit($with('nobody', '')));
+        $thrown = $loop->await($painter->submit($with('probe', 'throw')));
+        $after = $loop->await($painter->submit($with('probe', 'again')));
+        $no_drawer = $refusal($painter->tell('nobody', 'x'));
+        $told_throw = $refusal($painter->tell('probe', 'throw'));
+        $released = $loop->await($painter->releasing());
+        $journal = json_decode($loop->await($painter->tell('probe', 'journal')));
+
+        return [
+            'kept' => $kept,
+            'drawn' => $summary($drawn),
+            'calls' => $calls,
+            'unknown' => $summary($unknown),
+            'thrown' => $summary($thrown),
+            'after' => $summary($after),
+            'no_drawer' => $no_drawer,
+            'told_throw' => $told_throw,
+            'released' => $released,
+            'journal' => $journal,
+        ];
+    })(),
+
+    'drawer-waits' => (function () use ($router, $bridge, $loop, $route, $with, $summary): array {
+        // The slow painter is held at its gate inside the frame, off this process. A drawer told
+        // meanwhile is not answered until the gate is opened: read, never timed.
+        $mark = sys_get_temp_dir().'/topside-route-'.bin2hex(random_bytes(6));
+        if ($route !== PaintingRoute::INLINE) {
+            putenv("TOPSIDE_ROUTE_GATE={$mark}.gate");
+        }
+
+        $painter = $router->painter('slow', $bridge, $route);
+        $painter->prepare(new SurfaceGeometry(32, 32));
+
+        $submitted = $painter->submit($with('probe', 'held'));
+        $told = $painter->tell('probe', 'journal');
+        $told_settled_at_return = $told->settled();
+        $task_ran = $loop->await($loop->defer(fn() => true));
+        $told_settled_after_task = $told->settled();
+
+        touch("{$mark}.gate");
+        $journal = json_decode($loop->await($told));
+        $answer = $loop->await($submitted);
+
+        @unlink("{$mark}.gate");
+
+        return [
+            'told_settled_at_return' => $told_settled_at_return,
+            'task_ran' => $task_ran,
+            'told_settled_after_task' => $told_settled_after_task,
+            'journal' => $journal,
+            'answer' => $summary($answer),
         ];
     })(),
 

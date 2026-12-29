@@ -82,3 +82,38 @@ it('prepares by promise without holding the loop, and paints a frame submitted m
         ->and($result['released'])->toBeTrue()
         ->and($result['memory_after_release'])->toBeFalse();
 });
+
+it('hands the painter to a package\'s drawer on the thread, in order, and tells it by promise', function () {
+    $result = routeScenario('thread', 'drawer');
+
+    expect($result['kept'])->toBe('kept:4')
+        ->and($result['drawn'])->toBe(['ok' => true, 'dropped' => false, 'error' => null])
+        // The drawer drew between the painter's own save and restore, and its unrestored save was restored for it.
+        ->and($result['calls'])->toBe(['begin', 'fillRect', 'save', 'fillRect', 'save', 'transform', 'restore', 'restore', 'fillRect', 'end'])
+        ->and($result['unknown'])->toBe(['ok' => true, 'dropped' => false, 'error' => null])
+        ->and($result['thrown']['ok'])->toBeFalse()
+        ->and($result['thrown']['error'])->toContain('The probe drawer threw.')
+        ->and($result['after'])->toBe(['ok' => true, 'dropped' => false, 'error' => null])
+        ->and($result['no_drawer'])->toContain('has no drawer [nobody]')
+        ->and($result['told_throw'])->toContain('The probe drawer threw when told.')
+        ->and($result['released'])->toBeTrue()
+        ->and($result['journal'])->toBe([
+            'told:plain:READY:00ff6162',
+            'draw:plain:PAINTING:010200',
+            'draw:plain:PAINTING:7468726f77',
+            'draw:plain:PAINTING:616761696e',
+            'told:plain:READY:7468726f77',
+            'released:plain',
+        ]);
+});
+
+it('answers a drawer told while a frame is in flight only once that frame is painted', function () {
+    $result = routeScenario('thread', 'drawer-waits');
+
+    expect($result['told_settled_at_return'])->toBeFalse()
+        ->and($result['task_ran'])->toBeTrue()
+        ->and($result['told_settled_after_task'])->toBeFalse()
+        ->and($result['journal'])->toBe(['draw:slow:PAINTING:68656c64'])
+        ->and($result['answer'])->toBe(['ok' => true, 'dropped' => false, 'error' => null]);
+});
+

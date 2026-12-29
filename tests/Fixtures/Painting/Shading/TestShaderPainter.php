@@ -11,6 +11,8 @@ use Surface\Contracts\Drawing\Commands\Image;
 use Surface\Contracts\Painting\Shading\ShaderSource;
 use Surface\Contracts\Painting\Shading\VertexLayout;
 use Surface\Contracts\Painting\Shading\IndexFormat;
+use Surface\Contracts\Painting\Shading\TargetShape;
+use Surface\Contracts\Painting\Shading\PresentSync;
 
 /**
  * A shader painter that calls no graphics language: every hook keeps what it was handed, and answers
@@ -42,6 +44,18 @@ class TestShaderPainter extends ShaderPainter
     public bool $uploads_spans = false;
 
     public bool $writes_buffers = false;
+
+    /** The limits its library reports for a target of a caller's shape: zero for a library that makes none. */
+    public array $target_limits = ['side' => 0, 'colors' => 0];
+
+    /** @var list<PresentSync> the ways its library has of showing a frame on a surface, beside synced */
+    public array $syncs = [];
+
+    /** Whether its library resolves a whole frame straight onto the surface it is prepared on. */
+    public bool $finishes_on_surface = false;
+
+    /** Whether its library fails to make a target of a shape the base let through. */
+    public bool $fail_shaped = false;
 
     /** @var list<string> */
     public array $refused = [];
@@ -183,6 +197,33 @@ class TestShaderPainter extends ShaderPainter
         return $this->writes_buffers;
     }
 
+    protected function targetLimits(): array
+    {
+        return $this->target_limits;
+    }
+
+    protected function makeShapedTarget(TargetShape $shape): mixed
+    {
+        $this->calls[] = ['hook' => 'makeShapedTarget', 'shape' => $shape];
+
+        return $this->fail_shaped ? null : (object) ['target' => 'shaped', 'id' => ++$this->made, 'shape' => $shape];
+    }
+
+    protected function freeShapedTarget(mixed $target): void
+    {
+        $this->calls[] = ['hook' => 'freeShapedTarget', 'target' => $target];
+    }
+
+    protected function shapedTargetColor(mixed $target, int $index): mixed
+    {
+        return (object) ['texture' => 'color', 'of' => $target->id, 'index' => $index];
+    }
+
+    protected function shapedTargetDepth(mixed $target): mixed
+    {
+        return (object) ['texture' => 'depth', 'of' => $target->id];
+    }
+
     protected function makeMemory(int $width, int $height): ?PixelMemory
     {
         $this->calls[] = ['hook' => 'makeMemory', 'width' => $width, 'height' => $height];
@@ -197,7 +238,7 @@ class TestShaderPainter extends ShaderPainter
 
     protected function beginPass(mixed $target, array $clear): bool
     {
-        $this->calls[] = ['hook' => 'beginPass', 'target' => $target, 'clear' => $clear];
+        $this->calls[] = ['hook' => 'beginPass', 'target' => $target, 'clear' => $clear, 'ends_on_surface' => $this->endsOnSurface()];
 
         return true;
     }
@@ -215,6 +256,20 @@ class TestShaderPainter extends ShaderPainter
     protected function copyTarget(mixed $from, mixed $into, array $areas): void
     {
         $this->calls[] = ['hook' => 'copyTarget', 'from' => $from, 'into' => $into, 'areas' => $areas];
+    }
+
+    protected function applySync(PresentSync $sync): bool
+    {
+        $this->calls[] = ['hook' => 'applySync', 'sync' => $sync];
+
+        return ($sync === PresentSync::SYNCED) || in_array($sync, $this->syncs, true);
+    }
+
+    protected function finishOnSurface(mixed $target): bool
+    {
+        $this->calls[] = ['hook' => 'finishOnSurface', 'target' => $target];
+
+        return $this->finishes_on_surface;
     }
 
     protected function show(mixed $target): bool

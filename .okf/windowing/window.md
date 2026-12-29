@@ -49,6 +49,17 @@ A `NativeWindow` is a `SurfaceHost`. It also has `close()`, `status()`, `title()
 - On close the surface is detached and stays queued for the next stage.
 - A stage or open is refused when the library is offline, the window is already up, or the size is not positive.
 
+# Modes and displays
+
+A window opens windowed. `WindowMode` has three: `WINDOWED`, `BORDERLESS` (no border, covering one display, which keeps its own mode) and `FULL_SCREEN` (the library's own).
+
+- **A window that can change its mode is a `ChangesWindowMode`:** `mode()`, `setMode($mode, ?Display)`, `resize($width, $height)` for a windowed window, and `onModeChanged()`. A window that is not one stays windowed.
+- **Asked is not reported.** A library takes a window into full screen over more than one turn. `mode()` is what the library last reported, read in `refresh()` through the package's `readMode()`, and the notice is raised there. So a person leaving full screen with the window's own button reaches the caller the same way as a call does.
+- **A bridge that lists displays is a `ListsDisplays`:** `displays()`, the main one first, and `displayOf($window)`. A `Display` has an id that is stable while it is attached, a name, its place and size in points, its scale and its refresh rate, 0 when the library does not say.
+- **A window is never created in a mode,** since not every library can. The shell opens it as it always did, then asks for `window-stages.window.mode` on `window-stages.window.display`, a display's id or name; a toolkit's primary window takes `ui-toolkits.window.mode` and `.display`. With `windowed`, the default, nothing is asked. A library that cannot leaves the window windowed and says so in the log, as does a mode or a display config names that there is not.
+- **`WindowModeChanged(window, mode)`** is mailed once the library reports the change: as a signal for a staged window, through the Kit for a toolkit's.
+- **The standard full screen menu item** takes its window between `WINDOWED` and `FULL_SCREEN`.
+
 # Notices
 
 `refresh()` also raises them: `onResized(width, height)` in points when the point size changes (the size a window opens at is not a resize), and `onFocusChanged(bool)`. A close button calls `closeRequested()`; `beforeClose` callbacks run while the native window is still alive.[^window]

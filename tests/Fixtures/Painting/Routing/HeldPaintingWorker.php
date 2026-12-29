@@ -12,6 +12,7 @@ use Surface\Contracts\Drawing\SurfaceGeometry;
 use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Painting\Shading\ShaderSet;
 use Voyager\Contracts\IOPools\Loop as LoopInterface;
+use Surface\Contracts\Painting\Shading\PresentSync;
 
 /**
  * A painting worker that answers nothing until the test tells it to. Every call is recorded in
@@ -25,6 +26,18 @@ class HeldPaintingWorker implements PaintingWorker
 {
     /** @var list<string> the kind of every call, in the order it was made */
     public array $calls = [];
+
+    /** @var list<array{0: string, 1: string}> the drawer and the message of every telling() call, in order */
+    public array $told = [];
+
+    /** @var list<PresentSync> every way syncing() asked for, in order */
+    public array $synced = [];
+
+    /** The way the painting side last said its painter shows a frame. */
+    public PresentSync $shows = PresentSync::SYNCED;
+
+    /** @var list<NativeHandle> the handle of every prepare on a surface, in order */
+    public array $handles = [];
 
     /** @var list<array{0: string, 1: Promise}> */
     private array $held = [];
@@ -81,6 +94,7 @@ class HeldPaintingWorker implements PaintingWorker
     public function prepareOn(string $name, SurfaceGeometry $geometry, NativeHandle $handle, ?string $api = null): bool
     {
         $this->calls[] = 'prepareOn';
+        $this->handles[] = $handle;
 
         return true;
     }
@@ -118,6 +132,8 @@ class HeldPaintingWorker implements PaintingWorker
 
     public function preparingOn(string $name, SurfaceGeometry $geometry, NativeHandle $handle, ?string $api = null): Promise
     {
+        $this->handles[] = $handle;
+
         return $this->hold('preparingOn');
     }
 
@@ -129,6 +145,31 @@ class HeldPaintingWorker implements PaintingWorker
     public function releasing(string $name): Promise
     {
         return $this->hold('releasing');
+    }
+
+    public function telling(string $name, string $drawer, string $message): Promise
+    {
+        $this->told[] = [$drawer, $message];
+
+        return $this->hold('telling');
+    }
+
+    public function syncing(string $name, PresentSync $sync): Promise
+    {
+        $this->synced[] = $sync;
+
+        return $this->hold('syncing')->then(function (bool $took) use ($sync): bool {
+            if ($took) {
+                $this->shows = $sync;
+            }
+
+            return $took;
+        });
+    }
+
+    public function shows(string $name): PresentSync
+    {
+        return $this->shows;
     }
 
     public function heldObjects(): int

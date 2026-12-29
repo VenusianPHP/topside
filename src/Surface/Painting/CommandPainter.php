@@ -3,6 +3,7 @@
 namespace Surface\Painting;
 
 use WeakMap;
+use Throwable;
 use Surface\Contracts\Drawing\Rotation;
 use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\SurfaceGeometry;
@@ -19,6 +20,7 @@ use Surface\Contracts\Drawing\Commands\PathVerb;
 use Surface\Contracts\Drawing\Commands\BlendMode;
 use Surface\Contracts\Drawing\Commands\ImageFilter;
 use Surface\Contracts\Drawing\Commands\BufferStatus;
+use Surface\Contracts\Drawing\Commands\DrawerCommands;
 use Surface\Contracts\Drawing\Commands\ImagePattern;
 use Surface\Contracts\Drawing\Commands\LinearGradient;
 use Surface\Contracts\Drawing\Commands\RadialGradient;
@@ -26,8 +28,11 @@ use Surface\Contracts\Drawing\Commands\RecordedCommands;
 use Surface\Drawing\PathBuilder;
 use Surface\Drawing\PathDasher;
 use Surface\Contracts\Painting\DashSupport;
+use Surface\Contracts\Painting\TellsDrawers;
+use Surface\Contracts\Painting\PaintingDrawer;
 use Surface\Contracts\Painting\PaintingStatus;
 use Surface\Contracts\Painting\Painter as PainterContract;
+use Surface\Contracts\Painting\Exceptions\PaintingException;
 use Surface\Contracts\Painting\StateMachines\PainterReady;
 use Surface\Contracts\Painting\StateMachines\PainterState;
 use Surface\Contracts\Painting\StateMachines\PainterPainting;
@@ -44,7 +49,7 @@ use Surface\Contracts\Painting\StateMachines\PainterUnprepared;
  * rectangle as a path, to lay out a gradient the library cannot spread, and to give a painter the
  * area a pattern must cover.
  */
-abstract class CommandPainter implements PainterContract
+abstract class CommandPainter implements PainterContract, DrawerCommands, TellsDrawers
 {
     protected PainterState $state;
 
@@ -95,6 +100,12 @@ abstract class CommandPainter implements PainterContract
 
     /** @var WeakMap<Path, WeakMap<Stroke, array{0: Path, 1: Stroke}>> */
     protected WeakMap $dashed_paths;
+
+    /** @var array<string, PaintingDrawer> the drawers this painter has been handed to, by name */
+    protected array $drawers = [];
+
+    /** @var array<string, true> the names no drawer was found for, each logged once */
+    protected array $logged_drawers = [];
 
     public function __construct(
         public readonly string $name,
@@ -204,7 +215,14 @@ abstract class CommandPainter implements PainterContract
             return false;
         }
 
-        $buffer->play($this);
+        try {
+            $buffer->play($this);
+        } catch (Throwable $thrown) {
+            // The frame is ended, so the painter takes the next one; whoever asked for this one is thrown to.
+            $this->end();
+
+            throw $thrown;
+        }
 
         $finished = $this->end();
 
@@ -217,6 +235,19 @@ abstract class CommandPainter implements PainterContract
 
     public function release(): static
     {
+        // Each drawer lets go of what it made with this painter while the painter still holds its target.
+        foreach ($this->drawers as $name => $drawer) {
+            try {
+                $drawer->released($this);
+            } catch (Throwable $thrown) {
+                $this->bridge->logFailure(
+                    "Drawer [{$name}] threw as painter [{$this->name}] was released: ".$thrown::class.': '.$thrown->getMessage(),
+                );
+            }
+        }
+
+        $this->drawers = [];
+
         if ($this->status() !== PaintingStatus::UNPREPARED) {
             $this->freeTarget();
         }
@@ -427,6 +458,75 @@ abstract class CommandPainter implements PainterContract
         $this->save();
         $buffer->play($this);
         $this->restore();
+    }
+
+    /**
+     * Hands this painter to the drawer of that name, between a save and a restore of its own. What
+     * the drawer saved and left unrestored is restored for it, also when it throws.
+     */
+    public function drawWith(string $drawer, string $values = ''): void
+    {
+        if (!$this->requirePainting('drawWith')) {
+            return;
+        }
+
+        $held = $this->drawerNamed($drawer);
+
+        if (is_null($held)) {
+            if (!isset($this->logged_drawers[$drawer])) {
+                $this->logged_drawers[$drawer] = true;
+                $this->bridge->logFailure(
+                    "Painter [{$this->name}] drew nothing with drawer [{$drawer}]: no provider registered one where it runs.",
+                );
+            }
+
+            return;
+        }
+
+        $depth = count($this->tracked_transforms);
+        $this->save();
+
+        try {
+            $held->draw($this, $values);
+        } finally {
+            while (($this->status() === PaintingStatus::PAINTING) && (count($this->tracked_transforms) > $depth)) {
+                $this->restore();
+            }
+        }
+    }
+
+    public function tell(string $drawer, string $message): string
+    {
+        if ($this->status() === PaintingStatus::PAINTING) {
+            throw new PaintingException("Painter [{$this->name}] did not tell drawer [{$drawer}]: it is inside a frame.");
+        }
+
+        $held = $this->drawerNamed($drawer);
+
+        if (is_null($held)) {
+            throw new PaintingException("Painter [{$this->name}] has no drawer [{$drawer}]: no provider registered one where it runs.");
+        }
+
+        return $held->told($this, $message);
+    }
+
+    /**
+     * The drawer of that name where this painter runs, kept once found so it is told when the
+     * painter is released.
+     */
+    protected function drawerNamed(string $name): ?PaintingDrawer
+    {
+        if (isset($this->drawers[$name])) {
+            return $this->drawers[$name];
+        }
+
+        $drawer = $this->bridge->drawer($name);
+
+        if (!is_null($drawer)) {
+            $this->drawers[$name] = $drawer;
+        }
+
+        return $drawer;
     }
 
     public function save(): void

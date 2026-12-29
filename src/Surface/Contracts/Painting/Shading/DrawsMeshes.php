@@ -87,9 +87,22 @@ interface DrawsMeshes
     public function offscreen(int $width, int $height): ?Texture;
 
     /**
-     * Runs $draw with every draw going into $target, then returns to the frame.
+     * A target of the caller's own shape: its size, a format for each colour, depth, and samples.
+     * Null, logged with the reason, for a shape the painter's library cannot make: a size it cannot
+     * hold, no colour or more than it writes in one pass, more than one colour or depth that is read
+     * with four samples, depth that is read without depth, or samples other than 1 or 4. Its shape is
+     * the caller's and owes nothing to the frame's, so it is kept, as a mesh is, until the painter is
+     * released: preparing the painter again, for a window that was resized or moved to another
+     * display, leaves it as it is.
+     */
+    public function target(TargetShape $shape): ?Target;
+
+    /**
+     * Runs $draw with every draw going into $target, then returns to where draws went before. The
+     * target is cleared first; with $keeps, what it holds is kept and drawn over. A draw inside that
+     * tests or writes depth is refused when the target has none.
      *
      * @param Closure(): mixed $draw
      */
-    public function into(Texture $target, Closure $draw): bool;
+    public function into(Texture|Target $target, Closure $draw, bool $keeps = false): bool;
 }

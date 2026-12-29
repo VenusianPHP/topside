@@ -22,6 +22,12 @@ sources:
   - id: painter
     resource: src/Surface/Painting/Routing/RoutedPainter.php
     title: RoutedPainter
+  - id: drawer
+    resource: src/Surface/Contracts/Painting/PaintingDrawer.php
+    title: PaintingDrawer
+  - id: drawers
+    resource: src/Surface/Painting/PaintingDrawerRepository.php
+    title: PaintingDrawerRepository
 ---
 
 # Routes
@@ -76,6 +82,39 @@ A routed painter is made without waiting for its worker to attach it. Four calls
 - **A worker process is started without waiting for it to boot** by the first of them: the boot is one more message answered later, and a child that could not boot is a child that died.
 - **A painting thread's start is still waited for**, once for each worker: ext-parallel runs the autoloader on the new thread before it hands the runtime over, and the thread connects its bell before it boots the library. Booting the library, and everything after, is not.
 - **A worker that died** settles what it owes as lost: a frame as failed, a prepare as refused, a release as done.
+
+# A package's drawer
+
+A shader painter's mesh calls are made on the painter itself, where it runs. A drawer is how a package is there: an object of its own, made on the painting side, that is handed the painter.[^drawer] It may be an engine's scene, a chart, a video effect or a widget library's shaders; the painter does not know which.
+
+| Call | When | Does |
+|---|---|---|
+| `draw(Painter $painter, string $values)` | inside a frame, where `drawWith()` lies in the recording | draws with the painter: the commands, and the mesh calls when it is a `DrawsMeshes` |
+| `told(Painter $painter, string $message): string` | outside a frame | takes a message from the caller and answers it |
+| `released(Painter $painter)` | as the painter is released, before its target is let go | lets go of what it made with that painter |
+
+- **Registered by name.** A package's provider adds its drawer to `PaintingDrawerRepository`, as the object or as a closure that makes it when a painter first asks.[^drawers] `config.painting.drawers` maps the name to that provider. The Painting provider registers each provider named there, and a painting thread or worker process registers the Painting provider as it boots when any is named: the one entry puts the drawer on every side a painter may run on.
+- **One drawer for each side.** It is handed the painter on every call, so it serves every painter of its worker and keeps what it makes by painter.
+- **In order, between a save and a restore.** The abstract painter saves, calls the drawer, and restores down to where it was, also what the drawer saved and left open, and also when the drawer throws.
+- **A name nobody registered** draws nothing and is logged once for each name by each painter.
+- **A drawer that throws** fails its frame with what it threw. `render()` ends the frame before it throws on, so the painter takes the next one, and a worker keeps serving.
+- **Told by promise.** `RoutedPainter::tell($drawer, $message)` answers a `Promise` settled with the drawer's answer, and rejected with a `PaintingException` when no drawer has that name there, the drawer threw, the painting side was lost, or the painter was released first. A painter used directly has `tell()` itself, from `TellsDrawers`, which refuses inside a frame.
+- **Kept in its place among the frames.** Told while a frame is in flight, a message is sent once that frame is back. Told after a frame that waits, it is sent once that frame, or the newer one that took its place, is back. So a drawer told to let a mesh go is told after the frames submitted before it.
+- **A worker's twin** is `telling()` on `PaintingWorker`; the painting side's message is `drawer`.
+
+# Readied on the window's side
+
+A painter may run on a thread of its own, and a window system wants what is drawn on made and joined to the window on the thread that owns the window. So a library's bridge is a `ReadiesSurfaces`, and `RoutedPainter` calls it on the caller's side:[^painter]
+
+| Call | When | Does |
+|---|---|---|
+| `readySurface($handle, $geometry): NativeHandle` | before a prepare on a surface is sent, on every route | makes what the painter draws on, joins it to the window, and answers the handle the painter is handed |
+| `leaveSurface($readied)` | once a release is answered; once a prepare is refused; once the painter is prepared somewhere else | takes it out again |
+
+- **The base answers the handle it was handed** and leaves nothing, so a library with nothing to make on that side is prepared exactly as before.
+- **Neither call waits** for the painting side. Both are window-system calls that return at once.
+- **Prepared again on the same surface,** the surface is readied again and nothing is taken out: what was readied is compared by its handle.
+- **The router hands a painter its bridge** for this. A `RoutedPainter` made with no bridge readies nothing.
 
 # Measured
 

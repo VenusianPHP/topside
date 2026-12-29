@@ -27,6 +27,14 @@ return [
         'bordered' => true,
         'resizable' => true,
         'quit_on_close' => true,
+
+        // windowed, borderless (no border, covering one display) or full-screen (the library's own).
+        // The window is opened windowed and then asked for the mode; a library that cannot take a
+        // window there leaves it windowed and says so in the log.
+        'mode' => env('WINDOW_STAGES_MODE', 'windowed'),
+
+        // The display to be on: a display's id or its name. Null is the display the window opens on.
+        'display' => env('WINDOW_STAGES_DISPLAY'),
     ],
 
     /*

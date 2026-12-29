@@ -6,8 +6,11 @@ use Surface\Input\Input;
 use Surface\Drawing\PixelSurface;
 use Surface\Contracts\Drawing\DrawingSurface;
 use Surface\Contracts\Windowing\NativeWindow;
+use Surface\Contracts\Windowing\WindowMode;
 use Surface\Contracts\Windowing\WindowOptions;
+use Surface\Contracts\Windowing\ChangesWindowMode;
 use Surface\Contracts\Toolkits\Mail\WindowClosed;
+use Surface\Contracts\Toolkits\Mail\Windows\WindowModeChanged;
 use Surface\Contracts\Windowing\Exceptions\WindowingException;
 use Surface\Contracts\Windowing\StateMachines\ProvisioningStatus;
 
@@ -74,6 +77,17 @@ class ActorStageShell extends WindowedShell
 
         $this->surface = $surface;
         Input::watch($window);
+
+        // A change of mode is said as mail once the library reports it, then the configured mode is asked for.
+        if ($window instanceof ChangesWindowMode) {
+            $window->onModeChanged(function (WindowMode $mode) use ($window): void {
+                if ($this->app->has('signals')) {
+                    $this->app['signals']->dispatch(new WindowModeChanged($window->name(), $mode));
+                }
+            });
+        }
+
+        $this->askConfiguredMode($window, $configured);
 
         $window->onCloseRequested(function () use ($window): void {
             $window->close();

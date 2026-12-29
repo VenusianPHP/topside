@@ -32,6 +32,7 @@ use Surface\Contracts\Painting\PaintingStatus;
 use Surface\Contracts\Painting\SecondTargetKind;
 use Surface\Contracts\Painting\Shading\Mesh;
 use Surface\Contracts\Painting\Shading\Indices;
+use Surface\Contracts\Painting\Shading\Target;
 use Surface\Contracts\Painting\Shading\Texture;
 use Surface\Contracts\Painting\Shading\ShaderSet;
 use Surface\Contracts\Painting\Shading\ClipSpace;
@@ -47,10 +48,14 @@ use Surface\Contracts\Painting\Shading\TakesShaders;
 use Surface\Contracts\Painting\Shading\VertexFormat;
 use Surface\Contracts\Painting\Shading\VertexLayout;
 use Surface\Contracts\Painting\Shading\IndexFormat;
+use Surface\Contracts\Painting\Shading\TargetShape;
+use Surface\Contracts\Painting\Shading\TextureFormat;
 use Surface\Contracts\Painting\Shading\TextureBinding;
 use Surface\Contracts\Painting\Shading\PaintsSurface;
 use Surface\Contracts\Painting\Shading\VertexAttribute;
 use Surface\Contracts\Painting\StateMachines\PainterReady;
+use Surface\Contracts\Painting\Shading\PresentSync;
+use Surface\Contracts\Painting\Shading\SyncsFrames;
 
 /**
  * A painter that draws with shaders it is handed, through a graphics language its package calls. It
@@ -73,7 +78,7 @@ use Surface\Contracts\Painting\StateMachines\PainterReady;
  * Every role's shader is given the same inputs: a position in pixels at location 0, a point in user
  * space at location 1, the PaintBlock at set 0 binding 0, and an image at set 0 binding 1.
  */
-abstract class ShaderPainter extends CommandPainter implements PaintsMemory, TakesShaders, PaintsSurface, DrawsMeshes
+abstract class ShaderPainter extends CommandPainter implements PaintsMemory, TakesShaders, PaintsSurface, DrawsMeshes, SyncsFrames
 {
     use DrawsTextFromMasks;
     use PaintsThroughSecondTarget;
@@ -120,8 +125,20 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
      */
     private array $fresh = [];
 
-    /** The offscreen into() is drawing into. */
-    private ?ShaderTexture $into = null;
+    /** How a frame is shown on a surface. Every painter has always shown its frames synced. */
+    private PresentSync $sync = PresentSync::SYNCED;
+
+    /** Whether config's way was asked for yet: it is asked once, the first time the painter is on a surface. */
+    private bool $sync_asked = false;
+
+    /** Whether the frame being painted was begun whole: nothing of the frame before is kept. */
+    private bool $whole = false;
+
+    /** The offscreen, or the target of a caller's shape, into() is drawing into. */
+    private ShaderTexture|ShaderTarget|null $into = null;
+
+    /** @var list<ShaderTarget> the targets target() made */
+    private array $targets = [];
 
     /** @var list<mixed> offscreen targets of the frame's size, free for a second target */
     private array $spare = [];
@@ -267,6 +284,36 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         $this->becomeReady($geometry, $frame, null);
         $this->surface = $surface;
         $this->generation = $surface->generation();
+        $this->syncOnSurface();
+
+        return true;
+    }
+
+    public function sync(): PresentSync
+    {
+        return $this->sync;
+    }
+
+    public function setSync(PresentSync $sync): bool
+    {
+        // The way it already shows its frames is taken, with nothing asked of its library.
+        if (!is_null($this->surface) && ($sync === $this->sync)) {
+            return true;
+        }
+
+        $refusal = match (true) {
+            is_null($this->surface) => 'it is not on a surface: a painter that paints into memory shows nothing',
+            !$this->applySync($sync) => 'its library or its surface has not that way',
+            default => null,
+        };
+
+        if (!is_null($refusal)) {
+            $this->bridge->logFailure("Painter [{$this->name}] still shows its frames [{$this->sync->value}], not [{$sync->value}]: {$refusal}.");
+
+            return false;
+        }
+
+        $this->sync = $sync;
 
         return true;
     }
@@ -314,10 +361,16 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             $this->freeIndices($kept['native']);
         }
 
+        // A target of a caller's own shape owes nothing to the frame's: like a mesh, it lives until the painter is released.
+        foreach ($this->targets as $target) {
+            $this->freeShapedTarget($target->native);
+        }
+
         $this->programs = [];
         $this->textures = [];
         $this->meshes = [];
         $this->index_sets = [];
+        $this->targets = [];
         $this->surface = null;
         $this->given_memory = null;
 
@@ -543,8 +596,12 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         foreach ($textures as $binding => $texture) {
             $given = ($texture instanceof TextureBinding) ? $texture->texture : $texture;
             $native = ($given instanceof Image) ? ($this->resolveImage($given)['texture'] ?? null)
-                : (($given instanceof ShaderTexture) ? $given->native : null);
-            $refusal ??= is_null($native) ? "the texture at binding {$binding} is not one it can read" : null;
+                : ((($given instanceof ShaderTexture) && $this->holdsTexture($given)) ? $given->native : null);
+            $refusal ??= match (true) {
+                is_null($native) => "the texture at binding {$binding} is not one it can read",
+                ($this->into instanceof ShaderTarget) && ($given instanceof ShaderTexture) && $this->into->holds($given) => "the texture at binding {$binding} belongs to the target being drawn into",
+                default => null,
+            };
             $bound[$binding] = ($texture instanceof TextureBinding)
                 ? [$native, $texture->filter, $texture->spread]
                 : [$native, ImageFilter::BILINEAR, Spread::PAD];
@@ -560,7 +617,8 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         $unmet = match (true) {
             $state->plain() => null,
             !$this->takesDrawState() => 'its library reads no depth or facing from a draw',
-            $state->usesDepth() && !$this->bridge->asksForDepth() => 'its targets have no depth: config.painting.depth is off',
+            $state->usesDepth() && ($this->into instanceof ShaderTarget) && !$this->into->shape->depth => 'the target it draws into has no depth',
+            $state->usesDepth() && !($this->into instanceof ShaderTarget) && !$this->bridge->asksForDepth() => 'its targets have no depth: config.painting.depth is off',
             default => null,
         };
 
@@ -615,6 +673,12 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             return null;
         }
 
+        if ($this->into instanceof ShaderTarget) {
+            $this->bridge->logFailure("Painter [{$this->name}] captured nothing: a capture is of the frame, and draws are going into a target of the caller's own. Read that target's colour.");
+
+            return null;
+        }
+
         $geometry = $this->geometry();
 
         if (is_null($this->captured)) {
@@ -629,7 +693,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         }
 
         $areas = empty($areas) ? [new Rect(0.0, 0.0, (float) $geometry->width, (float) $geometry->height)] : array_values($areas);
-        [$from] = $this->target();
+        [$from] = $this->aimed();
         $this->endPassIfOpen();
         $this->copyTarget($from, $this->captured->native, $areas);
 
@@ -651,17 +715,58 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         return $this->offscreens[] = new ShaderTexture($native, $width, $height);
     }
 
-    /**
-     * Runs $draw with every draw going into $target, which is cleared first, then returns to the frame.
-     */
-    public function into(Texture $target, Closure $draw): bool
+    public function target(TargetShape $shape): ?Target
+    {
+        $limits = $this->targetLimits();
+        $colors = count($shape->colors);
+        $refusal = match (true) {
+            $this->status() === PaintingStatus::UNPREPARED => 'it is not prepared',
+            ($limits['side'] < 1) || ($limits['colors'] < 1) => "its library makes no target of a caller's shape",
+            ($shape->width < 1) || ($shape->height < 1) => "a target is at least one pixel a side, not {$shape->width} x {$shape->height}",
+            max($shape->width, $shape->height) > $limits['side'] => "its library holds a target of at most {$limits['side']} pixels a side, not {$shape->width} x {$shape->height}",
+            $colors < 1 => 'a target holds at least one colour',
+            !array_is_list($shape->colors) || !empty(array_filter($shape->colors, fn (mixed $format) => !($format instanceof TextureFormat))) => 'each colour of a target is a TextureFormat',
+            $colors > $limits['colors'] => "its library writes at most {$limits['colors']} colours in one pass, not {$colors}",
+            !in_array($shape->samples, [1, 4], true) => "a target has 1 sample or 4, not {$shape->samples}",
+            ($shape->samples !== 1) && ($colors > 1) => 'a target with more than one colour has one sample',
+            ($shape->samples !== 1) && $shape->reads_depth => 'a target whose depth is read has one sample',
+            $shape->reads_depth && !$shape->depth => 'a target whose depth is read has depth',
+            default => null,
+        };
+        $native = is_null($refusal) ? $this->makeShapedTarget($shape) : null;
+
+        if (is_null($refusal) && is_null($native)) {
+            $refusal = 'its library could not make it';
+        }
+
+        if (!is_null($refusal)) {
+            $this->bridge->logFailure("Painter [{$this->name}] made no target: {$refusal}.");
+
+            return null;
+        }
+
+        $textures = [];
+
+        foreach (array_keys($shape->colors) as $index) {
+            $textures[] = new ShaderTexture($this->shapedTargetColor($native, $index), $shape->width, $shape->height);
+        }
+
+        $depth = $shape->reads_depth ? new ShaderTexture($this->shapedTargetDepth($native), $shape->width, $shape->height) : null;
+
+        return $this->targets[] = new ShaderTarget($native, $shape, $textures, $depth);
+    }
+
+    public function into(Texture|Target $target, Closure $draw, bool $keeps = false): bool
     {
         if (!$this->requirePainting('into')) {
             return false;
         }
 
-        if (!in_array($target, $this->offscreens, true)) {
-            $this->bridge->logFailure("Painter [{$this->name}] did not draw into a texture: it is not an offscreen target it made.");
+        $own = ($target instanceof Target) ? in_array($target, $this->targets, true) : in_array($target, $this->offscreens, true);
+
+        if (!$own) {
+            $what = ($target instanceof Target) ? 'a target: it is not one it made, or it was let go as the painter was released' : 'a texture: it is not an offscreen target it made';
+            $this->bridge->logFailure("Painter [{$this->name}] did not draw into {$what}.");
 
             return false;
         }
@@ -669,7 +774,8 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         $outer = $this->into;
         $this->into = $target;
         $this->endPassIfOpen();
-        $results = $this->aim([new Rect(0.0, 0.0, (float) $target->width(), (float) $target->height())]);
+        // Cleared whole as it is entered; kept, a pass is opened that loads what the target holds.
+        $results = $this->aim($keeps ? [] : [new Rect(0.0, 0.0, (float) $target->width(), (float) $target->height())]);
 
         try {
             if ($results) {
@@ -692,22 +798,39 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         $this->pass = null;
         $this->fresh = [];
 
-        $clear = empty($changed_points)
+        $this->whole = empty($changed_points);
+        $clear = $this->whole
             ? [new Rect(0.0, 0.0, (float) $geometry->width, (float) $geometry->height)]
             : $this->resolveRepainted($geometry, $changed_pixels);
 
         return $this->aim($clear);
     }
 
+    /**
+     * A whole frame on a surface, whose last pass is still open on the frame's target, is the
+     * package's to finish straight onto the surface. Any other frame, and a frame the package
+     * declines, ends as it always did: the pass is closed and the target is shown or read.
+     */
     protected function endFrame(): bool
     {
         $this->into = null;
         $this->finishSecondTargets();
+
+        if (is_null($this->surface)) {
+            $this->endPassIfOpen();
+
+            return $this->readInto($this->frame, $this->memory(), $this->repainted);
+        }
+
+        if ($this->whole && !is_null($this->pass) && ($this->pass === $this->frame) && $this->finishOnSurface($this->frame)) {
+            $this->pass = null;
+
+            return true;
+        }
+
         $this->endPassIfOpen();
 
-        return is_null($this->surface)
-            ? $this->readInto($this->frame, $this->memory(), $this->repainted)
-            : $this->show($this->frame);
+        return $this->show($this->frame);
     }
 
     /**
@@ -1184,6 +1307,89 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
     }
 
     /**
+     * Makes the library show frames on the painter's surface that way; false when the library or the
+     * surface has not that way, and from a package that does not write this. It is asked again each
+     * time the painter's target is made on a surface, since what it set may have been made anew.
+     */
+    protected function applySync(PresentSync $sync): bool
+    {
+        return false;
+    }
+
+    /**
+     * Whether the pass a package is opening may be the one finishOnSurface() is asked to finish: it is
+     * on the frame's target, in a frame begun whole, on a surface. A package reads this inside
+     * beginPass() when its library must be told where a pass resolves as the pass is opened.
+     */
+    protected function endsOnSurface(): bool
+    {
+        return $this->whole && !is_null($this->surface) && is_null($this->into) && is_null($this->activeSecondTarget());
+    }
+
+    /**
+     * Ends the open pass on the frame's target by resolving its samples straight into the surface's
+     * own picture, and shows it: no finished picture is copied a second time. The target keeps its
+     * samples, so a later frame of changed rectangles draws over what was there. True when the frame
+     * is shown. False leaves the pass open and untouched, and the base closes it and calls show(), as
+     * it does for a package that does not write this.
+     */
+    protected function finishOnSurface(mixed $target): bool
+    {
+        return false;
+    }
+
+    /**
+     * The largest side, in pixels, of a target the library holds, and the most colours it writes in
+     * one pass, each as the library reports it. A package that makes no target of a caller's shape
+     * answers zero for both.
+     *
+     * @return array{side: int, colors: int}
+     */
+    protected function targetLimits(): array
+    {
+        return ['side' => 0, 'colors' => 0];
+    }
+
+    /**
+     * A target of the shape, which beginPass() opens a pass on and drawMesh() draws into with
+     * pipelines made for its formats and samples; null when the library could not make it. Every
+     * target carries a stencil, so the drawing commands fill paths in it as they do in the frame.
+     * The base has refused a shape with no colour, more colours or a longer side than
+     * targetLimits() answers, more than one colour or depth that is read with four samples, and
+     * depth that is read without depth.
+     */
+    protected function makeShapedTarget(TargetShape $shape): mixed
+    {
+        return null;
+    }
+
+    /**
+     * Frees what makeShapedTarget() answered. A package that makes such targets writes this with it;
+     * one that reaches here made a target and left it held, which is logged.
+     */
+    protected function freeShapedTarget(mixed $target): void
+    {
+        $this->bridge->logFailure("Painter [{$this->name}] could not free a target of a caller's shape: its package makes them and frees none.");
+    }
+
+    /**
+     * What a draw binds to read colour $index of a target makeShapedTarget() answered, as drawMesh()
+     * is handed it among a draw's textures.
+     */
+    protected function shapedTargetColor(mixed $target, int $index): mixed
+    {
+        return null;
+    }
+
+    /**
+     * What a draw binds to read the depth of a target whose shape asked to read it.
+     */
+    protected function shapedTargetDepth(mixed $target): mixed
+    {
+        return null;
+    }
+
+    /**
      * Writes over a mesh's bytes from $offset on. No pass is open. False when the package cannot.
      */
     protected function writeMesh(mixed $mesh, string|MemorySpan $data, int $offset): bool
@@ -1642,7 +1848,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
      *
      * @return array{0: mixed, 1: int, 2: int}
      */
-    private function target(): array
+    private function aimed(): array
     {
         $geometry = $this->geometry();
         $second = $this->activeSecondTarget();
@@ -1661,7 +1867,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
      */
     private function aim(array $clear = []): bool
     {
-        [$target, $width, $height] = $this->target();
+        [$target, $width, $height] = $this->aimed();
 
         if (is_null($target)) {
             return false;
@@ -1688,6 +1894,50 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         }
 
         return $results;
+    }
+
+    /**
+     * Whether the texture is one this painter still holds: the capture, an offscreen, or a texture of
+     * a target of a caller's shape. A capture or an offscreen let go as the painter's own target was
+     * remade is not, and nothing is once the painter is released.
+     */
+    private function holdsTexture(ShaderTexture $texture): bool
+    {
+        if (($texture === $this->captured) || in_array($texture, $this->offscreens, true)) {
+            return true;
+        }
+
+        foreach ($this->targets as $target) {
+            if ($target->holds($texture)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * As the painter's target is made on a surface: the way config asks for is taken the first time,
+     * and the way the painter shows frames is set again on what was just made. Synced, which every
+     * library shows without being asked, asks nothing of a package.
+     */
+    private function syncOnSurface(): void
+    {
+        $asked = $this->bridge->asksForSync();
+
+        if (!$this->sync_asked && ($asked !== $this->sync)) {
+            $this->sync_asked = true;
+            $this->setSync($asked);
+
+            return;
+        }
+
+        $this->sync_asked = true;
+
+        if (($this->sync !== PresentSync::SYNCED) && !$this->applySync($this->sync)) {
+            $this->bridge->logFailure("Painter [{$this->name}] shows its frames [synced] again: its library could not keep [{$this->sync->value}] on the surface it was prepared on.");
+            $this->sync = PresentSync::SYNCED;
+        }
     }
 
     private function endPassIfOpen(): void
@@ -1726,7 +1976,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
      */
     private function viewport(): array
     {
-        [, $width, $height] = $this->target();
+        [, $width, $height] = $this->aimed();
 
         return $this->clipSpaceYDown()
             ? [2.0 / $width, 2.0 / $height, -1.0, -1.0]

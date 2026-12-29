@@ -6,8 +6,13 @@ use Voyager\Contracts\Core\FrameworkCore;
 use Surface\Contracts\Painting\PaintingBridge;
 use Surface\Contracts\Painting\PaintingStatus;
 use Surface\Contracts\Painting\Painter as PainterContract;
+use Surface\Contracts\Painting\PaintingDrawer;
+use Surface\Contracts\Painting\ReadiesSurfaces;
+use Surface\Contracts\Drawing\NativeHandle;
+use Surface\Contracts\Drawing\SurfaceGeometry;
+use Surface\Contracts\Painting\Shading\PresentSync;
 
-abstract class PaintingLibraryConnectionBridge implements PaintingBridge
+abstract class PaintingLibraryConnectionBridge implements PaintingBridge, ReadiesSurfaces
 {
     /** @var array<string, PainterContract> */
     protected array $painters = [];
@@ -54,6 +59,37 @@ abstract class PaintingLibraryConnectionBridge implements PaintingBridge
     public function asksForDepth(): bool
     {
         return $this->app->has('config') && (bool) ($this->app['config']['painting.depth'] ?? false);
+    }
+
+    /**
+     * How config asks a painter on a surface to show its frames: config.painting.sync. Synced, as
+     * every painter has always shown them, when config names nothing or something that is no way.
+     */
+    public function asksForSync(): PresentSync
+    {
+        $named = $this->app->has('config') ? ($this->app['config']['painting.sync'] ?? null) : null;
+
+        return PresentSync::tryFrom((string) ($named ?? PresentSync::SYNCED->value)) ?? PresentSync::SYNCED;
+    }
+
+    /**
+     * A library with nothing to make on the window's thread hands its painter the window's own handle.
+     */
+    public function readySurface(NativeHandle $handle, SurfaceGeometry $geometry): NativeHandle
+    {
+        return $handle;
+    }
+
+    public function leaveSurface(NativeHandle $readied): void {}
+
+    /**
+     * The drawer a package registered by that name on this side; null when none did.
+     */
+    public function drawer(string $name): ?PaintingDrawer
+    {
+        return $this->app->has(PaintingDrawerRepository::class)
+            ? $this->app->make(PaintingDrawerRepository::class)->drawer($name)
+            : null;
     }
 
     /**

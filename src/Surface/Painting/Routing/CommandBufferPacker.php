@@ -16,6 +16,7 @@ use Surface\Contracts\Drawing\Commands\GlyphRun;
 use Surface\Contracts\Fonts\SetParagraph;
 use Surface\Contracts\Toolkits\UI\TextAlign;
 use Surface\Contracts\Drawing\Commands\ColorStop;
+use Surface\Contracts\Drawing\Commands\DrawerCall;
 use Surface\Contracts\Drawing\Commands\StrokeCap;
 use Surface\Contracts\Drawing\Commands\FontSource;
 use Surface\Contracts\Drawing\Commands\StrokeJoin;
@@ -276,6 +277,12 @@ class CommandBufferPacker
             return $id;
         }
 
+        if ($object instanceof DrawerCall) {
+            $defs[$id] = ['type' => 'drawer_call', 'drawer' => $object->drawer, 'values' => $object->values];
+
+            return $id;
+        }
+
         $defs[$id] = ['type' => 'raw', 'value' => $object];
 
         return $id;
@@ -327,6 +334,7 @@ class CommandBufferPacker
                 ImageFilter::from($def['filter']),
             ),
             'image' => $this->instantiateImage($def),
+            'drawer_call' => new DrawerCall($def['drawer'], $def['values']),
             'glyph_run' => $this->instantiateGlyphRun($def),
             default => $def['value'],
         };

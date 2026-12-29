@@ -21,6 +21,8 @@ use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Painting\PaintingFrameResult;
 use Surface\Contracts\Painting\Shading\ShaderSet;
 use Voyager\Contracts\IOPools\Loop as LoopInterface;
+use Surface\Contracts\Painting\Exceptions\PaintingException;
+use Surface\Contracts\Painting\Shading\PresentSync;
 
 /**
  * Runs a painting library on an ext-parallel thread that paints into memory this process can read
@@ -75,6 +77,9 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
 
     /** @var array<string, ?PixelMemory> */
     private array $memories = [];
+
+    /** @var array<string, PresentSync> how each painter last said it shows its frames */
+    private array $shows = [];
 
     private CommandBufferPacker $packer;
 
@@ -288,6 +293,55 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
         unset($this->memories[$name]);
 
         return $this->later(['cmd' => 'release', 'name' => $name], fn(array $reply) => true, fn() => true);
+    }
+
+    public function telling(string $name, string $drawer, string $message): Promise
+    {
+        $this->attaching($name);
+
+        return $this->later(
+            ['cmd' => 'drawer', 'name' => $name, 'drawer' => $drawer, 'message' => $message],
+            fn(array $reply) => $reply,
+            fn() => ['ok' => false, 'error' => "Drawer [{$drawer}] was not told: the painting thread is gone."],
+        )->then(function (array $reply) use ($drawer): string {
+            if (!($reply['ok'] ?? false)) {
+                throw new PaintingException((string) ($reply['error'] ?? "Drawer [{$drawer}] was not told."));
+            }
+
+            return (string) ($reply['answer'] ?? '');
+        });
+    }
+
+    public function syncing(string $name, PresentSync $sync): Promise
+    {
+        $this->attaching($name);
+
+        return $this->later(
+            ['cmd' => 'sync', 'name' => $name, 'sync' => $sync->value],
+            fn(array $reply) => $this->said($name, $reply),
+            fn() => false,
+        );
+    }
+
+    public function shows(string $name): PresentSync
+    {
+        return $this->shows[$name] ?? PresentSync::SYNCED;
+    }
+
+    /**
+     * Keeps the way an answer says the painter shows its frames; whether the answer was a yes.
+     *
+     * @param array<string, mixed> $reply
+     */
+    private function said(string $name, array $reply): bool
+    {
+        $way = PresentSync::tryFrom((string) ($reply['sync'] ?? ''));
+
+        if (!is_null($way)) {
+            $this->shows[$name] = $way;
+        }
+
+        return (bool) ($reply['ok'] ?? false);
     }
 
     public function heldObjects(): int
@@ -534,6 +588,7 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
     private function preparedOn(string $name, array $reply): bool
     {
         $this->memories[$name] = null;
+        $this->said($name, $reply);
 
         return (bool) ($reply['ok'] ?? false);
     }

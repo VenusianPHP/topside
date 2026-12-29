@@ -5,6 +5,7 @@ namespace Surface\Painting\Routing;
 use Voyager\Contracts\Core\FrameworkCore;
 use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Painting\PaintingBridge;
+use Surface\Contracts\Painting\ReadiesSurfaces;
 use Voyager\Contracts\IOPools\Loop as LoopInterface;
 
 /**
@@ -38,7 +39,7 @@ class PaintingRouter
         $route = PaintingRouteSelector::select($bridge, $force_route);
         $worker = $this->selectWorker($route, $bridge);
 
-        return $this->painters[$name] = new RoutedPainter($name, $worker, $this->loop);
+        return $this->painters[$name] = new RoutedPainter($name, $worker, $this->loop, ($bridge instanceof ReadiesSurfaces) ? $bridge : null);
     }
 
     public function shutdown(): void

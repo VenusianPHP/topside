@@ -146,6 +146,15 @@ abstract class WindowingLibraryConnectionBridge implements WindowBridge
         return $results;
     }
 
+    /**
+     * The window of that name the bridge has made, and null when it has made none: unlike window(),
+     * asking makes nothing.
+     */
+    public function opened(string $name): ?NativeWindow
+    {
+        return $this->windows[$name] ?? null;
+    }
+
     public function window(string $name): ?NativeWindow
     {
         $results = null;

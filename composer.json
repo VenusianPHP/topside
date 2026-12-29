@@ -43,6 +43,7 @@
         "venusian-surface/input": "self.version",
         "venusian-surface/media": "self.version",
         "venusian-surface/muxing": "self.version",
+        "venusian-surface/pacing": "self.version",
         "venusian-surface/painting": "self.version",
         "venusian-surface/toolkits": "self.version",
         "venusian-surface/windowing": "self.version",

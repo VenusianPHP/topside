@@ -12,6 +12,7 @@ use Surface\Painting\Shading\ShaderCompiling;
 use Voyager\Core\ApplicationKernel;
 use Surface\Core\Shells\WindowedShell;
 use Voyager\Contracts\NutsAndBolts\ApplicationShell;
+use Surface\Pacing\Pacing;
 
 /**
  * What every topside kernel does when its loop ends, whatever it put on screen.
@@ -32,6 +33,7 @@ abstract class TopsideApplicationKernel extends ApplicationKernel
         Painting::close();
         ShaderCompiling::close();
         Media::close();
+        Pacing::close();
         Muxing::close();
         Images::close();
         $this->releaseVisualOutputs();

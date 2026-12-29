@@ -16,6 +16,7 @@ use Surface\Contracts\Windowing\WindowPlace;
 use Surface\Contracts\Windowing\StateMachines\WindowState;
 use Surface\Contracts\Windowing\StateMachines\ProvisioningStatus;
 use Surface\Contracts\Windowing\StateMachines\WindowUnprovisioned;
+use Surface\Contracts\Windowing\WindowMode;
 
 /**
  * A library's window, and the host of the drawing surface it stages. This class keeps the books: the
@@ -46,6 +47,12 @@ abstract class Window implements NativeWindow
     protected array $resizedCallbacks = [];
 
     protected ?WindowPlace $lastPlace = null;
+
+    /** The mode the window was last seen in. A window opens windowed. */
+    protected WindowMode $lastMode = WindowMode::WINDOWED;
+
+    /** @var list<Closure(WindowMode): void> */
+    protected array $modeChangedCallbacks = [];
 
     /** @var list<Closure> */
     protected array $movedCallbacks = [];
@@ -118,6 +125,23 @@ abstract class Window implements NativeWindow
         $this->movedCallbacks[] = $callback;
     }
 
+    /**
+     * The mode the window is in, as its library last reported it. A window whose library does not say
+     * is windowed.
+     */
+    public function mode(): WindowMode
+    {
+        return $this->lastMode;
+    }
+
+    /**
+     * @param Closure(WindowMode): void $changed called with the new mode once the library reports it
+     */
+    public function onModeChanged(Closure $changed): void
+    {
+        $this->modeChangedCallbacks[] = $changed;
+    }
+
     public function closeRequested(): void
     {
         if ($this->status() == ProvisioningStatus::UNPROVISIONED) {
@@ -148,6 +172,15 @@ abstract class Window implements NativeWindow
     protected function readFocused(): bool
     {
         return false;
+    }
+
+    /**
+     * The mode the open window is in, read from the library; null from a library that does not say,
+     * whose windows stay windowed.
+     */
+    protected function readMode(): ?WindowMode
+    {
+        return null;
     }
 
     /**
@@ -295,6 +328,17 @@ abstract class Window implements NativeWindow
             }
         }
 
+        // A change of mode is reported once it has happened, whoever asked: a call, or a person at the window.
+        $mode = $this->readMode();
+
+        if (!is_null($mode) && ($mode !== $this->lastMode)) {
+            $this->lastMode = $mode;
+
+            foreach (array_values($this->modeChangedCallbacks) as $callback) {
+                $callback($mode);
+            }
+        }
+
         $focused = $this->focused();
         if ($focused !== $this->lastFocused) {
             $this->lastFocused = $focused;
@@ -362,6 +406,7 @@ abstract class Window implements NativeWindow
         $this->lastFocused = false;
         $this->lastPointSize = null;
         $this->lastPlace = null;
+        $this->lastMode = WindowMode::WINDOWED;
         $this->state = new WindowUnprovisioned($surface);
     }
 
