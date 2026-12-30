@@ -39,6 +39,7 @@ use Surface\Contracts\Windowing\Appearance;
 use Surface\Contracts\Windowing\MixedFunctionWindow;
 use Surface\Contracts\Windowing\WindowPlace;
 use Surface\Windowing\WindowingLibraryConnectionBridge;
+use Surface\Windowing\Window;
 
 /**
  * Per-window host created once per HYBRID MixedFunctionWindow.
@@ -113,7 +114,8 @@ class Kit implements WindowKit
             }
             $this->post(new WindowCloseRequested($this->name()));
             if (!$this->confirmClose) {
-                $this->window->close();
+                // A window a painter draws on closes once the painter has let its surface go; any other, at once.
+                ($this->window instanceof Window) ? $this->window->closeWhenLeft() : $this->window->close();
             }
         });
         $this->bridge->menuCoordinator()->attach($this);

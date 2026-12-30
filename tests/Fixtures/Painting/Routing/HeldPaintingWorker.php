@@ -167,6 +167,11 @@ class HeldPaintingWorker implements PaintingWorker
         });
     }
 
+    public function leaving(string $name): Promise
+    {
+        return $this->hold('leaving');
+    }
+
     public function shows(string $name): PresentSync
     {
         return $this->shows;

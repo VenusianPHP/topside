@@ -1,6 +1,7 @@
 <?php
 
 return [
+    'fallback' => env('FALLBACK_PAINTING_ENGINE'),
     'default' => env('DEFAULT_PAINTING_ENGINE'),
 
     /*

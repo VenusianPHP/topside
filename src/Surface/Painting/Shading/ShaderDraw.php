@@ -40,6 +40,8 @@ final readonly class ShaderDraw
      * @param Winding $front the order a front-facing triangle's corners run in, in the picture as it is
      *        shown; the package turns it for a library that sees the picture turned over
      * @param mixed $indices what the package's makeIndices() answered, or null
+     * @param array<int, mixed> $buffers by the binding both stages read each at: what the package's
+     *        makeComputeBuffer() answered. Always empty for a package that does not compute
      */
     public function __construct(
         public mixed $program,
@@ -65,5 +67,6 @@ final readonly class ShaderDraw
         public Winding $front = Winding::COUNTER_CLOCKWISE,
         public mixed $indices = null,
         public ?IndexFormat $index_format = null,
+        public array $buffers = [],
     ) {}
 }

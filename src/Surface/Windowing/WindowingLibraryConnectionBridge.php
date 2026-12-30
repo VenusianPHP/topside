@@ -10,6 +10,7 @@ use Surface\Contracts\Windowing\NativeWindow;
 use Surface\Contracts\Windowing\WindowBridge;
 use Surface\Contracts\Windowing\Exceptions\LoopResourceException;
 use Surface\Contracts\Windowing\StateMachines\ProvisioningStatus;
+use Voyager\Contracts\IOPools\Loop;
 
 abstract class WindowingLibraryConnectionBridge implements WindowBridge
 {
@@ -57,6 +58,14 @@ abstract class WindowingLibraryConnectionBridge implements WindowBridge
     /**
      * The library's calls, for the windows this bridge makes.
      */
+    /**
+     * The loop the application runs on, for a window that answers by promise.
+     */
+    public function loop(): Loop
+    {
+        return $this->app->make('event-loop');
+    }
+
     public function api(): WindowingAPI
     {
         return $this->api;

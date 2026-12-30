@@ -52,7 +52,7 @@ final class ShaderCache
             $made_by[] = [$step->driver, $step->conversion->to, $step->compiler->build(), ($file === false) ? '' : hash_file('sha256', $file)];
         }
 
-        return hash('sha256', serialize([$source->language, $source->stage->value, $source->entry, $source->bindings, $source->code, $to, $made_by]));
+        return hash('sha256', serialize([$source->language, $source->stage->value, $source->entry, $source->bindings, $source->group, $source->code, $to, $made_by]));
     }
 
     public function read(string $name): ?ShaderSource
@@ -65,9 +65,9 @@ final class ShaderCache
             return null;
         }
 
-        [$language, $stage, $code, $entry, $bindings] = unserialize($body, ['allowed_classes' => false]);
+        [$language, $stage, $code, $entry, $bindings, $group] = unserialize($body, ['allowed_classes' => false]);
 
-        return new ShaderSource($language, ShaderStage::from($stage), $code, $entry, $bindings);
+        return new ShaderSource($language, ShaderStage::from($stage), $code, $entry, $bindings, $group);
     }
 
     /**
@@ -75,7 +75,7 @@ final class ShaderCache
      */
     public function write(string $name, ShaderSource $compiled): void
     {
-        $body = serialize([$compiled->language, $compiled->stage->value, $compiled->code, $compiled->entry, $compiled->bindings]);
+        $body = serialize([$compiled->language, $compiled->stage->value, $compiled->code, $compiled->entry, $compiled->bindings, $compiled->group]);
         $kept = hash('sha256', $body).$body;
         $written = is_dir($this->folder)
             || (!file_exists($this->folder) && @mkdir($this->folder, 0755, true))

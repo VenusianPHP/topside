@@ -323,6 +323,17 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
         );
     }
 
+    public function leaving(string $name): Promise
+    {
+        $this->attaching($name);
+
+        return $this->later(
+            ['cmd' => 'leave', 'name' => $name],
+            fn(array $reply) => (bool) ($reply['ok'] ?? false),
+            fn() => false,
+        );
+    }
+
     public function shows(string $name): PresentSync
     {
         return $this->shows[$name] ?? PresentSync::SYNCED;

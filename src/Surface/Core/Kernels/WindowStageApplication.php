@@ -25,6 +25,7 @@ abstract class WindowStageApplication extends TopsideApplicationKernel
     protected array $stage_bootstrappers = [
         LoadEventLoopBreaker::class,
         LoadStageSignals::class,
+        \Surface\Core\Bootstrap\CheckPainting::class,
         ConnectWindowingBridge::class,
         LoadFonts::class,
         ConnectPaintingLibraries::class,

@@ -3,7 +3,7 @@
 namespace Surface\Contracts\Painting\Shading;
 
 /**
- * The part of a draw a shader source runs for.
+ * What a shader source runs for: a part of a draw, or numbers with no draw at all.
  */
 enum ShaderStage: string
 {
@@ -12,4 +12,7 @@ enum ShaderStage: string
 
     /** runs for each pixel, and says what colour it is */
     case FRAGMENT = 'fragment';
+
+    /** runs over groups, reads and writes buffers, and draws nothing */
+    case COMPUTE = 'compute';
 }

@@ -2,10 +2,12 @@
 
 namespace Surface\Painting;
 
+use Surface\Contracts\Painting\Mail\PaintingFellBack;
 use Voyager\Contracts\Core\FrameworkCore;
 use Surface\Painting\Routing\RoutedPainter;
 use Surface\Painting\Routing\PaintingRouter;
 use Surface\Contracts\Painting\PaintingRoute;
+use Surface\Contracts\Painting\OffersCompute;
 use Surface\Contracts\Painting\PaintingBridge;
 use Surface\Painting\Shading\ShaderSetRepository;
 
@@ -20,6 +22,20 @@ use Surface\Painting\Shading\ShaderSetRepository;
  */
 class Painting
 {
+    private ?PaintingFellBack $fallback = null;
+
+    public static function fellBack(): ?PaintingFellBack
+    {
+        return self::$instance?->fallback;
+    }
+
+    public static function recordFallback(PaintingFellBack $mail): void
+    {
+        if (self::$instance) {
+            self::$instance->fallback = $mail;
+        }
+    }
+
     private static ?self $instance = null;
 
     /** @var array<string, RoutedPainter> the painters handed out, by name */
@@ -68,6 +84,15 @@ class Painting
         }
 
         return $results;
+    }
+
+    /**
+     * Whether the painters of the library config.painting.default names run shaders for their
+     * numbers. False when it names none that is registered.
+     */
+    public static function computes(): bool
+    {
+        return self::$instance?->bridge() instanceof OffersCompute;
     }
 
     /**

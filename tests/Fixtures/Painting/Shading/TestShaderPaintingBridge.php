@@ -11,6 +11,9 @@ use Surface\Contracts\Painting\Painter as PainterContract;
  */
 class TestShaderPaintingBridge extends TestPaintingBridge
 {
+    /** Whether its painters compute. */
+    public bool $computes = false;
+
     public function leavesProcess(): bool
     {
         return false;
@@ -18,6 +21,6 @@ class TestShaderPaintingBridge extends TestPaintingBridge
 
     protected function factoryPainter(string $name): ?PainterContract
     {
-        return new TestShaderPainter($name, $this);
+        return $this->computes ? new TestComputingPainter($name, $this) : new TestShaderPainter($name, $this);
     }
 }

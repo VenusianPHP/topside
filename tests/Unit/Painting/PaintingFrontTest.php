@@ -3,6 +3,7 @@
 use Surface\Painting\Painting;
 use Surface\Painting\PaintingBridgeRepository;
 use Surface\Painting\Routing\RoutedPainter;
+use Surface\Contracts\Painting\OffersCompute;
 use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Drawing\SurfaceGeometry;
 use Venusian\Topside\Tests\Fixtures\Painting\TestPaintingBridge;
@@ -61,4 +62,35 @@ it('logs a configured library no package registered, and an application with no 
 
     expect(Painting::open())->toBeFalse()
         ->and(test()->app->make('log')->logged('the application has no event loop'))->toBeTrue();
+});
+
+it('says whether the configured library\'s painters compute, and makes none to find out', function () {
+    $computing = new class(test()->app) extends TestPaintingBridge implements OffersCompute {};
+    test()->app->registerInstance('painting-bridge:test', new TestPaintingBridge(test()->app));
+    test()->app->registerInstance('painting-bridge:computing', $computing);
+
+    expect(Painting::computes())->toBeFalse();
+
+    test()->app['config']['painting.default'] = 'test';
+
+    expect(Painting::computes())->toBeFalse();
+
+    test()->app['config']['painting.default'] = 'computing';
+
+    expect(Painting::computes())->toBeTrue()
+        ->and($computing->online())->toBeFalse();
+});
+
+it('says whether a painter has where it runs to itself', function () {
+    test()->app->registerInstance('painting-bridge:test', new TestPaintingBridge(test()->app));
+    test()->app->registerInstance('event-loop', testLoop());
+    test()->app['config']['painting.default'] = 'test';
+    $first = Painting::painter('first', PaintingRoute::INLINE);
+
+    expect($first->alone())->toBeTrue();
+
+    $second = Painting::painter('second', PaintingRoute::INLINE);
+
+    expect($first->alone())->toBeFalse()
+        ->and($second->alone())->toBeFalse();
 });

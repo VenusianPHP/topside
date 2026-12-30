@@ -23,6 +23,7 @@ use Surface\Contracts\Painting\Shading\PaintsSurface;
 use Surface\Contracts\Painting\Shading\ShaderSet;
 use Voyager\Contracts\IOPools\Loop as LoopInterface;
 use Surface\Contracts\Painting\Shading\PresentSync;
+use Surface\Contracts\Drawing\AnnouncesLeaving;
 
 /**
  * A painter pinned to one PaintingWorker. At most one frame is in flight and one waits behind it: a
@@ -56,6 +57,9 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
 
     /** What the bridge readied on this side for the surface the painter is prepared on. */
     private ?NativeHandle $readied = null;
+
+    /** @var (Closure(): void)|null takes back what the painter registered with the surface it is prepared on */
+    private ?Closure $unregister = null;
 
     /** The surface's generation when the painter was last prepared on it. */
     private int $generation = 0;
@@ -97,6 +101,15 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
     public function worker(): PaintingWorker
     {
         return $this->worker;
+    }
+
+    /**
+     * Whether no other painter runs on this one's thread or process as things stand: nothing else
+     * then holds up what it is asked.
+     */
+    public function alone(): bool
+    {
+        return $this->worker->painterCount() <= 1;
     }
 
     public function memory(): ?PixelMemory
@@ -169,6 +182,7 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
 
         $this->memory = $memory;
         $this->surface = null;
+        $this->unregistered();
         $this->geometry = new SurfaceGeometry($geometry->width, $geometry->height, $geometry->scale, $format, $geometry->rotation);
         $this->repainted = [];
         $this->drawsOn(null);
@@ -206,6 +220,7 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
         $this->geometry = $geometry;
         $this->repainted = [];
         $this->drawsOn($readied);
+        $this->registerWith($surface);
 
         return true;
     }
@@ -238,6 +253,7 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
 
                 $this->memory = $memory;
                 $this->surface = null;
+                $this->unregistered();
                 $this->geometry = new SurfaceGeometry($geometry->width, $geometry->height, $geometry->scale, $format, $geometry->rotation);
                 $this->repainted = [];
                 $this->drawsOn(null);
@@ -282,6 +298,7 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
                 $this->geometry = $geometry;
                 $this->repainted = [];
                 $this->drawsOn($readied);
+                $this->registerWith($surface);
 
                 return true;
             });
@@ -354,6 +371,37 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
     }
 
     /**
+     * Asks the painter, where it runs, to leave the surface it is prepared on, and keep its programs,
+     * its meshes and textures and its own targets. Nothing waits here. A frame in flight is painted
+     * first, on the surface as it still is. From this call the painter is on no surface on this side;
+     * what the bridge readied on the window's side is taken out once the painter has answered.
+     *
+     * @return Promise<bool> true once the painter has let the surface go where it runs; false when it
+     *                       was on none
+     */
+    public function leaving(): Promise
+    {
+        $this->unregistered();
+
+        if (is_null($this->surface)) {
+            return $this->settled(false);
+        }
+
+        $left = $this->worker->leaving($this->name);
+        $this->surface = null;
+        $this->geometry = null;
+        $this->repainted = [];
+        $readied = $this->readied;
+        $this->readied = null;
+
+        return is_null($readied) ? $left : $left->then(function (bool $done) use ($readied): bool {
+            $this->unready($readied);
+
+            return $done;
+        });
+    }
+
+    /**
      * How the painter shows a frame on its surface, as it last said: when it was prepared there,
      * where config's way is asked of it, and when it answered syncing().
      */
@@ -390,6 +438,7 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
         $this->worker->release($this->name);
         $this->memory = null;
         $this->surface = null;
+        $this->unregistered();
         $this->geometry = null;
         $this->repainted = [];
         $this->drawsOn(null);
@@ -410,6 +459,7 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
         $released = $this->worker->releasing($this->name);
         $this->memory = null;
         $this->surface = null;
+        $this->unregistered();
         $this->geometry = null;
         $this->repainted = [];
         $readied = $this->readied;
@@ -555,6 +605,27 @@ class RoutedPainter implements PaintsMemory, PaintsSurface
     /**
      * Rejects every message still held: its painter is released before it could be sent.
      */
+    /**
+     * Registers with a surface that says when it is about to lose its backing, in place of any
+     * registration with the surface before it.
+     */
+    private function registerWith(DrawingSurface $surface): void
+    {
+        $this->unregistered();
+
+        if ($surface instanceof AnnouncesLeaving) {
+            $this->unregister = $surface->onLeaving(fn (): Promise => $this->leaving());
+        }
+    }
+
+    private function unregistered(): void
+    {
+        if (!is_null($this->unregister)) {
+            ($this->unregister)();
+            $this->unregister = null;
+        }
+    }
+
     private function untold(): void
     {
         $held = [...$this->told_ahead, ...$this->told_behind];

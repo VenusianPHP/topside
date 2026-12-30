@@ -21,6 +21,7 @@ abstract class DisplayApplication extends TopsideApplicationKernel
 {
     protected array $display_bootstrappers = [
         LoadEventLoopBreaker::class,
+        \Surface\Core\Bootstrap\CheckPainting::class,
         LoadFonts::class,
         ConnectPaintingLibraries::class,
         ConnectPaintingShaders::class,

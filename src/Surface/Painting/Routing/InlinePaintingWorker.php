@@ -21,6 +21,7 @@ use Surface\Contracts\Painting\TellsDrawers;
 use Surface\Contracts\Painting\Exceptions\PaintingException;
 use Surface\Contracts\Painting\Shading\PresentSync;
 use Surface\Contracts\Painting\Shading\SyncsFrames;
+use Surface\Contracts\Painting\Shading\LeavesSurfaces;
 
 /**
  * Runs the bridge and its painters in the calling process. A frame is painted on the spot and its
@@ -175,6 +176,13 @@ class InlinePaintingWorker implements PaintingWorker
         $painter = $this->bridge->painter($name);
 
         return $this->settled(($painter instanceof SyncsFrames) && $painter->setSync($sync));
+    }
+
+    public function leaving(string $name): Promise
+    {
+        $painter = $this->bridge->painter($name);
+
+        return $this->settled(($painter instanceof LeavesSurfaces) && !is_null($painter->surface()) && $painter->leaveSurface());
     }
 
     public function shows(string $name): PresentSync

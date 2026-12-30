@@ -19,6 +19,7 @@ abstract class WindowedMVCApplication extends TopsideApplicationKernel
     protected array $toolkit_bootstrappers = [
         LoadEventLoopBreaker::class,
         LoadSignals::class,
+        \Surface\Core\Bootstrap\CheckPainting::class,
         ConnectWindowingBridge::class,
         LoadNavigationService::class,
         LoadFonts::class,

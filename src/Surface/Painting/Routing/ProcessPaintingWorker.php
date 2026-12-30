@@ -348,6 +348,14 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
     }
 
     /**
+     * A painter in a worker process is never on a surface, so it has none to leave.
+     */
+    public function leaving(string $name): Promise
+    {
+        return $this->settled(false);
+    }
+
+    /**
      * A painter in a worker process is never on a surface, so it shows nothing and is never asked
      * for another way.
      */

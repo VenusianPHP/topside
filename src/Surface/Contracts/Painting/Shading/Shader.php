@@ -41,6 +41,15 @@ final readonly class Shader
         $this->written = $by_language;
     }
 
+    /**
+     * Whether it is run for its numbers and drawn with by nothing: it has a source for COMPUTE.
+     */
+    public function computes(): bool
+    {
+        return isset($this->portable[ShaderStage::COMPUTE->value])
+            || array_any($this->written, fn (array $stages) => isset($stages[ShaderStage::COMPUTE->value]));
+    }
+
     public function portable(ShaderStage $stage): ?ShaderSource
     {
         return $this->portable[$stage->value] ?? null;

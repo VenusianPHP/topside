@@ -32,13 +32,22 @@ interface DrawsMeshes
     public function indices(string|MemorySpan $data, IndexFormat $format): ?Indices;
 
     /**
-     * Replaces a mesh's records, or an index set's indices, from $first on. Nothing grows. It may be
+     * Uploads whole numbers for a shader to read by element: $height rows of $width elements, filled
+     * row by row. A span is uploaded from its address by the painter's library, and is the caller's
+     * again once this returns. It is kept as a mesh is, until the painter is released. Null, with
+     * each reason logged once, for a size below one or past the side the library reports, for bytes
+     * that do not fill every row exactly, and for a painter whose library reads no data.
+     */
+    public function data(string|MemorySpan $bytes, DataFormat $format, int $width, int $height): ?Data;
+
+    /**
+     * Replaces a mesh's records, an index set's indices, or whole rows of data, from $first on. Nothing grows. It may be
      * called in a frame: the pass that is open is ended, and the next draw opens it again as it was.
      *
      * @return bool false, with the reason logged, for something this painter did not make, data that is
-     *              not whole records or runs past the end, and a painter whose library cannot
+     *              not whole records or rows or runs past the end, and a painter whose library cannot
      */
-    public function update(Mesh|Indices $held, string|MemorySpan $data, int $first = 0): bool;
+    public function update(Mesh|Indices|Data $held, string|MemorySpan $data, int $first = 0): bool;
 
     /**
      * Draws with a loaded shader that has no role. A mesh that steps by vertex is drawn as $vertices
@@ -49,8 +58,10 @@ interface DrawsMeshes
      * With $indices, $vertices of them are drawn from $first, each naming a record of the mesh, which
      * steps by vertex.
      *
-     * @param array<int, Image|Texture|TextureBinding> $textures by the binding the shader reads each at;
-     *        one given bare is read smooth and held at its edge
+     * @param array<int, Image|Texture|TextureBinding|Buffer> $textures by the binding the shader reads each at;
+     *        one given bare is read smooth and held at its edge. Data is read by element, whatever
+     *        filter and spread it is given with. Both stages can read every texture. A buffer of a
+     *        painter that Computes is read as the shader declares it, and is written by no draw
      * @param DrawState|null $state what the draw does with depth and facing; null is a draw as it always was
      * @return bool false, with the reason logged, outside a frame; for a shader that is not loaded; for
      *              a state that uses depth on a target with none, or that the painter's library does
@@ -91,8 +102,8 @@ interface DrawsMeshes
      * Null, logged with the reason, for a shape the painter's library cannot make: a size it cannot
      * hold, no colour or more than it writes in one pass, more than one colour or depth that is read
      * with four samples, depth that is read without depth, or samples other than 1 or 4. Its shape is
-     * the caller's and owes nothing to the frame's, so it is kept, as a mesh is, until the painter is
-     * released: preparing the painter again, for a window that was resized or moved to another
+     * the caller's and owes nothing to the frame's, so it is kept, as a mesh is, for as long as the
+     * caller holds it or a texture of it, and until the painter is released: preparing the painter again, for a window that was resized or moved to another
      * display, leaves it as it is.
      */
     public function target(TargetShape $shape): ?Target;

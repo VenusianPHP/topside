@@ -13,6 +13,7 @@ use Surface\Contracts\Toolkits\Mail\WindowClosed;
 use Surface\Contracts\Toolkits\Mail\Windows\WindowModeChanged;
 use Surface\Contracts\Windowing\Exceptions\WindowingException;
 use Surface\Contracts\Windowing\StateMachines\ProvisioningStatus;
+use Surface\Windowing\Window;
 
 /**
  * The shell of an application whose primary window is a stage: one drawing surface as its whole
@@ -90,12 +91,22 @@ class ActorStageShell extends WindowedShell
         $this->askConfiguredMode($window, $configured);
 
         $window->onCloseRequested(function () use ($window): void {
-            $window->close();
+            $closed = function () use ($window): void {
+                if($this->app->has('signals'))
+                {
+                    $this->app['signals']->dispatch(new WindowClosed($window->name()));
+                }
+            };
 
-            if($this->app->has('signals'))
-            {
-                $this->app['signals']->dispatch(new WindowClosed($window->name()));
+            // A window a painter draws on closes once the painter has let its surface go; any other, at once.
+            if ($window instanceof Window) {
+                $window->closeWhenLeft($closed);
+
+                return;
             }
+
+            $window->close();
+            $closed();
         });
     }
 

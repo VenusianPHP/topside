@@ -124,6 +124,14 @@ interface PaintingWorker
     public function syncing(string $name, PresentSync $sync): Promise;
 
     /**
+     * Asks the painter, where it runs, to leave the surface it is prepared on and keep the rest,
+     * without waiting. A frame sent before this is painted first.
+     *
+     * @return Promise<bool> false when the painter was on no surface, and when the painting side was lost
+     */
+    public function leaving(string $name): Promise;
+
+    /**
      * How the painter shows a frame on its surface, as the painting side last said: in its answer to
      * a prepare on a surface, where config's way is asked for, and in its answer to syncing(). Synced
      * until it has said.

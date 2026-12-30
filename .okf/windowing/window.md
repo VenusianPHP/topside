@@ -69,3 +69,19 @@ A window opens windowed. `WindowMode` has three: `WINDOWED`, `BORDERLESS` (no bo
 [^mixed]: MixedFunctionWindow
 [^states]: Window states
 [^design]: Drawing surface design
+
+# Closing a window a painter draws on
+
+A painter prepared on a window's surface by its native handle holds something made on that window: a swapchain, a layer, a context. A window is closed once every such painter has let the surface go.
+
+| Call | Does |
+|---|---|
+| `closeWhenLeft(?Closure $closed)` | tells the painters on the surface, and closes the window when each has answered, then calls `$closed`. It never waits. With no painter on the surface the window is closed in the call |
+| `closing(): Promise<bool>` | the same, answered by promise; a second call while the first waits answers the same promise |
+| `close()` | unchanged for a caller: it returns with the window closed. A package's `close()` calls `waitForPainters()` before its native close, which waits for each painter as releasing a painter waits |
+
+- **The shells use `closeWhenLeft()`.** The staged shell dispatches `WindowClosed` once the window has closed; the toolkit kit closes its window the same way.
+- **A package that has not adopted `waitForPainters()`** closes at once from its own `close()`, as before. Asked through `closeWhenLeft()` or `closing()`, its painters still leave first.
+- **The surface says it is going.** `Surface` is an `AnnouncesLeaving`: `onLeaving($leave)` registers what to do, and `leaving()` tells everyone once and answers the promises of those not done. From `leaving()` until the surface next changes state, `drawable()` is false.
+- **A painting side that was lost** answers its promise with the lost value, and the window closes.
+

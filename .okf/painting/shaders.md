@@ -37,6 +37,8 @@ Topside ships no shaders, and names no shading language: a language is a string 
 
 A shader with no role is drawn by its owner through `DrawsMeshes`, with a `VertexLayout` of its own.[^contracts]
 
+A shader with a `COMPUTE` stage draws nothing. Its owner runs it through `Computes`, which a painter is when its package extends `ComputingPainter`: on buffers the painter keeps, in order with the frames and draws around it. `reading()` answers a `ReadBack`, a promise with no event loop behind it: `settled()` looks at the library, and `wait()` waits for it where the painter runs. The memory it lends is good until the buffer is read back again.
+
 # Compiling
 
 `ShaderCompiling::source($shader, $language, $stage)` answers, in this order: the source written by hand for that language, the portable source as it is when it is in that language already, the portable source compiled.[^compiling]
@@ -91,6 +93,8 @@ A shader with no role is drawn through `DrawsMeshes`. As it always was, a draw i
 
 # A caller's targets: size, colours, depth, samples
 
+**Data.** `data($bytes, DataFormat, $width, $height)` uploads whole numbers in rows, by string or by address: `UBYTE`, `UBYTE_4` or `SHORT`. The bytes fill every row exactly. A shader declares an integer sampler and reads with `texelFetch`, in either stage; a filter or spread given with it is ignored. `update()` replaces whole rows from a row on, in order with the draws around it. It is for tables: a palette, a color lookup, a height map, a file's records.
+
 `offscreen($width, $height)` makes a target shaped like the frame. `target(TargetShape)` makes one of the caller's own shape. Its shape owes nothing to the frame's, so, like a mesh, it is kept until the painter is released: preparing the painter again, for a window that was resized or moved to another display, leaves it as it is. A frame-shaped `offscreen()` and the capture are let go when the painter's own target is remade.
 
 | `TargetShape` | Says | Default |
@@ -127,4 +131,13 @@ A frame on a surface ends by closing its last pass and calling `show()`, which a
 - **A painter in memory has no sync.**
 - **`RoutedPainter::syncing($sync)`** answers a promise and never waits. The worker's twin is `syncing()`, and the painting side's message is `sync`.
 - **`RoutedPainter::sync()`** is the way the painting side last said its painter shows frames: its answers to a prepare on a surface and to `sync` both carry it, and the worker keeps it as `shows($name)`. So a way config asked of the painter, which the loop never asked for, is read here too.
+
+# Leaving a surface
+
+A shader painter is a `LeavesSurfaces`: `leaveSurface()` frees its frame target, calls the package's `forgetHandle()` for whatever else it kept on the surface's native handle between prepares, and leaves the painter unprepared. It keeps its compiled programs, meshes, textures and its own targets, and can be prepared again on any surface or in memory.
+
+- **A painter registers with the surface it is prepared on** when the surface is an `AnnouncesLeaving`, and takes the registration back when it is released, prepared elsewhere, or has left.
+- **On the loop** it leaves in the call. **A routed painter** asks the painting side with `leaving()`, by promise: the worker's twin is `leaving($name)` and the painting side's message is `leave`. A frame sent before it is painted first.
+- **A painter in a worker process** is never on a surface and answers false.
+- **A package writes `forgetHandle()`** only when it keeps something on the handle that `freeFrameTarget()` does not free.
 

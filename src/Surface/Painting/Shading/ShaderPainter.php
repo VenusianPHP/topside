@@ -30,6 +30,8 @@ use Surface\Contracts\Painting\DashSupport;
 use Surface\Contracts\Painting\PaintsMemory;
 use Surface\Contracts\Painting\PaintingStatus;
 use Surface\Contracts\Painting\SecondTargetKind;
+use Surface\Contracts\Painting\Shading\Data;
+use Surface\Contracts\Painting\Shading\Buffer;
 use Surface\Contracts\Painting\Shading\Mesh;
 use Surface\Contracts\Painting\Shading\Indices;
 use Surface\Contracts\Painting\Shading\Target;
@@ -37,6 +39,7 @@ use Surface\Contracts\Painting\Shading\Texture;
 use Surface\Contracts\Painting\Shading\ShaderSet;
 use Surface\Contracts\Painting\Shading\ClipSpace;
 use Surface\Contracts\Painting\Shading\DrawState;
+use Surface\Contracts\Painting\Shading\DataFormat;
 use Surface\Contracts\Painting\Shading\ShaderRole;
 use Surface\Contracts\Painting\Shading\VertexStep;
 use Surface\Contracts\Painting\Shading\ShaderStage;
@@ -56,6 +59,9 @@ use Surface\Contracts\Painting\Shading\VertexAttribute;
 use Surface\Contracts\Painting\StateMachines\PainterReady;
 use Surface\Contracts\Painting\Shading\PresentSync;
 use Surface\Contracts\Painting\Shading\SyncsFrames;
+use Surface\Contracts\Drawing\AnnouncesLeaving;
+use Surface\Contracts\Painting\Shading\LeavesSurfaces;
+use Surface\Contracts\Painting\StateMachines\PainterUnprepared;
 
 /**
  * A painter that draws with shaders it is handed, through a graphics language its package calls. It
@@ -78,7 +84,7 @@ use Surface\Contracts\Painting\Shading\SyncsFrames;
  * Every role's shader is given the same inputs: a position in pixels at location 0, a point in user
  * space at location 1, the PaintBlock at set 0 binding 0, and an image at set 0 binding 1.
  */
-abstract class ShaderPainter extends CommandPainter implements PaintsMemory, TakesShaders, PaintsSurface, DrawsMeshes, SyncsFrames
+abstract class ShaderPainter extends CommandPainter implements PaintsMemory, TakesShaders, PaintsSurface, DrawsMeshes, SyncsFrames, LeavesSurfaces
 {
     use DrawsTextFromMasks;
     use PaintsThroughSecondTarget;
@@ -101,6 +107,9 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
     private mixed $frame = null;
 
     private ?DrawingSurface $surface = null;
+
+    /** @var (Closure(): void)|null takes back what the painter registered with the surface it is prepared on */
+    private ?Closure $unregister = null;
 
     private int $generation = 0;
 
@@ -137,7 +146,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
     /** The offscreen, or the target of a caller's shape, into() is drawing into. */
     private ShaderTexture|ShaderTarget|null $into = null;
 
-    /** @var list<ShaderTarget> the targets target() made */
+    /** @var array<int, array{target: WeakReference<ShaderTarget>, textures: list<WeakReference<ShaderTexture>>, native: mixed}> by the target's object id */
     private array $targets = [];
 
     /** @var list<mixed> offscreen targets of the frame's size, free for a second target */
@@ -156,6 +165,12 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
 
     /** @var array<int, array{indices: WeakReference<ShaderIndices>, native: mixed}> by the index set's object id */
     private array $index_sets = [];
+
+    /** @var array<int, array{data: WeakReference<ShaderData>, native: mixed}> by the data's object id */
+    private array $data = [];
+
+    /** @var array<string, bool> the refusals of data logged already */
+    private array $logged_data = [];
 
     /** @var array<string, bool> the refusals of a draw's state logged already */
     private array $logged_states = [];
@@ -286,6 +301,40 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         $this->generation = $surface->generation();
         $this->syncOnSurface();
 
+        // A surface that says when it is about to lose its backing is asked to say so here.
+        if ($surface instanceof AnnouncesLeaving) {
+            $this->unregister = $surface->onLeaving(function (): null {
+                $this->leaveSurface();
+
+                return null;
+            });
+        }
+
+        return true;
+    }
+
+    public function leaveSurface(): bool
+    {
+        $refusal = match (true) {
+            is_null($this->surface) => 'it is on no surface',
+            $this->status() === PaintingStatus::PAINTING => 'it is painting a frame',
+            default => null,
+        };
+
+        if (!is_null($refusal)) {
+            $this->bridge->logFailure("Painter [{$this->name}] did not leave its surface: {$refusal}.");
+
+            return false;
+        }
+
+        $this->unregistered();
+        $this->freeTarget();
+        $this->forgetHandle();
+        $this->surface = null;
+        $this->last_buffer = null;
+        $this->repainted = [];
+        $this->state = new PainterUnprepared();
+
         return true;
     }
 
@@ -337,6 +386,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
 
     public function release(): static
     {
+        $this->unregistered();
         parent::release();
 
         foreach ($this->programs as $programs) {
@@ -361,15 +411,20 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             $this->freeIndices($kept['native']);
         }
 
+        foreach ($this->data as $kept) {
+            $this->freeData($kept['native']);
+        }
+
         // A target of a caller's own shape owes nothing to the frame's: like a mesh, it lives until the painter is released.
-        foreach ($this->targets as $target) {
-            $this->freeShapedTarget($target->native);
+        foreach ($this->targets as $kept) {
+            $this->freeShapedTarget($kept['native']);
         }
 
         $this->programs = [];
         $this->textures = [];
         $this->meshes = [];
         $this->index_sets = [];
+        $this->data = [];
         $this->targets = [];
         $this->surface = null;
         $this->given_memory = null;
@@ -522,8 +577,43 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         return $indices;
     }
 
-    public function update(Mesh|Indices $held, string|MemorySpan $data, int $first = 0): bool
+    public function data(string|MemorySpan $bytes, DataFormat $format, int $width, int $height): ?Data
     {
+        $length = self::lengthOf($bytes);
+        $side = $this->dataSide();
+        $refusal = match (true) {
+            $this->status() === PaintingStatus::UNPREPARED => 'it is not prepared',
+            $side < 1 => 'its library reads no data',
+            ($width < 1) || ($height < 1) => "data is at least one element a side, not {$width} x {$height}",
+            max($width, $height) > $side => "its library holds at most {$side} elements a side, not {$width} x {$height}",
+            $length !== ($width * $height * $format->bytes()) => "its {$length} bytes are not {$height} whole rows of ".($width * $format->bytes()),
+            ($bytes instanceof MemorySpan) && ($bytes->address === 0) => 'its span starts nowhere',
+            default => null,
+        };
+        $native = is_null($refusal) ? $this->makeData($bytes, $format, $width, $height) : null;
+
+        if (is_null($refusal) && is_null($native)) {
+            $refusal = 'its library could not upload it';
+        }
+
+        if (!is_null($refusal)) {
+            $this->refuseData("made no data: {$refusal}");
+
+            return null;
+        }
+
+        $data = new ShaderData($native, $format, $width, $height);
+        $this->data[spl_object_id($data)] = ['data' => WeakReference::create($data), 'native' => $native];
+
+        return $data;
+    }
+
+    public function update(Mesh|Indices|Data $held, string|MemorySpan $data, int $first = 0): bool
+    {
+        if ($held instanceof Data) {
+            return $this->updateData($held, $data, $first);
+        }
+
         $is_mesh = $held instanceof Mesh;
         $own = $is_mesh
             ? (($held instanceof ShaderMesh) && isset($this->meshes[spl_object_id($held)]))
@@ -558,6 +648,47 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         return true;
     }
 
+    private function updateData(Data $held, string|MemorySpan $bytes, int $first): bool
+    {
+        $length = self::lengthOf($bytes);
+        $row = $held->width() * $held->format()->bytes();
+        $rows = intdiv($length, $row);
+        $refusal = match (true) {
+            !$this->holdsData($held) => 'it is not data it made',
+            ($length < 1) || (($length % $row) !== 0) => "its {$length} bytes are not whole rows of {$row}",
+            ($bytes instanceof MemorySpan) && ($bytes->address === 0) => 'its span starts nowhere',
+            ($first < 0) || (($first + $rows) > $held->height()) => "rows {$first} to ".($first + $rows)." run past the {$held->height()} it holds",
+            default => null,
+        };
+
+        if (is_null($refusal)) {
+            $this->endPassIfOpen();
+            $refusal = $this->writeData($held->native, $bytes, $held->format(), $held->width(), $first, $rows) ? null : 'its library could not write it';
+        }
+
+        if (!is_null($refusal)) {
+            $this->refuseData("did not update data: {$refusal}");
+
+            return false;
+        }
+
+        return true;
+    }
+
+    /** Says why data was refused, once for each reason: a caller may ask in every frame. */
+    private function refuseData(string $what): void
+    {
+        if (!isset($this->logged_data[$what])) {
+            $this->logged_data[$what] = true;
+            $this->bridge->logFailure("Painter [{$this->name}] {$what}.");
+        }
+    }
+
+    private function holdsData(Data $data): bool
+    {
+        return ($data instanceof ShaderData) && isset($this->data[spl_object_id($data)]);
+    }
+
     public function clipSpace(): ClipSpace
     {
         return new ClipSpace($this->clipSpaceYDown(), $this->clipSpaceDepthFromZero());
@@ -581,7 +712,6 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
 
         $state ??= new DrawState();
         $program = $this->ownProgram($shader);
-        $bound = [];
         $refusal = match (true) {
             is_null($program) => "no set it holds has a loaded shader [{$shader}] with no role",
             !is_null($mesh) && !($mesh instanceof ShaderMesh) => 'the mesh is not one it made',
@@ -593,19 +723,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             default => null,
         };
 
-        foreach ($textures as $binding => $texture) {
-            $given = ($texture instanceof TextureBinding) ? $texture->texture : $texture;
-            $native = ($given instanceof Image) ? ($this->resolveImage($given)['texture'] ?? null)
-                : ((($given instanceof ShaderTexture) && $this->holdsTexture($given)) ? $given->native : null);
-            $refusal ??= match (true) {
-                is_null($native) => "the texture at binding {$binding} is not one it can read",
-                ($this->into instanceof ShaderTarget) && ($given instanceof ShaderTexture) && $this->into->holds($given) => "the texture at binding {$binding} belongs to the target being drawn into",
-                default => null,
-            };
-            $bound[$binding] = ($texture instanceof TextureBinding)
-                ? [$native, $texture->filter, $texture->spread]
-                : [$native, ImageFilter::BILINEAR, Spread::PAD];
-        }
+        [$bound, $buffers] = $this->resolveBindings($textures, $refusal);
 
         if (!is_null($refusal)) {
             $this->bridge->logFailure("Painter [{$this->name}] did not draw with shader [{$shader}]: {$refusal}.");
@@ -662,9 +780,94 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             $state->front,
             ($indices instanceof ShaderIndices) ? $indices->native : null,
             $indices?->format(),
+            $buffers,
         ));
 
         return true;
+    }
+
+    /**
+     * What each binding of a draw or a compute reads, as the package is handed it: the textures with
+     * how each is read, and the buffers. $refusal is given the first reason one cannot be, unless it
+     * holds a reason already.
+     *
+     * @param array<int, Image|Texture|TextureBinding|Buffer> $textures
+     * @return array{0: array<int, array{0: mixed, 1: ImageFilter, 2: Spread}>, 1: array<int, mixed>}
+     */
+    protected function resolveBindings(array $textures, ?string &$refusal): array
+    {
+        $bound = [];
+        $buffers = [];
+
+        foreach ($textures as $binding => $texture) {
+            $given = ($texture instanceof TextureBinding) ? $texture->texture : $texture;
+
+            if ($given instanceof Buffer) {
+                $buffers[$binding] = $this->nativeBuffer($given);
+                $refusal ??= is_null($buffers[$binding]) ? "the buffer at binding {$binding} is not one it can read" : null;
+
+                continue;
+            }
+
+            $native = match (true) {
+                $given instanceof Image => $this->resolveImage($given)['texture'] ?? null,
+                $given instanceof Data => $this->holdsData($given) ? $given->native : null,
+                default => (($given instanceof ShaderTexture) && $this->holdsTexture($given)) ? $given->native : null,
+            };
+            $refusal ??= match (true) {
+                is_null($native) => "the texture at binding {$binding} is not one it can read",
+                ($this->into instanceof ShaderTarget) && ($given instanceof ShaderTexture) && $this->into->holds($given) => "the texture at binding {$binding} belongs to the target being drawn into",
+                default => null,
+            };
+            // Data is fetched by element: a library that filters whole numbers reads nothing at all.
+            $bound[$binding] = match (true) {
+                $given instanceof Data => [$native, ImageFilter::NEAREST, Spread::PAD],
+                $texture instanceof TextureBinding => [$native, $texture->filter, $texture->spread],
+                default => [$native, ImageFilter::BILINEAR, Spread::PAD],
+            };
+        }
+
+        return [$bound, $buffers];
+    }
+
+    /**
+     * What the package made for a buffer of this painter's; null for any other, and always from a
+     * painter that does not compute.
+     */
+    protected function nativeBuffer(Buffer $buffer): mixed
+    {
+        return null;
+    }
+
+    /**
+     * The compiled shader of that name with a compute stage, from the last set taken that has it.
+     */
+    protected function computeProgram(string $name): mixed
+    {
+        return $this->ownProgram($name, true);
+    }
+
+    /**
+     * Ends the open pass: the next draw opens it again as it was.
+     */
+    protected function betweenPasses(): void
+    {
+        $this->endPassIfOpen();
+    }
+
+    /**
+     * Called as each frame begins, once what nothing holds any longer was let go.
+     */
+    protected function swept(): void {}
+
+    /**
+     * A compute stage made into what the package runs; null when its graphics language refused it,
+     * with what it said logged by the package, and from a package that does not compute. It is let go
+     * with freeShader(), as a drawing shader is.
+     */
+    protected function compileCompute(ShaderSource $source): mixed
+    {
+        return null;
     }
 
     public function capture(Rect ...$areas): ?Texture
@@ -753,7 +956,14 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
 
         $depth = $shape->reads_depth ? new ShaderTexture($this->shapedTargetDepth($native), $shape->width, $shape->height) : null;
 
-        return $this->targets[] = new ShaderTarget($native, $shape, $textures, $depth);
+        $target = new ShaderTarget($native, $shape, $textures, $depth);
+        $this->targets[spl_object_id($target)] = [
+            'target' => WeakReference::create($target),
+            'textures' => array_map(WeakReference::create(...), is_null($depth) ? $textures : [...$textures, $depth]),
+            'native' => $native,
+        ];
+
+        return $target;
     }
 
     public function into(Texture|Target $target, Closure $draw, bool $keeps = false): bool
@@ -762,7 +972,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             return false;
         }
 
-        $own = ($target instanceof Target) ? in_array($target, $this->targets, true) : in_array($target, $this->offscreens, true);
+        $own = ($target instanceof Target) ? (($this->targets[spl_object_id($target)] ?? null)['target'] ?? null)?->get() === $target : in_array($target, $this->offscreens, true);
 
         if (!$own) {
             $what = ($target instanceof Target) ? 'a target: it is not one it made, or it was let go as the painter was released' : 'a texture: it is not an offscreen target it made';
@@ -1273,7 +1483,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
 
     /**
      * Whether the package's clip space has depth from 0 at the near plane to 1 at the far; false where
-     * it runs from -1 to 1, as OpenGL's does.
+     * it runs from -1 to 1.
      */
     protected function clipSpaceDepthFromZero(): bool
     {
@@ -1305,6 +1515,48 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
     {
         $this->bridge->logFailure("Painter [{$this->name}] could not free index data: its package makes it and does not free it.");
     }
+
+    /**
+     * The most elements along one side of a data texture the library holds, as it reports it. Zero,
+     * from a package that does not write this and the three after it, refuses all data.
+     */
+    protected function dataSide(): int
+    {
+        return 0;
+    }
+
+    /**
+     * A texture of whole numbers, $height rows of $width elements filled exactly by the bytes, which a
+     * shader of either stage reads with a fetch by element. drawMesh() is handed what this answers
+     * among a draw's textures. The library copies a span from its address. Null when it could not.
+     */
+    protected function makeData(string|MemorySpan $bytes, DataFormat $format, int $width, int $height): mixed
+    {
+        return null;
+    }
+
+    /**
+     * Writes over $rows whole rows from $row on, in order with the draws before and after it. No pass
+     * is open.
+     */
+    protected function writeData(mixed $native, string|MemorySpan $bytes, DataFormat $format, int $width, int $row, int $rows): bool
+    {
+        return false;
+    }
+
+    /**
+     * Frees what makeData() answered. A package that makes data writes this with it.
+     */
+    protected function freeData(mixed $native): void
+    {
+        $this->bridge->logFailure("Painter [{$this->name}] could not free data: its package makes it and does not free it.");
+    }
+
+    /**
+     * Lets go of whatever else the package made on the surface's native handle and kept between
+     * prepares: the frame target is freed already. A package that keeps nothing there writes nothing.
+     */
+    protected function forgetHandle(): void {}
 
     /**
      * Makes the library show frames on the painter's surface that way; false when the library or the
@@ -1446,7 +1698,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
      */
     abstract protected function readInto(mixed $target, PixelMemory $memory, array $areas): bool;
 
-    private static function lengthOf(string|MemorySpan $data): int
+    protected static function lengthOf(string|MemorySpan $data): int
     {
         return ($data instanceof MemorySpan) ? $data->length : strlen($data);
     }
@@ -1457,6 +1709,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             $this->freeTarget();
         }
 
+        $this->unregistered();
         $this->frame = $frame;
         $this->surface = null;
         $this->given_memory = null;
@@ -1537,9 +1790,15 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
     {
         $shader = $set->shader($name);
         $language = $this->language();
-        $vertex = ShaderCompiling::source($shader, $language, ShaderStage::VERTEX);
-        $fragment = is_null($vertex) ? null : ShaderCompiling::source($shader, $language, ShaderStage::FRAGMENT);
-        $results = is_null($fragment) ? null : $this->compileShader($vertex, $fragment);
+
+        if ($shader->computes()) {
+            $source = ShaderCompiling::source($shader, $language, ShaderStage::COMPUTE);
+            $results = is_null($source) ? null : $this->compileCompute($source);
+        } else {
+            $vertex = ShaderCompiling::source($shader, $language, ShaderStage::VERTEX);
+            $fragment = is_null($vertex) ? null : ShaderCompiling::source($shader, $language, ShaderStage::FRAGMENT);
+            $results = is_null($fragment) ? null : $this->compileShader($vertex, $fragment);
+        }
 
         if (is_null($results)) {
             $this->bridge->logFailure("Painter [{$this->name}] could not use shader [{$name}] of set [{$set->name}] in [{$language}].");
@@ -1580,14 +1839,15 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
     }
 
     /**
-     * The compiled shader of that name with no role, from the last set taken that has it.
+     * The compiled shader of that name with no role, from the last set taken that has it, which
+     * draws or computes as asked.
      */
-    private function ownProgram(string $name): mixed
+    private function ownProgram(string $name, bool $computes = false): mixed
     {
         foreach (array_reverse($this->sets, true) as $set_name => $set) {
             $shader = $set->shader($name);
 
-            if (!is_null($shader) && is_null($shader->role)) {
+            if (!is_null($shader) && is_null($shader->role) && ($shader->computes() === $computes)) {
                 return $this->program($set_name, $name);
             }
         }
@@ -1907,13 +2167,10 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             return true;
         }
 
-        foreach ($this->targets as $target) {
-            if ($target->holds($texture)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any(
+            $this->targets,
+            fn (array $kept) => array_any($kept['textures'], fn (WeakReference $held) => $held->get() === $texture),
+        );
     }
 
     /**
@@ -1937,6 +2194,17 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
         if (($this->sync !== PresentSync::SYNCED) && !$this->applySync($this->sync)) {
             $this->bridge->logFailure("Painter [{$this->name}] shows its frames [synced] again: its library could not keep [{$this->sync->value}] on the surface it was prepared on.");
             $this->sync = PresentSync::SYNCED;
+        }
+    }
+
+    /**
+     * Takes back what the painter registered with the surface it was prepared on.
+     */
+    private function unregistered(): void
+    {
+        if (!is_null($this->unregister)) {
+            ($this->unregister)();
+            $this->unregister = null;
         }
     }
 
@@ -2011,7 +2279,23 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             }
         }
 
+        // A target is let go once nothing holds it nor a texture of it: a caller may keep only what it reads.
+        foreach ($this->targets as $id => $kept) {
+            if (is_null($kept['target']->get()) && array_all($kept['textures'], fn (WeakReference $held) => is_null($held->get()))) {
+                $this->freeShapedTarget($kept['native']);
+                unset($this->targets[$id]);
+            }
+        }
+
+        foreach ($this->data as $id => $kept) {
+            if (is_null($kept['data']->get())) {
+                $this->freeData($kept['native']);
+                unset($this->data[$id]);
+            }
+        }
+
         $this->sweepGlyphMasks();
+        $this->swept();
     }
 
     /**

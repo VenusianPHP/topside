@@ -125,6 +125,7 @@ class TestWindow extends Window implements MixedFunctionWindow, OutputsPixels
         if($this->made > $this->closed)
         {
             $this->runBeforeClose();
+            $this->waitForPainters();
             $this->closed++;
             $this->native = null;
             $this->unprovisioned();

@@ -17,6 +17,9 @@ use Surface\Contracts\Windowing\StateMachines\WindowState;
 use Surface\Contracts\Windowing\StateMachines\ProvisioningStatus;
 use Surface\Contracts\Windowing\StateMachines\WindowUnprovisioned;
 use Surface\Contracts\Windowing\WindowMode;
+use Throwable;
+use Voyager\Contracts\IOPools\Promise;
+use Surface\Contracts\Drawing\AnnouncesLeaving;
 
 /**
  * A library's window, and the host of the drawing surface it stages. This class keeps the books: the
@@ -29,6 +32,15 @@ abstract class Window implements NativeWindow
 
     /** @var list<Closure> */
     protected array $beforeCloseCallbacks = [];
+
+    /** @var list<Closure(): void> called once the window that waits for its painters has closed */
+    private array $afterLeft = [];
+
+    /** Whether the window is waiting for the painters on its surface before it closes. */
+    private bool $leaving = false;
+
+    /** The promise closing() answered while the window waits. */
+    private ?Promise $closing = null;
 
     protected string $title = '';
 
@@ -181,6 +193,105 @@ abstract class Window implements NativeWindow
     protected function readMode(): ?WindowMode
     {
         return null;
+    }
+
+    /**
+     * Closes the window once every painter prepared on its surface has let the surface go, and then
+     * calls $closed. Nothing waits here: a painter on a painting thread finishes the frame it is on
+     * and answers, and the window is closed the turn it has. With no painter on the surface the
+     * window is closed, and $closed called, in this call. Asked again while it waits, it closes once
+     * and calls each $closed.
+     *
+     * @param (Closure(): void)|null $closed
+     */
+    public function closeWhenLeft(?Closure $closed = null): void
+    {
+        if (!is_null($closed)) {
+            $this->afterLeft[] = $closed;
+        }
+
+        if ($this->leaving) {
+            return;
+        }
+
+        $pending = $this->paintersLeaving();
+
+        if ($pending === []) {
+            $this->closeLeft();
+
+            return;
+        }
+
+        $this->leaving = true;
+        $left = count($pending);
+
+        foreach ($pending as $promise) {
+            // However a painter answers, and when its painting side was lost, it holds the window no longer.
+            $promise->finally(function () use (&$left): void {
+                if (--$left === 0) {
+                    $this->closeLeft();
+                }
+            });
+        }
+    }
+
+    /**
+     * As closeWhenLeft(), answered by promise. A second call while the first waits answers the same
+     * promise.
+     *
+     * @return Promise<bool> true when the window closed
+     */
+    public function closing(): Promise
+    {
+        if (is_null($this->closing)) {
+            $promise = $this->closing = $this->bridge->loop()->promise();
+            $this->closeWhenLeft(function () use ($promise): void {
+                $promise->resolve($this->status() === ProvisioningStatus::UNPROVISIONED);
+            });
+        }
+
+        return $this->closing;
+    }
+
+    /**
+     * For a package's close(), before it closes the native window: has every painter prepared on the
+     * window's surface let the surface go, and waits for each, as releasing a painter waits. A
+     * package that does not call this closes under its painters, as every package did before.
+     */
+    protected function waitForPainters(): void
+    {
+        foreach ($this->paintersLeaving() as $promise) {
+            try {
+                $promise->wait();
+            } catch (Throwable $thrown) {
+                $this->logFailure("A painter on window [{$this->name}] failed as it let the surface go: ".$thrown::class.': '.$thrown->getMessage());
+            }
+        }
+    }
+
+    /**
+     * Tells the painters on the window's surface that it is going.
+     *
+     * @return list<Promise> the promises of those that have not let it go yet
+     */
+    private function paintersLeaving(): array
+    {
+        $surface = $this->drawingSurface();
+
+        return ($surface instanceof AnnouncesLeaving) ? $surface->leaving() : [];
+    }
+
+    private function closeLeft(): void
+    {
+        $this->leaving = false;
+        $this->closing = null;
+        $closed = $this->afterLeft;
+        $this->afterLeft = [];
+        $this->close();
+
+        foreach ($closed as $callback) {
+            $callback();
+        }
     }
 
     /**

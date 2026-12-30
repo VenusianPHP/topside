@@ -251,3 +251,22 @@ it('frees a target as the painter is released, and then neither enters it nor re
         ->and(targetWarnings())->toContain('it is not one it made, or it was let go')
         ->and(targetWarnings())->toContain('the texture at binding 0 is not one it can read');
 });
+
+it('lets a target go once nothing holds it nor a texture of it, and keeps one whose colour is still held', function () {
+    $painter = targetPainter();
+    $dropped = $painter->target(new TargetShape(32, 32, samples: 1));
+    $native = $dropped->native;
+    $read = $painter->target(new TargetShape(16, 16, samples: 1))->color();
+    unset($dropped);
+    $painter->begin();
+
+    expect(array_column($painter->hooks('freeShapedTarget'), 'target'))->toBe([$native])
+        ->and($painter->draw('glow', null, 4, textures: [1 => $read]))->toBeTrue();
+
+    $painter->end();
+    unset($read);
+    $painter->begin();
+    $painter->end();
+
+    expect($painter->hooks('freeShapedTarget'))->toHaveCount(2);
+});

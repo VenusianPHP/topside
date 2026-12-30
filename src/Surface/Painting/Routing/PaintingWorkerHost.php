@@ -29,6 +29,7 @@ use Surface\Painting\PaintingLibraryConnectionBridge;
 use Surface\Contracts\Painting\TellsDrawers;
 use Surface\Contracts\Painting\Shading\PresentSync;
 use Surface\Contracts\Painting\Shading\SyncsFrames;
+use Surface\Contracts\Painting\Shading\LeavesSurfaces;
 
 /**
  * The painting side of a thread or a worker process: it holds the bridge and its painters and
@@ -133,6 +134,7 @@ final class PaintingWorkerHost
                 'render' => $this->render($message),
                 'drawer' => $this->tell($message),
                 'sync' => $this->sync($message),
+                'leave' => $this->leave($message),
                 'release' => $this->release($message['name']),
                 'held' => ['ok' => true, 'held' => $this->packer->receivedCount()],
                 'shutdown' => $this->shutdown(),
@@ -307,6 +309,17 @@ final class PaintingWorkerHost
             'ok' => ($painter instanceof SyncsFrames) && !is_null($sync) && $painter->setSync($sync),
             'sync' => $this->shows($message['name']),
         ];
+    }
+
+    /**
+     * @param array<string, mixed> $message
+     * @return array<string, mixed>
+     */
+    private function leave(array $message): array
+    {
+        $painter = $this->bridge->painter($message['name']);
+
+        return ['ok' => ($painter instanceof LeavesSurfaces) && !is_null($painter->surface()) && $painter->leaveSurface()];
     }
 
     /**
