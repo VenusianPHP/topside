@@ -60,7 +60,7 @@ final class ComputeCheck
         );
         $frame = function (string $name, callable $draw) use ($painter, $pixels, &$answers): void {
             $painter->begin();
-            $painter->paint(0xFF000000);
+            $painter->paint(0xFF << 24);
             $draw();
             $painter->end();
             memcpy($pixels, $painter->memory()->address, 64);

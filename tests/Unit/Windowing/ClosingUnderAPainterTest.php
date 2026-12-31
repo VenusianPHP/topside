@@ -123,7 +123,7 @@ it('asks the painter to leave behind a frame it is still painting, and leaves th
     [$window, $surface] = closingWindow();
     [$routed, $worker] = heldPainterOn($surface);
     $frame = new CommandBuffer();
-    $frame->paint(0xFF112233);
+    $frame->paint(0xFF << 24 | 0x112233);
     $frame->finish();
     $submitted = $routed->submit($frame);
     $worker->calls = [];
@@ -240,7 +240,7 @@ it('has a painter on the loop leave in the call: its frame target and what its p
 
     // The target it made before it left is still its own: a frame draws into it.
     $drew = $painter->into($own, function () use ($painter): void {
-        $painter->paint(0xFF336699);
+        $painter->paint(0xFF << 24 | 0x336699);
     });
     $painter->end();
 

@@ -48,7 +48,7 @@ final class DataCheck
         $values = fn (float $left, float $right, int $reads, int $places = 0): string => pack('g4V4', $left, $right, -1.0, 1.0, $reads, $places, 16, 0);
         $frame = function (string $name, callable $draw) use ($painter, $memory, &$pictures): void {
             $painter->begin();
-            $painter->paint(0xFF000000);
+            $painter->paint(0xFF << 24);
             $draw();
             $painter->end();
             memcpy($memory, $painter->memory()->address, 64);
