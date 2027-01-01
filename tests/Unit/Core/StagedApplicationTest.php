@@ -140,6 +140,32 @@ it('requests a quit when the staged window closes, unless quit_on_close is off',
     expect($quits)->toBe(['main']);
 });
 
+it('hands its surface to whoever asks, once it can be drawn on and not after it is closed', function () {
+    $shell = new ActorStageShell(test()->app);
+    $bridge = test()->app['window-bridge:test'];
+    $given = [];
+    $give = function (DrawingSurface $surface) use (&$given): void {
+        $given[] = $surface;
+    };
+
+    // There is nothing to wait for before it is open.
+    $shell->whenDrawable($give);
+    $shell->open();
+    $surface = $shell->surface();
+    $shell->whenDrawable($give);
+    $bridge->commit();
+    $bridge->commit();
+
+    expect($given)->toBe([$surface]);
+
+    $shell->whenDrawable($give);
+    expect($given)->toBe([$surface, $surface]);
+
+    $shell->close();
+    $shell->whenDrawable($give);
+    expect($given)->toHaveCount(2);
+});
+
 /**
  * A staged kernel that records each surface handed to staged(), with its activate() and its release
  * of the window callable from the test.

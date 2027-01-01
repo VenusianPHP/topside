@@ -2,7 +2,6 @@
 
 namespace Surface\Core\Kernels;
 
-use Closure;
 use Surface\Core\Bootstrap\LoadFonts;
 use Surface\Core\Shells\ActorStageShell;
 use Surface\Core\Bootstrap\LoadStageSignals;
@@ -12,8 +11,6 @@ use Surface\Core\Bootstrap\ConnectInputDevices;
 use Surface\Core\Bootstrap\ConnectPaintingLibraries;
 use Surface\Core\Bootstrap\ConnectPaintingShaders;
 use Surface\Contracts\Drawing\DrawingSurface;
-use Surface\Contracts\Windowing\NativeWindow;
-use Surface\Windowing\WindowingLibraryConnectionBridge;
 use Voyager\Contracts\NutsAndBolts\ApplicationShell;
 
 /**
@@ -32,12 +29,6 @@ abstract class WindowStageApplication extends TopsideApplicationKernel
         ConnectPaintingShaders::class,
         ConnectInputDevices::class,
     ];
-
-    /**
-     * Waits for the surface to become drawable, on each turn of the window's library; null once it
-     * has, or when nothing is waiting.
-     */
-    private ?Closure $awaitingDrawable = null;
 
     public function bootstrappers(): array
     {
@@ -67,17 +58,7 @@ abstract class WindowStageApplication extends TopsideApplicationKernel
         {
             $shell->open();
 
-            $surface = $shell->surface();
-            $window = $surface?->host();
-
-            if($surface && $surface->drawable())
-            {
-                $this->staged($surface);
-            }
-            elseif($surface && ($window instanceof NativeWindow) && ($window->bridge() instanceof WindowingLibraryConnectionBridge))
-            {
-                $this->handOverWhenDrawable($surface, $window->bridge());
-            }
+            $shell->whenDrawable($this->staged(...));
         }
     }
 
@@ -87,47 +68,4 @@ abstract class WindowStageApplication extends TopsideApplicationKernel
      * surface's generation() goes up each time its size, scale or backing changes after this.
      */
     protected function staged(DrawingSurface $surface): void {}
-
-    /**
-     * Stops waiting for the surface before the window is let go, so nothing is handed over as the
-     * application ends.
-     */
-    protected function releaseVisualOutputs(): void
-    {
-        $this->stopAwaiting();
-
-        parent::releaseVisualOutputs();
-    }
-
-    /**
-     * Hands the surface over after the first turn of the window's library at which it is drawable.
-     */
-    private function handOverWhenDrawable(DrawingSurface $surface, WindowingLibraryConnectionBridge $bridge): void
-    {
-        $this->awaitingDrawable = function () use ($surface, $bridge): void {
-            if($surface->drawable())
-            {
-                $this->stopAwaiting($bridge);
-                $this->staged($surface);
-            }
-        };
-
-        $bridge->afterCommit($this->awaitingDrawable);
-    }
-
-    private function stopAwaiting(?WindowingLibraryConnectionBridge $bridge = null): void
-    {
-        if($this->awaitingDrawable)
-        {
-            $shell = $this->app->make(ApplicationShell::class);
-            $bridge ??= ($shell instanceof ActorStageShell) ? $shell->surface()?->host()?->bridge() : null;
-
-            if($bridge instanceof WindowingLibraryConnectionBridge)
-            {
-                $bridge->forgetAfterCommit($this->awaitingDrawable);
-            }
-
-            $this->awaitingDrawable = null;
-        }
-    }
 }

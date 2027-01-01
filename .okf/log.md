@@ -1,5 +1,8 @@
 # venusian/topside Update Log
 
+## 2026-12-31
+* **0.12.4**: `ActorStageShell::whenDrawable()` hands its surface over the turn it can first be drawn on. It was private to `WindowStageApplication`, which now asks the shell, so a kernel of another package can too.
+
 ## 2026-12-30
 * **Creation**: shaders run for their numbers. `ShaderStage` gains `COMPUTE`, and a painter whose library runs such a stage is a `Computes`: `buffer()`, `write()`, `compute()` over a count of groups, and `reading()`, which lends the bytes by promise. A package extends `ComputingPainter` in place of `ShaderPainter`; every other package is unchanged. A draw binds a `Buffer` among its textures. A `ShaderSource` carries a compute stage's group size where its language does not. Testing's `ComputeCheck` holds each package to the same numbers. [shaders](painting/shaders.md)
 * **Creation**: `Painting::computes()` says whether the configured library's painters compute, from its bridge being an `OffersCompute`, with no painter made. `RoutedPainter::alone()` says whether another painter shares the thread or process one runs on.

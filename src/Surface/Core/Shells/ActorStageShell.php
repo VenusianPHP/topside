@@ -2,6 +2,7 @@
 
 namespace Surface\Core\Shells;
 
+use Closure;
 use Surface\Input\Input;
 use Surface\Drawing\PixelSurface;
 use Surface\Contracts\Drawing\DrawingSurface;
@@ -14,6 +15,7 @@ use Surface\Contracts\Toolkits\Mail\Windows\WindowModeChanged;
 use Surface\Contracts\Windowing\Exceptions\WindowingException;
 use Surface\Contracts\Windowing\StateMachines\ProvisioningStatus;
 use Surface\Windowing\Window;
+use Surface\Windowing\WindowingLibraryConnectionBridge;
 
 /**
  * The shell of an application whose primary window is a stage: one drawing surface as its whole
@@ -32,6 +34,54 @@ class ActorStageShell extends WindowedShell
     public function surface(): ?DrawingSurface
     {
         return $this->surface;
+    }
+
+    /** Takes the surface off the library's turns; null when nothing waits for it. */
+    private ?Closure $stop_awaiting = null;
+
+    /**
+     * Hands the surface over the turn it can first be drawn on: at once when it can be already, or after
+     * the turn of the window's library at which it is. Called once, and not at all when the shell closes
+     * first. One wait stands at a time: a later one takes the place of the one before.
+     *
+     * @param Closure(DrawingSurface): void $then
+     */
+    public function whenDrawable(Closure $then): void
+    {
+        $this->stopAwaiting();
+        $surface = $this->surface;
+        $window = $surface?->host();
+
+        if($surface && $surface->drawable())
+        {
+            $then($surface);
+        }
+        elseif($surface && ($window instanceof NativeWindow) && (($bridge = $window->bridge()) instanceof WindowingLibraryConnectionBridge))
+        {
+            $awaiting = function () use ($surface, $then): void {
+                if($surface->drawable())
+                {
+                    $this->stopAwaiting();
+                    $then($surface);
+                }
+            };
+
+            $this->stop_awaiting = fn () => $bridge->forgetAfterCommit($awaiting);
+            $bridge->afterCommit($awaiting);
+        }
+    }
+
+    public function close(): void
+    {
+        $this->stopAwaiting();
+
+        parent::close();
+    }
+
+    private function stopAwaiting(): void
+    {
+        [$stop, $this->stop_awaiting] = [$this->stop_awaiting, null];
+        $stop && $stop();
     }
 
     protected function getEngine(): ?string
