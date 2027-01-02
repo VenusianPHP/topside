@@ -9,7 +9,7 @@
         "framebuffer"
     ],
     "license": "MIT",
-    "version": "0.12.4",
+    "version": "0.12.5",
     "homepage": "https://venusian.projectsaturnstudios.com/ecosystem/venusian/topside/0.12.x",
     "support": {
         "issues": "https://github.com/VenusianPHP/topside/issues",

@@ -436,7 +436,7 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
         $boot = [
             'cmd' => 'boot',
             'bridge_class' => $this->bridge_class,
-            'text_bridge_class' => $this->textBridgeClass(),
+            'text_providers' => PaintingWorkerHost::textProviders($this->app, $this->bridge_class),
             'config' => $this->app->has('config') ? $this->app['config']->all() : [],
             'fonts' => PaintingWorkerHost::sendableFonts(),
         ];
@@ -683,17 +683,4 @@ class ProcessPaintingWorker extends WakeSource implements PaintingWorker
         $this->packer->reset();
     }
 
-    /**
-     * The class of the bridge of the library config.painting.text names, when the application
-     * registered one that is not the bridge being routed; its providers are registered on the
-     * painting side too.
-     */
-    private function textBridgeClass(): ?string
-    {
-        $named = $this->app->has('config') ? ($this->app['config']['painting.text'] ?? null) : null;
-        $key = "painting-bridge:{$named}";
-        $class = (is_string($named) && ($named !== '') && isset($this->app[$key])) ? $this->app[$key]::class : null;
-
-        return ($class === $this->bridge_class) ? null : $class;
-    }
 }

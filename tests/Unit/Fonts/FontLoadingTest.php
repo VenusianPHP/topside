@@ -84,3 +84,13 @@ it('opens each file, face and named instance once, opens it anew after release, 
         ->and($log->logged('was not loaded: its library is offline.'))->toBeTrue()
         ->and(test()->loader->calls)->toBe(['bringOnline', "open:{$file}#0", "open:{$file}#1", "open:{$file}#0", 'close:1', "open:{$file}#0", 'close:2', 'close:3', 'close:4']);
 });
+
+it('opens a variable font once for each set of axis values, in whatever order they are given', function () {
+    $loader = FontLoading::driver('test');
+    $font = fn (array $axes) => $loader->load(new FontSource(test()->file, 0, $axes));
+    $heavy = $font(['wght' => 700.0, 'wdth' => 90.0]);
+
+    expect($font(['wdth' => 90.0, 'wght' => 700.0]))->toBe($heavy)
+        ->and($font(['wght' => 400.0, 'wdth' => 90.0]))->not->toBe($heavy)
+        ->and($font([]))->not->toBe($heavy);
+});

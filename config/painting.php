@@ -9,10 +9,11 @@ return [
     | Text Library
     |----------------------------------------------------------------------
     |
-    | The painting library that sets text when the default one has no font
-    | engine of its own, as a graphics language has none. It sets each
-    | line, and its own painter makes the line into the mask the default
-    | library lays down. A library that sets its own text never reads this.
+    | What sets text when the default painting library has no font engine of
+    | its own, as a graphics language has none: the name a package added its
+    | text setting driver under. A painter that draws with shaders needs one
+    | that supplies the shapes of its glyphs, and draws them on the graphics
+    | card. A library that sets its own text never reads this.
     |
     */
     'text' => env('PAINTING_TEXT_LIBRARY'),

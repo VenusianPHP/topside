@@ -52,7 +52,7 @@ while (true) {
 
         if ($cmd === 'boot') {
             try {
-                $host = PaintingWorkerHost::boot($argv[1], $message['bridge_class'], $message['config'] ?? [], $message['fonts'] ?? [], $message['text_bridge_class'] ?? null);
+                $host = PaintingWorkerHost::boot($argv[1], $message['bridge_class'], $message['config'] ?? [], $message['fonts'] ?? [], $message['text_providers'] ?? []);
                 $answer(['ok' => true, 'seq' => $message['seq'] ?? 0]);
             } catch (Throwable $e) {
                 $boot_error = $e::class.': '.$e->getMessage();

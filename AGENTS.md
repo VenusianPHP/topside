@@ -50,4 +50,9 @@ For example only Blend2D can use the context the Blend2D provides when opening a
 Cairo can use a context provided by FreeType.
 That list is not exhaustive in the slightest. Keen observation of these patterns is not optional.
 
-A run is made and drawn by the same library, the way an open font is used only by the library that opened it
+An open font is used only by the library that opened it. Who draws the text depends on the painter:
+- A CPU painter's library sets the text and draws it.
+- Metal, Vulkan and OpenGL have no font engine. The driver config.painting.text names sets the text and hands over the
+  shapes of its glyphs, and the graphics card draws them. No library makes a pixel of it.
+
+See [Fonts and text](.okf/fonts/fonts.md).

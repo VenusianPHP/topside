@@ -37,6 +37,22 @@ final readonly class ShaderSet
     }
 
     /**
+     * The set's shader for glyphs written in an encoding: the last one that reads it.
+     */
+    public function reading(string $encoding): ?Shader
+    {
+        $results = null;
+
+        foreach ($this->shaders as $shader) {
+            if ($shader->reads === $encoding) {
+                $results = $shader;
+            }
+        }
+
+        return $results;
+    }
+
+    /**
      * The set's shader for a drawing job: the last one that names the role.
      */
     public function filling(ShaderRole $role): ?Shader

@@ -4,9 +4,9 @@ namespace Surface\Contracts\Drawing\Commands;
 
 /**
  * Glyphs a library set, held in that library's memory, or the text a library that maps text to its
- * glyphs as it draws keeps as its run. Only a painter of the library that set a run draws it, as only
- * that library can use the font the run was set with. A run no library set is given as an outline,
- * which every painter fills.
+ * glyphs as it draws keeps as its run. A painter of the library that set a run draws it, as it can use
+ * the font the run was set with; so does a painter that draws with shaders, when the library's driver is
+ * a SuppliesGlyphShapes. A run no library set is given as an outline, which every painter fills.
  */
 interface GlyphRun
 {

@@ -4,8 +4,12 @@ namespace Surface\Painting\Routing;
 
 use Throwable;
 use UnitEnum;
+use InvalidArgumentException;
 use Surface\Fonts\Text;
 use Surface\Fonts\Fonts;
+use Surface\Fonts\TextSettingManager;
+use Voyager\Contracts\Core\FrameworkCore;
+use Surface\Contracts\Fonts\SuppliesGlyphShapes;
 use Voyager\Config\Repository;
 use Voyager\Core\RenderedInstance;
 use Surface\Contracts\Drawing\Rotation;
@@ -72,6 +76,44 @@ final class PaintingWorkerHost
     }
 
     /**
+     * The providers the painting side registers for what config.painting.text names: those of the text
+     * setting driver, when it supplies the shapes of its glyphs, or else those of the painting library of
+     * that name. None when config names nothing, or the library being routed itself.
+     *
+     * @param class-string<PaintingBridge> $bridge_class the bridge being routed
+     * @return list<class-string<\Voyager\NutsAndBolts\ServiceProvider>>
+     */
+    public static function textProviders(FrameworkCore $app, string $bridge_class): array
+    {
+        $named = $app->has('config') ? ($app['config']['painting.text'] ?? null) : null;
+
+        if (!is_string($named) || ($named === '')) {
+            return [];
+        }
+
+        $setter = null;
+
+        if ($app->has(TextSettingManager::class)) {
+            try {
+                $setter = $app->make(TextSettingManager::class)->driver($named);
+            } catch (InvalidArgumentException) {
+                // No package added a driver of that name: the painting library of the name is looked for.
+            }
+        }
+
+        if ($setter instanceof SuppliesGlyphShapes) {
+            return $setter::paintingSideProviders();
+        }
+
+        $key = "painting-bridge:{$named}";
+        $library = isset($app[$key]) ? $app[$key]::class : $bridge_class;
+
+        return (($library !== $bridge_class) && is_a($library, PaintingLibraryConnectionBridge::class, true))
+            ? $library::paintingSideProviders()
+            : [];
+    }
+
+    /**
      * Builds the application a painting library expects to find, with the providers its bridge
      * names, and the bridge on it. When the application compiles shaders, the painting side also gets
      * the Painting component's provider and the provider each compiler config.painting.compilers names
@@ -79,12 +121,11 @@ final class PaintingWorkerHost
      * $fonts are the fonts the sending application found, as sendableFonts() gives them.
      *
      * @param class-string<PaintingBridge> $bridge_class
-     * @param class-string<PaintingBridge>|null $text_bridge_class the bridge of the library config.painting.text names, when the
-     *        sending application registered one
+     * @param list<class-string<\Voyager\NutsAndBolts\ServiceProvider>> $text_providers as textProviders() gives them
      * @param array<string, mixed> $config
      * @param list<array{file: string, face_index: int, variations: array<string, float>, instance: int}> $fonts
      */
-    public static function boot(string $autoload, string $bridge_class, array $config, array $fonts = [], ?string $text_bridge_class = null): self
+    public static function boot(string $autoload, string $bridge_class, array $config, array $fonts = [], array $text_providers = []): self
     {
         $app = new RenderedInstance(dirname($autoload, 2));
         $app->registerInstance('config', new Repository($config));
@@ -103,14 +144,12 @@ final class PaintingWorkerHost
             }
         }
 
-        // The library that sets text for a painting library with no font engine paints here too: its
-        // painter makes each run into the mask the painting library lays down.
-        foreach ([$text_bridge_class, $bridge_class] as $class) {
-            if (is_string($class) && is_a($class, PaintingLibraryConnectionBridge::class, true)) {
-                foreach ($class::paintingSideProviders() as $provider) {
-                    $app->register($provider);
-                }
-            }
+        // What sets text for a painting library that sets none is here too, since a painter asks it for
+        // what a run is drawn from.
+        $bridge_providers = is_a($bridge_class, PaintingLibraryConnectionBridge::class, true) ? $bridge_class::paintingSideProviders() : [];
+
+        foreach ([...$text_providers, ...$bridge_providers] as $provider) {
+            $app->register($provider);
         }
 
         return new self(new $bridge_class($app), array_map(

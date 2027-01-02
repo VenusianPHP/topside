@@ -19,12 +19,15 @@ final readonly class Shader
      * @param ShaderRole|null $role the drawing job it fills, or null when its owner draws with it
      * @param list<ShaderSource> $portable at most one source for each stage
      * @param list<ShaderSource> $written at most one source for each stage of each language
+     * @param string|null $reads for a shader that draws glyphs: the encoding their shapes are written in, by
+     *        the name ShapedGlyphs gives it
      */
     public function __construct(
         public string $name,
         public ?ShaderRole $role = null,
         array $portable = [],
         array $written = [],
+        public ?string $reads = null,
     ) {
         $by_stage = [];
         $by_language = [];

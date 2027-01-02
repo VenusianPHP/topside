@@ -3,11 +3,9 @@
 namespace Surface\Painting\Testing;
 
 use Closure;
-use Surface\Drawing\CommandBuffer;
 use Surface\Contracts\Drawing\PixelFormat;
 use Surface\Contracts\Drawing\PixelMemory;
 use Surface\Contracts\Drawing\SurfaceGeometry;
-use Surface\Contracts\Drawing\Commands\GlyphRun;
 use Surface\Contracts\Painting\PaintingRoute;
 use Surface\Contracts\Painting\PaintingBridge;
 use Surface\Painting\Routing\PaintingRouter;
@@ -209,148 +207,6 @@ final class SceneCheck
         }
 
         return $failures;
-    }
-
-    /**
-     * Draws a run a text library set, through a painter of another library, for a painter that opens
-     * no font: once opaque and once translucent at a fractional place. The frame must be the one the
-     * text library's own painter makes, to the rounding of one part in 255. Both bridges are online.
-     *
-     * @return list<string> what failed, empty when the frames are the same
-     */
-    public function text(PaintingBridge $bridge, PaintingBridge $text_library, GlyphRun $run): array
-    {
-        $this->log->clear();
-        $painter = $bridge->painter('scene:text');
-
-        if (!is_null($this->shaders) && (!($painter instanceof TakesShaders) || !$painter->load($this->shaders))) {
-            $painter?->release();
-
-            return ["[text] did not take the shader set [{$this->shaders->name}]"];
-        }
-
-        $buffer = $this->textBuffer($run);
-        $failures = $this->compareText(
-            $text_library,
-            $run,
-            $buffer,
-            fn (SurfaceGeometry $geometry, PixelMemory $memory) => !is_null($painter)
-                && $painter->prepare($geometry, PixelFormat::ARGB8888, $memory)
-                && $painter->render($buffer),
-        );
-        $painter?->release();
-
-        foreach ($this->log->warnings() as $warning) {
-            $failures[] = "[text] logged '{$warning}'";
-        }
-
-        return $failures;
-    }
-
-    /**
-     * The same check with the painter on a route that paints into this side's memory: inline or a
-     * thread.
-     *
-     * @return list<string>
-     */
-    public function routedText(PaintingRouter $router, PaintingBridge $bridge, PaintingBridge $text_library, GlyphRun $run, PaintingRoute $route, LoopInterface $loop): array
-    {
-        $painter = $router->painter('scene:text', $bridge, $route);
-
-        if (!is_null($this->shaders) && !$painter->takeShaders($this->shaders)) {
-            $painter->release();
-
-            return ["[text] did not take the shader set [{$this->shaders->name}] on the {$route->value} route"];
-        }
-
-        $buffer = $this->textBuffer($run);
-        $failures = $this->compareText(
-            $text_library,
-            $run,
-            $buffer,
-            fn (SurfaceGeometry $geometry, PixelMemory $memory) => $painter->prepare($geometry, PixelFormat::ARGB8888, $memory)
-                && $loop->await($painter->submit($buffer))->ok,
-        );
-        $painter->release();
-
-        return $failures;
-    }
-
-    private function textBuffer(GlyphRun $run): CommandBuffer
-    {
-        $size = $run->size();
-        $buffer = new CommandBuffer();
-        $buffer->paint(0xFF << 24 | 0x102030);
-        $buffer->glyphs($run, 8.0, $size * 1.25, 0xFF << 24 | 0xFFCC00);
-        $buffer->glyphs($run, 8.5, ($size * 2.75) + 0.25, 0x80 << 24 | 0xFFFFFF);
-        $buffer->finish();
-
-        return $buffer;
-    }
-
-    /**
-     * @param Closure(SurfaceGeometry, PixelMemory): bool $paint paints the buffer with the painter under test
-     * @return list<string>
-     */
-    private function compareText(PaintingBridge $text_library, GlyphRun $run, CommandBuffer $buffer, Closure $paint): array
-    {
-        $geometry = new SurfaceGeometry(400, (int) ceil($run->size() * 3.5));
-        $pitch = $geometry->width * 4;
-        $bytes = $pitch * $geometry->height;
-        $target = ($this->allocate)($bytes);
-        $reference = ($this->allocate)($bytes);
-        $setter = $text_library->painter('scene:text-reference');
-        $failures = [];
-
-        try {
-            if (is_null($setter) || !$setter->prepare($geometry, PixelFormat::ARGB8888, new PixelMemory($reference, $pitch)) || !$setter->render($buffer)) {
-                $failures[] = '[text] the text library drew no frame to compare with';
-            } elseif (!$paint($geometry, new PixelMemory($target, $pitch))) {
-                $failures[] = '[text] did not render';
-            } else {
-                $failures = $this->compareFrames(($this->read)($target, $bytes, 0), ($this->read)($reference, $bytes, 0), $geometry->width);
-            }
-        } finally {
-            $setter?->release();
-            ($this->free)($target);
-            ($this->free)($reference);
-        }
-
-        return $failures;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function compareFrames(string $actual, string $expected, int $width): array
-    {
-        $ink = 0;
-        $differ = 0;
-        $first = null;
-
-        foreach (str_split($expected, 4) as $index => $pixel) {
-            $ink += $pixel === pack('V', 0xFF << 24 | 0x102030) ? 0 : 1;
-
-            for ($channel = 0; $channel < 4; $channel++) {
-                if (abs(ord($actual[($index * 4) + $channel]) - ord($pixel[$channel])) > 1) {
-                    $differ++;
-                    $first ??= sprintf(
-                        'first at (%d, %d): expected 0x%08X, got 0x%08X',
-                        $index % $width,
-                        intdiv($index, $width),
-                        unpack('V', $pixel)[1],
-                        unpack('V', substr($actual, $index * 4, 4))[1],
-                    );
-                    break;
-                }
-            }
-        }
-
-        return match (true) {
-            $ink === 0 => ['[text] the text library drew no glyphs, so nothing was compared'],
-            $differ > 0 => ["[text] {$differ} pixels differ from the text library's own frame, {$first}"],
-            default => [],
-        };
     }
 
     /**

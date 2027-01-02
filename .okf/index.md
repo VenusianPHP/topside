@@ -4,11 +4,11 @@ okf_version: "0.2"
 
 # venusian/topside
 
-The Venusian visual output framework at 0.12.4: windowing, drawing surfaces, command buffers, painters and UI toolkits, with each library supplied by a `jovian/topside-*` package. Read this index first and open only the concepts a task needs. Every concept is `status: draft` until a person verifies it.
+The Venusian visual output framework at 0.12.5: windowing, drawing surfaces, command buffers, painters and UI toolkits, with each library supplied by a `jovian/topside-*` package. Read this index first and open only the concepts a task needs. Every concept is `status: draft` until a person verifies it.
 
 # Orientation
 
-* [venusian/topside](orientation/package.md) - The package at 0.12.4: split components, requirements, provider, config files, target outputs and the jovian packages.
+* [venusian/topside](orientation/package.md) - The package at 0.12.5: split components, requirements, provider, config files, target outputs and the jovian packages.
 
 # Core
 
@@ -30,6 +30,11 @@ The Venusian visual output framework at 0.12.4: windowing, drawing surfaces, com
 # Displays
 
 * [Displays with no window system](displays/displays.md) - A mapped display and a wired panel as hosts of a surface, through ScrapyardIO, with their shells and one kernel.
+
+# Fonts
+
+* [Fonts and text](fonts/fonts.md) - List a font, set a line or a paragraph, draw it, and who draws it on a CPU painter and on a graphics card.
+* [Glyph shapes](fonts/glyph-shapes.md) - For a package that sets text for painters with shaders: what it hands over and when it is asked.
 
 # Painting
 

@@ -67,6 +67,16 @@ it('sets no line when no package added a driver for the painting library config 
         ->and(test()->app->make('log')->logged('Text was not set: config.painting.default names [absent], but no package has added a text setting driver of that name.'))->toBeTrue();
 });
 
+it('names painting.text when that is the setting no package answers', function () {
+    test()->app['config']['painting.default'] = 'shaded';
+    test()->app['config']['painting.text'] = 'absent';
+
+    expect(Text::line('Hamburgefonstiv', 'body', 32.0))->toBeNull()
+        ->and(Text::open())->toBe(0)
+        ->and(test()->app->make('log')->logged('Text was not set: config.painting.text names [absent], but'))->toBeTrue()
+        ->and(test()->app->make('log')->logged('Fonts were not opened: config.painting.text names [absent], but'))->toBeTrue();
+});
+
 it('sets a line with the library config.painting.text names when the painting library added no driver', function () {
     test()->app['config']['painting.default'] = 'shaded';
     test()->app['config']['painting.text'] = 'test';
@@ -109,7 +119,7 @@ it('sets no paragraph with a library that sets lines only, in a font config does
     $log = test()->app->make('log');
 
     expect(Text::paragraph('Hamburgefonstiv', 'body', 32.0, 6.0))->toBeNull()
-        ->and($log->logged('Text was not set in a paragraph: painting library [test] sets lines only, it has no call that wraps text.'))->toBeTrue()
+        ->and($log->logged('Text was not set in a paragraph: [test] sets lines only, it has no call that wraps text.'))->toBeTrue()
         ->and(Text::paragraph('Hamburgefonstiv', 'heading', 32.0, 6.0))->toBeNull()
         ->and($log->logged('Font [heading] is not loaded'))->toBeTrue()
         ->and(Text::paragraph('Hamburgefonstiv', 'body', 32.0, 0.0))->toBeNull()

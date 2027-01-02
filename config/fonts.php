@@ -8,7 +8,7 @@ return [
     |
     | The driver asked, by name, for a font the application does not ship.
     | Each driver comes from the package of the library it asks. With no
-    | default, only the fonts found in the paths below are loaded.
+    | default, only fonts with a file in the folders below are loaded.
     |
     */
     'finders' => [
@@ -18,12 +18,11 @@ return [
 
     /*
     |----------------------------------------------------------------------
-    | Starting Resolution
+    | Font Folders
     |----------------------------------------------------------------------
     |
-    | List the Paths your fonts will live within the project here.
-    | When loadings fonts they will try to load from these paths first.
-    | With no path listed, the storage folder's fonts folder is used.
+    | The folders the application's own font files are in, tried in order.
+    | With none listed, the fonts folder in the storage folder is used.
     |
     */
     'paths' => [
@@ -35,11 +34,18 @@ return [
     | Fonts
     |----------------------------------------------------------------------
     |
-    | The fonts the application draws with, by the name it asks for each.
-    | These are the only fonts it can use. 'file' and 'face' name a font
-    | file in the paths above and the face in it. A font with no file
-    | there is asked of the system by 'family', or by its name here when
-    | it has none: "Helvetica", "Helvetica:bold".
+    | The fonts the application draws with, each under a name of your own.
+    | It can use no others. 'file' is a file in the folders above, and
+    | 'face' picks one of a collection, counted from 0:
+    |
+    |     'body' => ['file' => 'Inter-Regular.ttf'],
+    |     'menu' => ['file' => 'Menlo.ttc', 'face' => 1],
+    |
+    | A font with no file there is asked of the system, through the font
+    | finder, by its 'family', or by its name here when it has none:
+    |
+    |     'heading' => ['family' => 'Helvetica:bold'],
+    |     'Helvetica' => [],
     |
     */
     'fonts' => [

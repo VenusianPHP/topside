@@ -21,10 +21,14 @@ final readonly class FontSource
     ) {}
 
     /**
-     * The file, face and named instance as one string, the same for two sources of one face.
+     * The file, face, named instance and axis values as one string, the same for two sources that
+     * look the same, whatever order their axes were given in.
      */
     public function key(): string
     {
-        return "{$this->file}#{$this->face_index}#{$this->instance}";
+        $axes = $this->variations;
+        ksort($axes);
+
+        return "{$this->file}#{$this->face_index}#{$this->instance}".(empty($axes) ? '' : '#'.http_build_query($axes));
     }
 }

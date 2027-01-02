@@ -1,5 +1,11 @@
 # venusian/topside Update Log
 
+## 2027-01-01
+* **0.12.5, update**: a graphics card draws text. A text setting driver that is a `SuppliesGlyphShapes` hands a shader painter the shape of each glyph once, with the font shader that reads it, and the painter draws an instance a glyph at any size and place. A driver's package no longer has to paint. The mask another library's painter made of each line is gone, with `DrawsTextFromMasks`, `GlyphMask`, `MaskImage`, `SceneCheck::text()` and `routedText()`, and the bridge's `textLibrary()`. `config.painting.text` names any text setting driver; a library that supplies no shapes sets no text for a shader painter any more. `Shader` gains `reads`, `ShaderSet` gains `reading()`, and `ShaderRole` is as it was. [Glyph shapes](fonts/glyph-shapes.md)
+* **Fixed**: a font at two sets of axis values was opened once and both drew alike. `FontSource::key()` has the values too, in the order of their tags.
+* **Fixed**: when `painting.text` names a driver no package added, the log says so. It named `painting.default`.
+* **Docs**: [Fonts and text](fonts/fonts.md) is new, and what a text package hands over moved out of the shaders page. `AGENTS.md` said a run is drawn by the library that made it, which a graphics card's text is not.
+
 ## 2026-12-31
 * **0.12.4**: `ActorStageShell::whenDrawable()` hands its surface over the turn it can first be drawn on. It was private to `WindowStageApplication`, which now asks the shell, so a kernel of another package can too.
 

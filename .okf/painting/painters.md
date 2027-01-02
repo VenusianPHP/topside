@@ -26,7 +26,7 @@ sources:
 
 # Scope
 
-A painter takes a finished [recording](/drawing/command-buffer.md) and has its library draw it into pixels in memory. Nothing is shown: presenting is the next phase. Audio, video, fonts (shaping, making a `GlyphRun`) and image processing are out; a painter draws the `GlyphRun` and `Image` it is handed.[^design]
+A painter takes a finished [recording](/drawing/command-buffer.md) and has its library draw it into pixels in memory. Nothing is shown: presenting is the next phase. Audio, video, setting text and image processing are not a painter's: it draws the `GlyphRun` and `Image` it is handed. Text is set through [Fonts and text](/fonts/fonts.md).[^design]
 
 # Contracts
 

@@ -158,7 +158,7 @@ it('opens each font it found in the painting library\'s text setting driver, onc
     (new LoadFonts())->bootstrap(test()->app);
 
     expect($setter->opens)->toBe(["open:{$root}/Body.ttf", "open:{$root}/brand/Title.otf"])
-        ->and($log->logged("Font [{$root}/brand/Title.otf] face [0] instance [0] was not opened: painting library [test] refused it."))->toBeTrue()
+        ->and($log->logged("Font [{$root}/brand/Title.otf] face [0] instance [0] was not opened: [test], which sets the text, refused it."))->toBeTrue()
         // A font already open is not opened again.
         ->and(Text::open())->toBe(1)
         ->and($setter->opens)->toHaveCount(3);

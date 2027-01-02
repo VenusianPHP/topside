@@ -2,6 +2,7 @@
 
 namespace Surface\Painting;
 
+use Surface\Contracts\Fonts\SuppliesGlyphShapes;
 use Surface\Contracts\Painting\Mail\PaintingFellBack;
 use Voyager\Contracts\Core\FrameworkCore;
 use Surface\Painting\Routing\RoutedPainter;
@@ -17,8 +18,9 @@ use Surface\Painting\Shading\ShaderSetRepository;
  * the application's PaintingRouter, which answers frames on the application's event loop. close()
  * lets every painter go before the application ends, so each library goes offline where it runs.
  *
- * A painter that takes shaders is handed each set config.painting.shaders names, whole or lazily, as
- * it is made; a painter that takes none is handed nothing.
+ * A painter that takes shaders is handed the font shader of the driver config.painting.text names, and
+ * each set config.painting.shaders names, whole or lazily, as it is made; a painter that takes none is
+ * handed nothing.
  */
 class Painting
 {
@@ -153,11 +155,19 @@ class Painting
     }
 
     /**
-     * Hands the painter each set config.painting.shaders names, in its order.
+     * Hands the painter the shaders of the driver that sets its text, when that is another package's, and
+     * then each set config.painting.shaders names, in its order: the last that has a shader is used.
      */
     private function handShaders(RoutedPainter $painter): void
     {
         $sets = $this->app->make(ShaderSetRepository::class);
+        $named = $this->app['config']['painting.text'] ?? null;
+        $bridge = $this->bridge();
+        $setter = (is_string($named) && ($bridge instanceof PaintingLibraryConnectionBridge)) ? $bridge->textSetter($named) : null;
+
+        if ($setter instanceof SuppliesGlyphShapes) {
+            $painter->takeShaders($setter->glyphShaders());
+        }
 
         foreach ($this->app['config']['painting.shaders'] ?? [] as $set => $mode) {
             $registered = $sets->set($set);

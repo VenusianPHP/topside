@@ -5,7 +5,7 @@ description: A shader set is what a package that owns shaders ships; ShaderCompi
 resource: src/Surface/Painting/Shading/
 tags: [painting, shaders, compiling]
 status: draft
-generated: { by: claude-opus/5.5, at: 2026-12-17T23:30:00Z }
+generated: { by: claude-opus/5.6, at: 2027-01-02T01:00:00Z }
 sources:
   - id: design
     resource: designs/painting-shaders.md
@@ -31,7 +31,7 @@ Topside ships no shaders, and names no shading language: a language is a string 
 | Type | Holds |
 |---|---|
 | `ShaderSource` | `language`, `stage` (`VERTEX`, `FRAGMENT`), `code`, `entry`, and `bindings`: the name of the block or sampler at each binding, for a language with no binding numbers of its own, where a painter binds by name |
-| `Shader` | a name, a `ShaderRole` or none, a portable source for each stage, and any source written by hand, by language |
+| `Shader` | a name, a `ShaderRole` or none, a portable source for each stage, any source written by hand, by language, and for a font shader the encoding it `reads` |
 | `ShaderSet` | a name and its shaders; `filling($role)` answers the last shader that names the role |
 | `ShaderRole` | `COVERAGE`, `SOLID`, `LINEAR_GRADIENT`, `RADIAL_GRADIENT`, `IMAGE`, `MASK`: the jobs the drawing commands need a shader for |
 
@@ -55,7 +55,7 @@ A shader with a `COMPUTE` stage draws nothing. Its owner runs it through `Comput
 `Surface\Painting\Shading\ShaderPainter extends CommandPainter` is the base a graphics language's package extends. It holds no shader and knows no graphics language; the package writes its hooks (target, offscreen, texture, mesh, memory, pass, draw, copy, show, read).[^painter]
 
 - It draws into a target of its own that keeps its pixels between frames. `prepareOn($surface)` makes it on the surface's handle and `end()` shows it; `prepare()` makes it offscreen and `end()` copies it into memory. A surface whose generation changed is prepared on again at `begin()`, and the whole frame is repainted.
-- **Text.** A run given as an outline is filled as a path. A run a library set is drawn from a mask: `config.painting.text` names the painting library that sets text when `painting.default`'s added no text setting driver (`TextSettingManager::getDefaultDriver()`), and that library's own painter, reached through `PaintingLibraryConnectionBridge::library()`, draws the run in white through the run's transform into memory the size of the run's box plus an em. The memory is uploaded once (`MaskImage`) and laid down with the `MASK` role with no transform. `GlyphMask` keeps a mask for each way a run is drawn; unused ones are freed as a frame begins. On a thread or worker process the text library's providers are registered on the painting side from `text_bridge_class` in the boot values. A colour glyph is drawn in the run's colour.
+- **Text.** A run given as an outline is filled as a path. A run a library set is drawn by the graphics card from the shapes of its glyphs, and no library makes a pixel of it: [Glyph shapes](/fonts/glyph-shapes.md).
 - A path's fan is marked in the stencil with the `COVERAGE` shader and its bounds covered with the source's role. A stroke is outlined (`StrokeOutliner`) to polygons that all wind one way and filled by the non-zero rule. Paths are flattened to a quarter of a pixel and kept for each power of two of the scale (`FlattenedPath`).
 - Clip rectangles are the scissor. Clip paths and layers are second targets laid down with `IMAGE`. A mask with a colour is one `MASK` draw; with another source, a second target kept where the mask's alpha is.
 - `NORMAL`, `SCREEN` and `ADD` are blend factors; every other mode is `NORMAL`, logged once.

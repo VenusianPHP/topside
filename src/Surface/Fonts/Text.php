@@ -14,9 +14,9 @@ use Surface\Contracts\Drawing\Commands\FontSource;
 
 /**
  * Text set for the application, asked for statically: each line or paragraph is set in a font config
- * lists, by the text setting driver of the library config.painting.default names. The same driver
- * opens those fonts as the application boots, and on a painting thread or worker process as its
- * library comes online.
+ * lists, by the text setting driver config names: the painting library's own when it has one, and the
+ * one config.painting.text names when it has none. The same driver opens those fonts as the application
+ * boots, and on a painting thread or worker process as its library comes online.
  */
 class Text
 {
@@ -36,7 +36,7 @@ class Text
 
     /**
      * The UTF-8 $text set on one line in the font config lists as $font, at $size; null when that
-     * font is not loaded, no painting library is configured, no package added a driver for it, the
+     * font is not loaded, config names nothing to set it, no package added a driver of that name, the
      * library refuses the text, or Text was not initialized with $app.
      */
     public static function line(string $text, string $font, float $size): ?SetLine
@@ -55,8 +55,8 @@ class Text
     /**
      * The UTF-8 $text set in the font config lists as $font, at $size, into lines no wider than
      * $width, each aligned across it as $align says; a line break in the text ends a line. Null when
-     * that font is not loaded, the width is not over 0, no painting library is configured, no package
-     * added a driver for it, its library sets no paragraphs or refuses the text, or Text was not
+     * that font is not loaded, the width is not over 0, config names nothing to set it, no package
+     * added a driver of that name, its library sets no paragraphs or refuses the text, or Text was not
      * initialized with $app.
      */
     public static function paragraph(string $text, string $font, float $size, float $width, TextAlign $align = TextAlign::LEFT): ?SetParagraph
@@ -74,7 +74,7 @@ class Text
                 $results = $driver->paragraph($text, $source, $size, $width, $align);
             } elseif (!is_null($driver)) {
                 $library = $app->get(TextSettingManager::class)->getDefaultDriver();
-                self::logFailure($app, "Text was not set in a paragraph: painting library [{$library}] sets lines only, it has no call that wraps text.");
+                self::logFailure($app, "Text was not set in a paragraph: [{$library}] sets lines only, it has no call that wraps text.");
             }
         }
 
@@ -82,9 +82,9 @@ class Text
     }
 
     /**
-     * Opens each font in the library config.painting.default names, and answers how many are open:
+     * Opens each font in the library that sets the application's text, and answers how many are open:
      * the faces in $fonts, or every font config lists that was found. A font the library refuses is
-     * logged. With no painting library configured, nothing is opened and nothing is logged: the
+     * logged. With none configured, nothing is opened and nothing is logged: the
      * application draws no text of its own.
      *
      * @param list<FontSource>|null $fonts
@@ -107,7 +107,7 @@ class Text
                     $instance->opened[$key] = $font;
                     $results++;
                 } else {
-                    self::logFailure($instance->app, "Font [{$font->file}] face [{$font->face_index}] instance [{$font->instance}] was not opened: painting library [{$library}] refused it.");
+                    self::logFailure($instance->app, "Font [{$font->file}] face [{$font->face_index}] instance [{$font->instance}] was not opened: [{$library}], which sets the text, refused it.");
                 }
             }
         }
@@ -141,8 +141,8 @@ class Text
     }
 
     /**
-     * The driver of the library config.painting.default names; null, with the reason logged, when it
-     * names none or no package added a driver of that name.
+     * The driver that sets the application's text; null, with the reason logged, when config names none
+     * or no package added a driver of that name.
      */
     protected static function driver(): ?TextSettingDriver
     {
@@ -159,7 +159,7 @@ class Text
                 try {
                     $results = $manager->driver($name);
                 } catch (InvalidArgumentException) {
-                    self::logFailure($app, "Text was not set: config.painting.default names [{$name}], but no package has added a text setting driver of that name.");
+                    self::logFailure($app, 'Text was not set: '.self::setting($app, $name)." names [{$name}], but no package has added a text setting driver of that name.");
                 }
             }
         }
@@ -168,7 +168,7 @@ class Text
     }
 
     /**
-     * The driver of the library config.painting.default names, when it opens fonts; null when config
+     * The driver that sets the application's text, when it opens fonts; null when config
      * names none, which is no failure, or when no package added a driver of that name, which is logged.
      */
     protected static function opener(FrameworkCore $app): ?OpensFonts
@@ -182,11 +182,19 @@ class Text
                 $driver = $manager->driver($name);
                 $results = $driver instanceof OpensFonts ? $driver : null;
             } catch (InvalidArgumentException) {
-                self::logFailure($app, "Fonts were not opened: config.painting.default names [{$name}], but no package has added a text setting driver of that name.");
+                self::logFailure($app, 'Fonts were not opened: '.self::setting($app, $name)." names [{$name}], but no package has added a text setting driver of that name.");
             }
         }
 
         return $results;
+    }
+
+    /**
+     * The setting that named the driver $name.
+     */
+    private static function setting(FrameworkCore $app, string $name): string
+    {
+        return ($name === ($app['config']['painting.default'] ?? '')) ? 'config.painting.default' : 'config.painting.text';
     }
 
     protected static function logFailure(FrameworkCore $app, string $message): void

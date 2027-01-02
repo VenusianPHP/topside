@@ -122,8 +122,8 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
         $boot_error = '';
 
         try {
-            ['bridge_class' => $bridge_class, 'text_bridge_class' => $text_bridge_class, 'config' => $config, 'fonts' => $fonts] = unserialize($boot);
-            $host = PaintingWorkerHost::boot($autoload, $bridge_class, $config, $fonts, $text_bridge_class);
+            ['bridge_class' => $bridge_class, 'text_providers' => $text_providers, 'config' => $config, 'fonts' => $fonts] = unserialize($boot);
+            $host = PaintingWorkerHost::boot($autoload, $bridge_class, $config, $fonts, $text_providers);
         } catch (Throwable $e) {
             $boot_error = $e::class.': '.$e->getMessage();
         }
@@ -413,19 +413,6 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
         }
     }
 
-    /**
-     * The class of the bridge of the library config.painting.text names, when the application
-     * registered one that is not the bridge being routed; its providers are registered on the
-     * painting side too.
-     */
-    private function textBridgeClass(): ?string
-    {
-        $named = $this->app->has('config') ? ($this->app['config']['painting.text'] ?? null) : null;
-        $key = "painting-bridge:{$named}";
-        $class = (is_string($named) && ($named !== '') && isset($this->app[$key])) ? $this->app[$key]::class : null;
-
-        return ($class === $this->bridge_class) ? null : $class;
-    }
 
     private function ensureStarted(): void
     {
@@ -462,7 +449,7 @@ class ThreadPaintingWorker extends WakeSource implements PaintingWorker
             $this->autoload_path,
             serialize([
                 'bridge_class' => $this->bridge_class,
-                'text_bridge_class' => $this->textBridgeClass(),
+                'text_providers' => PaintingWorkerHost::textProviders($this->app, $this->bridge_class),
                 'config' => $this->app->has('config') ? $this->app['config']->all() : [],
                 'fonts' => PaintingWorkerHost::sendableFonts(),
             ]),

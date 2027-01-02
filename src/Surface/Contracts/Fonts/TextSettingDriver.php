@@ -5,7 +5,8 @@ namespace Surface\Contracts\Fonts;
 use Surface\Contracts\Drawing\Commands\FontSource;
 
 /**
- * A painting library's package setting text, so the line it sets is one that library's painter draws.
+ * A package setting text. A painting library's own sets the lines that library's painter draws. One that
+ * is to set text for painters that draw with shaders is a SuppliesGlyphShapes.
  */
 interface TextSettingDriver
 {

@@ -80,13 +80,14 @@ use Surface\Contracts\Painting\StateMachines\PainterUnprepared;
  *   IMAGE role's shader, through the clip path's stencil where there is one.
  * - NORMAL, SCREEN and ADD are blend factors. The other blend modes are drawn as NORMAL, and logged.
  * - A role no set it holds fills draws nothing, and is logged once.
+ * - Text is drawn from the shapes of its glyphs, with the font shader the driver that set it hands over.
  *
  * Every role's shader is given the same inputs: a position in pixels at location 0, a point in user
  * space at location 1, the PaintBlock at set 0 binding 0, and an image at set 0 binding 1.
  */
 abstract class ShaderPainter extends CommandPainter implements PaintsMemory, TakesShaders, PaintsSurface, DrawsMeshes, SyncsFrames, LeavesSurfaces
 {
-    use DrawsTextFromMasks;
+    use DrawsGlyphShapes;
     use PaintsThroughSecondTarget;
 
     /** @var array<string, ShaderSet> in the order they were taken: the last taken fills a role */
@@ -401,7 +402,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             $this->freeTexture($kept['texture']);
         }
 
-        $this->releaseGlyphMasks();
+        $this->forgetGlyphs();
 
         foreach ($this->meshes as $kept) {
             $this->freeMesh($kept['native']);
@@ -1165,8 +1166,8 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
     }
 
     /**
-     * A shader painter opened no font. A run given as an outline is filled as a path. A run the text
-     * library set is drawn from a mask that library's painter makes of it.
+     * A shader painter opened no font. A run given as an outline is filled as a path. A run a library set
+     * is drawn from the shapes its driver supplies.
      */
     protected function buildGlyphRun(GlyphRun $run): mixed
     {
@@ -1176,7 +1177,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             return $this->resolvePath($outline);
         }
 
-        return is_null($run->library()) ? null : $this->glyphMaskOf($run);
+        return is_null($run->library()) ? null : $this->uploadedGlyphs($run);
     }
 
     protected function drawPaint(mixed $source, BlendMode $blend): void
@@ -1214,8 +1215,8 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
 
     protected function drawGlyphs(mixed $run, float $x, float $y, mixed $source, BlendMode $blend): void
     {
-        if ($run instanceof GlyphMask) {
-            $this->drawGlyphMask($run, $x, $y, $source, $blend);
+        if ($run instanceof UploadedGlyphs) {
+            $this->drawUploadedGlyphs($run, $x, $y, $source, $blend);
 
             return;
         }
@@ -1351,6 +1352,16 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
 
     protected function compositeSecondTarget(mixed $target, Rect $bounds, float $opacity, BlendMode $blend, mixed $clip_path, ?FillRule $clip_rule): void
     {
+        $this->layDownTarget($target, $bounds, $opacity, self::factors($blend), $clip_path, $clip_rule);
+    }
+
+    /**
+     * Draws a second target over the one draws go into, through a clip path where there is one.
+     *
+     * @param array{0: BlendFactor, 1: BlendFactor, 2: BlendFactor, 3: BlendFactor} $factors
+     */
+    private function layDownTarget(mixed $target, Rect $bounds, float $opacity, array $factors, mixed $clip_path, ?FillRule $clip_rule): void
+    {
         $empty = in_array($target, $this->fresh, true);
         $program = (is_null($target) || $empty) ? null : $this->roleProgram(ShaderRole::IMAGE);
         $scissor = $this->scissor();
@@ -1401,7 +1412,7 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             $vertices,
             PaintBlock::image($this->viewport(), Matrix::identity(), $opacity, Spread::PAD, $turned),
             [1 => [$target, ImageFilter::NEAREST, Spread::PAD]],
-            self::factors($blend),
+            $factors,
             $stencil,
             $scissor,
         );
@@ -2294,7 +2305,6 @@ abstract class ShaderPainter extends CommandPainter implements PaintsMemory, Tak
             }
         }
 
-        $this->sweepGlyphMasks();
         $this->swept();
     }
 

@@ -15,7 +15,7 @@ class LoadFonts implements TopsideBootstrapper
         // nothing that draws text has to look for a file.
         $app->make(FontRepository::class)->load();
 
-        // Then each is opened in the library that paints, so a font it refuses is known now.
+        // Then each is opened in the library that sets the text, so a font it refuses is known now.
         Text::open();
     }
 }

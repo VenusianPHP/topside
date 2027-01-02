@@ -17,7 +17,6 @@ use Surface\Contracts\Drawing\Commands\Rect;
 use Surface\Contracts\Drawing\Commands\Matrix;
 use Surface\Contracts\Drawing\Commands\Stroke;
 use Surface\Contracts\Drawing\Commands\FillRule;
-use Surface\Contracts\Drawing\Commands\FontSource;
 use Surface\Contracts\Drawing\Commands\ColorStop;
 use Surface\Contracts\Drawing\Commands\BlendMode;
 use Surface\Contracts\Drawing\Commands\StrokeCap;
@@ -32,9 +31,6 @@ use Surface\Contracts\Painting\Shading\VertexLayout;
 use Surface\Contracts\Painting\Shading\VertexAttribute;
 use Surface\Painting\Testing\MemoryImage;
 use Surface\Painting\Testing\RoleShaders;
-use Venusian\Topside\Tests\Fixtures\Fonts\TestSetLine;
-use Venusian\Topside\Tests\Fixtures\Painting\TestTextPainter;
-use Venusian\Topside\Tests\Fixtures\Painting\TestTextPaintingBridge;
 use Venusian\Topside\Tests\Fixtures\Windowing\TestWindow;
 use Venusian\Topside\Tests\Fixtures\Windowing\TestWindowBridge;
 use Venusian\Topside\Tests\Fixtures\Painting\Shading\TestShaderSets;
@@ -520,77 +516,4 @@ it('fills every role with the reference shaders a package checks its scenes with
         ->and($compiled)->toHaveCount(6)
         ->and($compiled[0]['vertex']->code)->toContain('uniform Paint', 'layout(location = 1) in vec2 coord')
         ->and($compiled[5]['fragment']->code)->toContain('uniform sampler2D image');
-});
-
-it('draws a run its text library set from a mask that library\'s painter makes, once for each way the run is drawn', function () {
-    test()->app['config']['painting.text'] = 'test';
-    $library = new TestTextPaintingBridge(test()->app);
-    test()->app->registerInstance('painting-bridge:test', $library);
-    $painter = readyShaderPainter();
-    $line = new TestSetLine('Hamburgefonstiv', new FontSource('/fonts/body.ttf'), 16.0);
-
-    $frame = function () use ($painter, $line): void {
-        $painter->begin();
-        $painter->glyphs($line, 10.0, 30.0, 0xFF << 24 | 0xFFCC00);
-        $painter->glyphs($line, 10.0, 30.0, 0x80 << 24 | 0xFFFFFF);
-        $painter->end();
-    };
-    $frame();
-
-    /** @var TestTextPainter $text */
-    $text = $library->painter('text of shaded');
-    $uploads = $painter->hooks('makeTexture');
-    [$first, $second] = $painter->draws();
-    $drawn = array_values(array_filter($text->calls, fn (array $call) => ($call['op'] ?? '') === 'glyphs'));
-
-    // The box the line measured (15 wide, 12 above its baseline and 4 below) with an em of 16 around
-    // it, drawn from (10, 30) and cut to the 100 by 80 target: 0 to 41 across, 2 to 50 down.
-    expect($library->online())->toBeTrue()
-        ->and($uploads)->toHaveCount(1)
-        ->and([$uploads[0]['image']->width(), $uploads[0]['image']->height()])->toBe([41, 48])
-        ->and($uploads[0]['image']->memory()->address)->toBe($text->memory()->address)
-        ->and($drawn)->toHaveCount(1)
-        ->and($drawn[0]['source'])->toBe(0xFF << 24 | 0xFFFFFF)
-        ->and($first->program->program)->toBe('vertex:mask')
-        ->and($first->textures[1][0])->toBe($second->textures[1][0])
-        ->and(array_slice(vertex($first, 0), 0, 2))->toBe([0.0, 2.0])
-        ->and(array_slice(vertex($first, 2), 0, 2))->toBe([41.0, 50.0]);
-
-    // The same frame again draws from the mask it has; a run drawn another way gets another.
-    $painter->calls = [];
-    $frame();
-    expect($painter->hooks('makeTexture'))->toBe([]);
-
-    $painter->begin();
-    $painter->glyphs($line, 10.5, 30.0, 0xFF << 24 | 0xFFCC00);
-    $painter->end();
-    expect($painter->hooks('makeTexture'))->toHaveCount(1)
-        ->and($painter->hooks('freeTexture'))->toBe([]);
-
-    // The mask the last frame did not draw is freed as the next one begins.
-    $painter->begin();
-    $painter->end();
-    expect($painter->hooks('freeTexture'))->toHaveCount(1);
-
-    $painter->release();
-    expect($library->online())->toBeFalse();
-});
-
-it('draws no text, and says why once, when no package registered the text library config names', function () {
-    test()->app['config']['painting.text'] = 'test';
-    $painter = readyShaderPainter();
-    $line = new TestSetLine('Hamburgefonstiv', new FontSource('/fonts/body.ttf'), 16.0);
-
-    $painter->begin();
-    $painter->glyphs($line, 10.0, 30.0, 0xFF << 24 | 0xFFCC00);
-    $painter->glyphs($line, 10.0, 50.0, 0xFF << 24 | 0xFFCC00);
-    $painter->end();
-
-    $said = array_filter(
-        test()->app->make('log')->warnings,
-        fn (array $warning) => str_contains($warning['message'], 'drew no text: config.painting.text names [test]'),
-    );
-
-    expect($painter->draws())->toBe([])
-        ->and($said)->toHaveCount(1);
 });

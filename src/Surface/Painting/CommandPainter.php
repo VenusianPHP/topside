@@ -367,7 +367,7 @@ abstract class CommandPainter implements PainterContract, DrawerCommands, TellsD
 
         $library = $run->library();
 
-        if (!is_null($library) && $library !== $this->glyphLibrary()) {
+        if (!is_null($library) && !$this->drawsRunsOf($library)) {
             if (!isset($this->logged_glyph_libraries[$library])) {
                 $this->logged_glyph_libraries[$library] = true;
                 $this->bridge->logFailure(
@@ -708,6 +708,14 @@ abstract class CommandPainter implements PainterContract, DrawerCommands, TellsD
     protected function glyphLibrary(): ?string
     {
         return null;
+    }
+
+    /**
+     * Whether this painter draws the runs a library set: its own, unless it is made to draw others'.
+     */
+    protected function drawsRunsOf(string $library): bool
+    {
+        return $library === $this->glyphLibrary();
     }
 
     /**

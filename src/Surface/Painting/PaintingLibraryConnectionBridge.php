@@ -2,7 +2,10 @@
 
 namespace Surface\Painting;
 
+use InvalidArgumentException;
+use Surface\Fonts\TextSettingManager;
 use Voyager\Contracts\Core\FrameworkCore;
+use Surface\Contracts\Fonts\TextSettingDriver;
 use Surface\Contracts\Painting\PaintingBridge;
 use Surface\Contracts\Painting\PaintingStatus;
 use Surface\Contracts\Painting\Painter as PainterContract;
@@ -42,14 +45,18 @@ abstract class PaintingLibraryConnectionBridge implements PaintingBridge, Readie
     }
 
     /**
-     * The library that sets text for a painting library with no font engine of its own, as
-     * config.painting.text names it; null when it names none.
+     * The text setting driver a package added under that name; null when none did, or the application has
+     * no Fonts component.
      */
-    public function textLibrary(): ?string
+    public function textSetter(string $name): ?TextSettingDriver
     {
-        $named = $this->app['config']['painting.text'] ?? null;
-
-        return (is_string($named) && ($named !== '')) ? $named : null;
+        try {
+            return $this->app->has(TextSettingManager::class)
+                ? $this->app->make(TextSettingManager::class)->driver($name)
+                : null;
+        } catch (InvalidArgumentException) {
+            return null;
+        }
     }
 
     /**
